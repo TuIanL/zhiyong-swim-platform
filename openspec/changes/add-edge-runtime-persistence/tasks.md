@@ -4,67 +4,67 @@
 
 ## 1. Edge 应用骨架与隔离运行入口
 
-- [ ] 1.1 在 `services/edge-runtime/` 建立独立可安装/启动的应用包、独立依赖锁、配置读取和 CLI；启动只校验 Schema，不在启动期间自动建库或迁移；以空 checkout 和显式测试 `EDGE_DATA_DIR` 启动/退出演练及依赖清单检查验收。
-- [ ] 1.2 定义 Edge 自有 Domain/Repository、Unit of Work、`CloudAdapter`、Clock、Network 与 Worker 接口，并提供确定性 `MockCloudAdapter`/Worker；运行接口契约单测，确认 Edge 不导入 `services/cloud`、Cloud ORM/Base 或 Cloud Alembic 环境。
-- [ ] 1.3 提供仅 loopback 的最小 health/readiness/只读脱敏 diagnostics；通过无公网子进程检查，证明 Cloud 不可达时本地 API 有响应、数据卷或 Schema 不可用时 readiness 为 false，输出不含凭据、完整事件或原始路径。
+- [x] 1.1 在 `services/edge-runtime/` 建立独立可安装/启动的应用包、独立依赖锁、配置读取和 CLI；启动只校验 Schema，不在启动期间自动建库或迁移；以空 checkout 和显式测试 `EDGE_DATA_DIR` 启动/退出演练及依赖清单检查验收。
+- [x] 1.2 定义 Edge 自有 Domain/Repository、Unit of Work、`CloudAdapter`、Clock、Network 与 Worker 接口，并提供确定性 `MockCloudAdapter`/Worker；运行接口契约单测，确认 Edge 不导入 `services/cloud`、Cloud ORM/Base 或 Cloud Alembic 环境。
+- [x] 1.3 提供仅 loopback 的最小 health/readiness/只读脱敏 diagnostics；通过无公网子进程检查，证明 Cloud 不可达时本地 API 有响应、数据卷或 Schema 不可用时 readiness 为 false，输出不含凭据、完整事件或原始路径。
 
 ## 2. 数据目录、SQLite 与版本化 Schema
 
-- [ ] 2.1 实现显式 `EDGE_DATA_DIR` 布局、目录权限/路径校验、独立 SQLite 文件与 Edge 自有 SQLAlchemy/Alembic 配置；初始化和启动校验 canonical root、staging/objects 同卷和独立 migration history，不修改 Cloud 依赖或迁移。
-- [ ] 2.2 实现显式 init/upgrade 命令和 OS 锁接入；旧库先经 SQLite Backup API 得一致快照，再在候选库升级/验证/受控原子切换；以 T-01、T-02、T-03、T-41、T-42 验证重复 init 保留数据、候选失败保护及中断恢复，补齐初始化/恢复说明。
-- [ ] 2.3 为本地账本实现外部 Cloud ID、唯一约束、索引、Schema 版本及事务不变量；Schema 验证包含 `integrity_check`、`foreign_key_check`、revision 与数据不变量，并在 SQLite 重开后核对原 Inbox/Outbox/序号不变。
-- [ ] 2.4 建立单例 `LocalRuntimeIdentity`（runtime_instance_id、tenant/site/node、initialized_at、绑定时 schema_version、identity_state）；用 T-21/T-22 验证同 Node 凭据轮换复用原账本、不同 scope 不 ready 且不读/发旧 Outbox、不改绑定。
-- [ ] 2.5 用 OS advisory lock 独占同一 `EDGE_DATA_DIR` 的 Runtime、初始化和升级；两个独立进程/初始化器竞争及进程强制退出后运行 T-23–T-25，验证只授予一个运行权、初始化/升级互斥、内核释放死进程锁。
+- [x] 2.1 实现显式 `EDGE_DATA_DIR` 布局、目录权限/路径校验、独立 SQLite 文件与 Edge 自有 SQLAlchemy/Alembic 配置；初始化和启动校验 canonical root、staging/objects 同卷和独立 migration history，不修改 Cloud 依赖或迁移。
+- [x] 2.2 实现显式 init/upgrade 命令和 OS 锁接入；旧库先经 SQLite Backup API 得一致快照，再在候选库升级/验证/受控原子切换；以 T-01、T-02、T-03、T-41、T-42 验证重复 init 保留数据、候选失败保护及中断恢复，补齐初始化/恢复说明。
+- [x] 2.3 为本地账本实现外部 Cloud ID、唯一约束、索引、Schema 版本及事务不变量；Schema 验证包含 `integrity_check`、`foreign_key_check`、revision 与数据不变量，并在 SQLite 重开后核对原 Inbox/Outbox/序号不变。
+- [x] 2.4 建立单例 `LocalRuntimeIdentity`（runtime_instance_id、tenant/site/node、initialized_at、绑定时 schema_version、identity_state）；用 T-21/T-22 验证同 Node 凭据轮换复用原账本、不同 scope 不 ready 且不读/发旧 Outbox、不改绑定。
+- [x] 2.5 用 OS advisory lock 独占同一 `EDGE_DATA_DIR` 的 Runtime、初始化和升级；两个独立进程/初始化器竞争及进程强制退出后运行 T-23–T-25，验证只授予一个运行权、初始化/升级互斥、内核释放死进程锁。
 
 ## 3. Command Inbox 与下发连续游标
 
-- [ ] 3.1 对 CloudAdapter 返回的分页结构/through 做页级预检，再对每条原始命令按 M4.1 验证后保存规范信封/fingerprint；命令 Inbox、命令效果与 cursor 同事务提交，验证提交前崩溃不留半账本（T-04）。
-- [ ] 3.2 实现命令重复接收幂等、同 ID/序号异内容冲突留证，以及提交后 ACK 响应丢失时从持久 cursor 重发相同水位；以子进程在持久接收后、ACK 前退出并恢复验证（T-05），并注入丢失 ACK 验证不重复应用命令效果（T-10）。
-- [ ] 3.3 实现 `round_through` 固定上界持久化，未追平不得换新水位；逐页验证 `next_after` 与本页连续命令尾部及 round 上界一致，空页不推进，未追平有界重试；对乱序分页、同请求重复页、缺口及重启恢复测试，并核对 ACK target 不超过本地连续 applied cursor（T-44）。
-- [ ] 3.4 按 8192 UTF-8 字节/命令、50 命令/页、schema_version=1、重复键/字段闭集、UUID/UTC/安全整数/方向/载荷规则完成严格 validator；逐项运行 T-26–T-32，验证非法 N 阻止后缀和 ACK 越位，并在 Spec/M4.1 契约样例间做字段对照。
+- [x] 3.1 对 CloudAdapter 返回的分页结构/through 做页级预检，再对每条原始命令按 M4.1 验证后保存规范信封/fingerprint；命令 Inbox、命令效果与 cursor 同事务提交，验证提交前崩溃不留半账本（T-04）。
+- [x] 3.2 实现命令重复接收幂等、同 ID/序号异内容冲突留证，以及提交后 ACK 响应丢失时从持久 cursor 重发相同水位；以子进程在持久接收后、ACK 前退出并恢复验证（T-05），并注入丢失 ACK 验证不重复应用命令效果（T-10）。
+- [x] 3.3 实现 `round_through` 固定上界持久化，未追平不得换新水位；逐页验证 `next_after` 与本页连续命令尾部及 round 上界一致，空页不推进，未追平有界重试；对乱序分页、同请求重复页、缺口及重启恢复测试，并核对 ACK target 不超过本地连续 applied cursor（T-44）。
+- [x] 3.4 按 8192 UTF-8 字节/命令、50 命令/页、schema_version=1、重复键/字段闭集、UUID/UTC/安全整数/方向/载荷规则完成严格 validator；逐项运行 T-26–T-32，验证非法 N 阻止后缀和 ACK 越位，并在 Spec/M4.1 契约样例间做字段对照。
 
 ## 4. 本地 Task、Assignment 与执行门槛
 
-- [ ] 4.1 持久化 Cloud `cloud_task_status`、独立 `cloud_task_version`/`cloud_projection_revision` 与 Edge LocalTask/Assignment phase、恢复状态、run ID/checkpoint；命令事务维护应用版本，Reconcile 单独持久化投影及比较元数据；启动加载同一账本并验证快照不改写 Edge 执行事实/Outbox（T-45）。分开表示 Inbox applied、ACK 投递、业务接单和实际开工，以 T-06 验证接单/outbox 同事务且 ACK 不开工。
-- [ ] 4.2 实现固定水位追平、未取消且无 active safety hold 的业务接单门槛，以及独立的执行门槛；验证未追平/已取消/已挂起均不接单或开工，接单后断网仍能保留本地状态。
-- [ ] 4.3 为确定性测试 Worker 实现持久检查点及进程重启恢复/转 `recovery_required`；使用相同数据目录杀停并重启子进程，验证既有 Assignment 恢复且不从空任务或未证明幂等的副作用重新开始（T-14）；同步更新运行状态文档。
-- [ ] 4.4 将取消 gate 与 Worker 执行资格纳入相同 Assignment 数据库串行化边界；用两个独立连接交错提交 T-35，验证取消先提交则拒绝开工、开工先提交则同 run identity 接受安全停止且不伪造 `stopped_by_cancel`。
+- [x] 4.1 持久化 Cloud `cloud_task_status`、独立 `cloud_task_version`/`cloud_projection_revision` 与 Edge LocalTask/Assignment phase、恢复状态、run ID/checkpoint；命令事务维护应用版本，Reconcile 单独持久化投影及比较元数据；启动加载同一账本并验证快照不改写 Edge 执行事实/Outbox（T-45）。分开表示 Inbox applied、ACK 投递、业务接单和实际开工，以 T-06 验证接单/outbox 同事务且 ACK 不开工。
+- [x] 4.2 实现固定水位追平、未取消且无 active safety hold 的业务接单门槛，以及独立的执行门槛；验证未追平/已取消/已挂起均不接单或开工，接单后断网仍能保留本地状态。
+- [x] 4.3 为确定性测试 Worker 实现持久检查点及进程重启恢复/转 `recovery_required`；使用相同数据目录杀停并重启子进程，验证既有 Assignment 恢复且不从空任务或未证明幂等的副作用重新开始（T-14）；同步更新运行状态文档。
+- [x] 4.4 将取消 gate 与 Worker 执行资格纳入相同 Assignment 数据库串行化边界；用两个独立连接交错提交 T-35，验证取消先提交则拒绝开工、开工先提交则同 run identity 接受安全停止且不伪造 `stopped_by_cancel`。
 
 ## 5. Outbox、Assignment 序号与回执幂等
 
-- [ ] 5.1 实现每 Assignment 独立的连续序号和不可变规范事件信封；事实、序号、`event_id` 与 Outbox 必须同事务提交，发送元数据与信封分离；验证连续编号及两个 Assignment 互不争用序号（T-09）。
-- [ ] 5.2 实现同事实重复提交返回原事件身份/序号、同 ID 异内容保留原件并转 `recovery_required`；以重复提交与冲突注入覆盖（T-07、T-08），并逐字段检查原 envelope 重试前后字节/fingerprint 不变。
-- [ ] 5.3 实现收据按认证 scope、`event_id`、`assignment_id`、sequence、disposition 精确匹配；模拟响应丢失、HTTP 200 但收据错配、重复收据及正确收据，验证只有正确收据销账且重启后可重投原 envelope（T-10）。
-- [ ] 5.4 以两个独立 SQLite Connection/Session 并发提交同一 Assignment 的不同事实和同一事实重放；运行 T-33/T-34，验证唯一连续序号、无重复业务效果、失败方读取获胜事务原结果及有界 `SQLITE_BUSY` 重试。
+- [x] 5.1 实现每 Assignment 独立的连续序号和不可变规范事件信封；事实、序号、`event_id` 与 Outbox 必须同事务提交，发送元数据与信封分离；验证连续编号及两个 Assignment 互不争用序号（T-09）。
+- [x] 5.2 实现同事实重复提交返回原事件身份/序号、同 ID 异内容保留原件并转 `recovery_required`；以重复提交与冲突注入覆盖（T-07、T-08），并逐字段检查原 envelope 重试前后字节/fingerprint 不变。
+- [x] 5.3 实现收据按认证 scope、`event_id`、`assignment_id`、sequence、disposition 精确匹配；模拟响应丢失、HTTP 200 但收据错配、重复收据及正确收据，验证只有正确收据销账且重启后可重投原 envelope（T-10）。
+- [x] 5.4 以两个独立 SQLite Connection/Session 并发提交同一 Assignment 的不同事实和同一事实重放；运行 T-33/T-34，验证唯一连续序号、无重复业务效果、失败方读取获胜事务原结果及有界 `SQLITE_BUSY` 重试。
 
 ## 6. CaptureFact 与本地 FileRecord
 
-- [ ] 6.1 实现 `LocalCaptureFact` 与 `LocalFileRecord` 状态机；分别持久提交 `staging_intent`、`staged_verified`、rename/fsync 后的 `published` 和最终业务事务的 `available`；逐态验证引用门槛及本地 `available` 不生成 Cloud Asset/ready 事实（T-46）。
-- [ ] 6.2 实现同一持久文件系统内唯一 staging 文件、flush/fsync、摘要确认、原子 no-replace 发布及文件/源目标父目录同步；随后单独提交 `published`，最终事务再写 CaptureFact/Outbox/sequence 并置 `available`；验证现存 final 绝不覆盖，发布失败保留原件。
-- [ ] 6.3 保持事件 Outbox 与 M3 媒体上传/授权状态分离；测试事件收据不删除或上传原片、不产生 Cloud `MediaObject`/ready/grant，并记录 M4.4 媒体接口边界。
-- [ ] 6.4 使用 dirfd/no-follow 或等价路径安全机制拒绝绝对路径、`..`、符号链接、根目录替换及越界引用；运行 T-39 检查不存在对数据根外文件的读取或覆盖。
+- [x] 6.1 实现 `LocalCaptureFact` 与 `LocalFileRecord` 状态机；分别持久提交 `staging_intent`、`staged_verified`、rename/fsync 后的 `published` 和最终业务事务的 `available`；逐态验证引用门槛及本地 `available` 不生成 Cloud Asset/ready 事实（T-46）。
+- [x] 6.2 实现同一持久文件系统内唯一 staging 文件、flush/fsync、摘要确认、原子 no-replace 发布及文件/源目标父目录同步；随后单独提交 `published`，最终事务再写 CaptureFact/Outbox/sequence 并置 `available`；验证现存 final 绝不覆盖，发布失败保留原件。
+- [x] 6.3 保持事件 Outbox 与 M3 媒体上传/授权状态分离；测试事件收据不删除或上传原片、不产生 Cloud `MediaObject`/ready/grant，并记录 M4.4 媒体接口边界。
+- [x] 6.4 使用 dirfd/no-follow 或等价路径安全机制拒绝绝对路径、`..`、符号链接、根目录替换及越界引用；运行 T-39 检查不存在对数据根外文件的读取或覆盖。
 
 ## 7. 文件与数据库崩溃补偿
 
-- [ ] 7.1 实现每次启动必需的 Schema/Identity/活动 FileRecord/未结恢复/Assignment checkpoint/Inbox-Cursor-Outbox 连续性/Hold/目录关系扫描；readiness 在扫描完成前保持 recovering，不让 Worker/Dispatcher 使用未验证记录。
-- [ ] 7.2 为临时写入、rename 前、rename 后 `published` 提交前、`published` 提交后最终 `available` 提交前及最终提交后注入崩溃；复用原目录验证持久阶段恢复及已提交 CaptureFact/Outbox/sequence 原样复用，覆盖 T-11–T-13、T-46。
-- [ ] 7.3 实现孤立文件和孤立数据库记录登记、隔离与人工恢复证据；缺失/损坏文件或孤立文件测试验证原始字节和数据库证据均保留，不自动覆盖、引用或删除。
-- [ ] 7.4 注入 ENOSPC、fsync/SQLite IO 错误、EXDEV、目标已存在和符号链接替换；运行 T-36–T-40，验证未生成可引用 CaptureFact/Outbox、原始字节保留、跨卷不 copy-delete、故障原因可以持久或在可写后幂等补录。
-- [ ] 7.5 实现历史文件分级核验（未完成/非 clean shutdown/open recovery/元数据变化完整 hash；正常历史项快速 metadata 检查并安排完整巡检）；运行 T-43 记录文件数、总大小、scan/hash/recovery/DB/readiness 耗时且不设生产 SLA。
+- [x] 7.1 实现每次启动必需的 Schema/Identity/活动 FileRecord/未结恢复/Assignment checkpoint/Inbox-Cursor-Outbox 连续性/Hold/目录关系扫描；readiness 在扫描完成前保持 recovering，不让 Worker/Dispatcher 使用未验证记录。
+- [x] 7.2 为临时写入、rename 前、rename 后 `published` 提交前、`published` 提交后最终 `available` 提交前及最终提交后注入崩溃；复用原目录验证持久阶段恢复及已提交 CaptureFact/Outbox/sequence 原样复用，覆盖 T-11–T-13、T-46。
+- [x] 7.3 实现孤立文件和孤立数据库记录登记、隔离与人工恢复证据；缺失/损坏文件或孤立文件测试验证原始字节和数据库证据均保留，不自动覆盖、引用或删除。
+- [x] 7.4 注入 ENOSPC、fsync/SQLite IO 错误、EXDEV、目标已存在和符号链接替换；运行 T-36–T-40，验证未生成可引用 CaptureFact/Outbox、原始字节保留、跨卷不 copy-delete、故障原因可以持久或在可写后幂等补录。
+- [x] 7.5 实现历史文件分级核验（未完成/非 clean shutdown/open recovery/元数据变化完整 hash；正常历史项快速 metadata 检查并安排完整巡检）；运行 T-43 记录文件数、总大小、scan/hash/recovery/DB/readiness 耗时且不设生产 SLA。
 
 ## 8. 离线恢复、取消与 safety_hold
 
-- [ ] 8.1 实现按原因独立持久的 Node 级 `LocalSafetyHold` 与针对 hold_id 的审计解挂；断网/自然过期/仅撤钥/原因不明 401 不触发，只有可信原因触发，T-15 验证重启保持且解除一项不解除其他项。
-- [ ] 8.2 实现取消命令的持久 cancellation gate；未开工任务取消后禁止开工，运行任务需保存 checkpoint 并证明安全停止后才提交 `stopped_by_cancel`；测试未经停止证明不得生成该事实。
-- [ ] 8.3 保留已取消 Assignment 的离线迟到事实及原 Outbox，确保可补投但不会重开任务、改写 Cloud 终态或生成新接单；以取消后事实补投测试验收（T-16），并与 M4.1 的 W1 语义逐项对照。
-- [ ] 8.4 实现游标缺口、账本冲突、坏摘要、不可解释执行状态的持久 `recovery_required` 与受控人工处置；测试恢复原因跨重启保留、人工动作超时仍挂起、恢复后保留原信封/事实（T-18）。
-- [ ] 8.5 将 Node SafetyHold 和 Assignment RecoveryRecord 作用域分开；用 T-15/T-18 验证 Assignment 故障只阻断本分配、Node 任一有效 hold 阻止所有新开工、每个原因独立解除且受影响外的健康分配可继续。
+- [x] 8.1 实现按原因独立持久的 Node 级 `LocalSafetyHold` 与针对 hold_id 的审计解挂；断网/自然过期/仅撤钥/原因不明 401 不触发，只有可信原因触发，T-15 验证重启保持且解除一项不解除其他项。
+- [x] 8.2 实现取消命令的持久 cancellation gate；未开工任务取消后禁止开工，运行任务需保存 checkpoint 并证明安全停止后才提交 `stopped_by_cancel`；测试未经停止证明不得生成该事实。
+- [x] 8.3 保留已取消 Assignment 的离线迟到事实及原 Outbox，确保可补投但不会重开任务、改写 Cloud 终态或生成新接单；以取消后事实补投测试验收（T-16），并与 M4.1 的 W1 语义逐项对照。
+- [x] 8.4 实现游标缺口、账本冲突、坏摘要、不可解释执行状态的持久 `recovery_required` 与受控人工处置；测试恢复原因跨重启保留、人工动作超时仍挂起、恢复后保留原信封/事实（T-18）。
+- [x] 8.5 将 Node SafetyHold 和 Assignment RecoveryRecord 作用域分开；用 T-15/T-18 验证 Assignment 故障只阻断本分配、Node 任一有效 hold 阻止所有新开工、每个原因独立解除且受影响外的健康分配可继续。
 
 ## 9. P01–P10 隔离参数与故障隔离
 
-- [ ] 9.1 以显式隔离 profile 实现 P01–P10 的连接/请求超时、有界退避、jitter、重试预算、Retry-After、冷却探测、积压告警、对账节奏和人工等待上限；FakeClock/固定随机种子验证精确边界，并断言这些值不作为生产默认。
-- [ ] 9.2 对每 Assignment 独立推进待发、重试和 `recovery_required`；一个流达到重试预算或永久冲突时保留原事件并允许另一健康 Assignment 继续；以多流注入测试覆盖（T-17、T-19）。
-- [ ] 9.3 MockCloudAdapter 支持可控断网、丢 ACK、乱序、重复、拒绝、长 Retry-After、错配收据和同节点凭据恢复情形；按 S1-R1–R4 编写匹配/不匹配收据用例，补充 adapter 场景说明。
+- [x] 9.1 以显式隔离 profile 实现 P01–P10 的连接/请求超时、有界退避、jitter、重试预算、Retry-After、冷却探测、积压告警、对账节奏和人工等待上限；FakeClock/固定随机种子验证精确边界，并断言这些值不作为生产默认。
+- [x] 9.2 对每 Assignment 独立推进待发、重试和 `recovery_required`；一个流达到重试预算或永久冲突时保留原事件并允许另一健康 Assignment 继续；以多流注入测试覆盖（T-17、T-19）。
+- [x] 9.3 MockCloudAdapter 支持可控断网、丢 ACK、乱序、重复、拒绝、长 Retry-After、错配收据和同节点凭据恢复情形；按 S1-R1–R4 编写匹配/不匹配收据用例，补充 adapter 场景说明。
 
 ## 10. 集成验收、追溯与交付文档
 
