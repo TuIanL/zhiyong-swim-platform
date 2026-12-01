@@ -20,12 +20,12 @@
 
 - [ ] 3.1 对 CloudAdapter 返回的分页结构/through 做页级预检，再对每条原始命令按 M4.1 验证后保存规范信封/fingerprint；命令 Inbox、命令效果与 cursor 同事务提交，验证提交前崩溃不留半账本（T-04）。
 - [ ] 3.2 实现命令重复接收幂等、同 ID/序号异内容冲突留证，以及提交后 ACK 响应丢失时从持久 cursor 重发相同水位；以子进程在持久接收后、ACK 前退出并恢复验证（T-05），并注入丢失 ACK 验证不重复应用命令效果（T-10）。
-- [ ] 3.3 实现 `round_through` 固定上界持久化，未追平不得换新水位；逐页验证 `next_after` 与本页连续命令尾部及 round 上界一致，空页不推进；对乱序分页、重复页、缺口及重启恢复测试，并核对 ACK target 不超过本地连续 applied cursor（T-44）。
+- [ ] 3.3 实现 `round_through` 固定上界持久化，未追平不得换新水位；逐页验证 `next_after` 与本页连续命令尾部及 round 上界一致，空页不推进，未追平有界重试；对乱序分页、同请求重复页、缺口及重启恢复测试，并核对 ACK target 不超过本地连续 applied cursor（T-44）。
 - [ ] 3.4 按 8192 UTF-8 字节/命令、50 命令/页、schema_version=1、重复键/字段闭集、UUID/UTC/安全整数/方向/载荷规则完成严格 validator；逐项运行 T-26–T-32，验证非法 N 阻止后缀和 ACK 越位，并在 Spec/M4.1 契约样例间做字段对照。
 
 ## 4. 本地 Task、Assignment 与执行门槛
 
-- [ ] 4.1 持久化 Cloud `cloud_task_status`、独立 `cloud_task_version`/`cloud_projection_revision` 与 Edge LocalTask/Assignment phase、恢复状态、run ID/checkpoint；Reconcile 只单调应用新投影，快照不改写 Edge 执行事实/Outbox（T-45）。分开表示 Inbox applied、ACK 投递、业务接单和实际开工，以 T-06 验证接单/outbox 同事务且 ACK 不开工。
+- [ ] 4.1 持久化 Cloud `cloud_task_status`、独立 `cloud_task_version`/`cloud_projection_revision` 与 Edge LocalTask/Assignment phase、恢复状态、run ID/checkpoint；命令事务维护应用版本，Reconcile 单独持久化投影及比较元数据；启动加载同一账本并验证快照不改写 Edge 执行事实/Outbox（T-45）。分开表示 Inbox applied、ACK 投递、业务接单和实际开工，以 T-06 验证接单/outbox 同事务且 ACK 不开工。
 - [ ] 4.2 实现固定水位追平、未取消且无 active safety hold 的业务接单门槛，以及独立的执行门槛；验证未追平/已取消/已挂起均不接单或开工，接单后断网仍能保留本地状态。
 - [ ] 4.3 为确定性测试 Worker 实现持久检查点及进程重启恢复/转 `recovery_required`；使用相同数据目录杀停并重启子进程，验证既有 Assignment 恢复且不从空任务或未证明幂等的副作用重新开始（T-14）；同步更新运行状态文档。
 - [ ] 4.4 将取消 gate 与 Worker 执行资格纳入相同 Assignment 数据库串行化边界；用两个独立连接交错提交 T-35，验证取消先提交则拒绝开工、开工先提交则同 run identity 接受安全停止且不伪造 `stopped_by_cancel`。
@@ -47,7 +47,7 @@
 ## 7. 文件与数据库崩溃补偿
 
 - [ ] 7.1 实现每次启动必需的 Schema/Identity/活动 FileRecord/未结恢复/Assignment checkpoint/Inbox-Cursor-Outbox 连续性/Hold/目录关系扫描；readiness 在扫描完成前保持 recovering，不让 Worker/Dispatcher 使用未验证记录。
-- [ ] 7.2 为临时写入、rename 前、rename 后 `published` 提交前、`published` 提交后最终 `available` 提交前及最终提交后注入崩溃；复用原目录验证幂等恢复及 CaptureFact/Outbox/sequence 至多一次，覆盖 T-11–T-13、T-46。
+- [ ] 7.2 为临时写入、rename 前、rename 后 `published` 提交前、`published` 提交后最终 `available` 提交前及最终提交后注入崩溃；复用原目录验证持久阶段恢复及已提交 CaptureFact/Outbox/sequence 原样复用，覆盖 T-11–T-13、T-46。
 - [ ] 7.3 实现孤立文件和孤立数据库记录登记、隔离与人工恢复证据；缺失/损坏文件或孤立文件测试验证原始字节和数据库证据均保留，不自动覆盖、引用或删除。
 - [ ] 7.4 注入 ENOSPC、fsync/SQLite IO 错误、EXDEV、目标已存在和符号链接替换；运行 T-36–T-40，验证未生成可引用 CaptureFact/Outbox、原始字节保留、跨卷不 copy-delete、故障原因可以持久或在可写后幂等补录。
 - [ ] 7.5 实现历史文件分级核验（未完成/非 clean shutdown/open recovery/元数据变化完整 hash；正常历史项快速 metadata 检查并安排完整巡检）；运行 T-43 记录文件数、总大小、scan/hash/recovery/DB/readiness 耗时且不设生产 SLA。
@@ -86,24 +86,24 @@
 | EPR-04 事实/不可变 Outbox/并发序号 | 重复事实、同 ID 冲突、连续序号、迟到事实、独立连接竞争 | 5.1–5.4、8.3 | T-07–T-10、T-16、T-33 |
 | EPR-05 Assignment 投递隔离 | 重试预算耗尽、永久拒绝、另一分配继续 | 9.2–9.3 | T-17、T-19；各 Assignment 独立序号/状态与保留事件 |
 | EPR-06 文件阶段、`published` 持久提交、路径安全及登记后可引用 | 暂存/发布/available、发布崩溃、ENOSPC/fsync/EXDEV、路径替换、缺失/损坏/孤立 | 6.1–6.4、7.2–7.4 | T-11–T-13、T-36–T-40、T-46 |
-| EPR-07 启动恢复、投影版本、Schema 保护与分级扫描 | 投影版本重启、候选升级、切换及 FileRecord 阶段中断、文件 hash/性能 | 2.2、4.1、7.1–7.5、8.4 | T-03、T-14、T-18、T-41–T-46 |
+| EPR-07 启动恢复、投影版本、Schema 保护与分级扫描 | 投影版本重启、候选升级、切换及 FileRecord 阶段中断、文件 hash/性能 | 2.2、4.1、7.1–7.5、8.4 | T-03、T-14、T-18、T-41–T-43、T-45、T-46 |
 | EPR-08 多原因 Node safety_hold 与局部恢复阻断 | 断网/401、可信停用、多个原因聚合、Assignment 故障隔离、取消安全停止 | 8.1–8.5 | T-15、T-16、T-18、T-35 |
 | EPR-09 readiness 与脱敏诊断 | 无公网、身份错配、扫描中、库/文件不可用、hold/局部恢复影响 | 1.3、8.5、10.1 | T-20、T-22、T-43 |
 
 ### M4.1 Requirement / Scenario → M4.2 行为 → Task → Test → 责任
 
-每行都标明承担边界：M4.2 落实 Edge 本地持久行为；M4.3 实现 Cloud API、Cloud Inbox/事务/授权和正式回执；M4.4 承担真实两个进程网络、部署联调及媒体上传往返。矩阵中的测试只证明本地 Mock/隔离环境，不替代后两阶段。
+M4.1 编号以[契约验收矩阵](../../../docs/contracts/cloud-edge-sync-v1.md#acceptance-matrix)、[定向向量](../../../docs/contracts/cloud-edge-sync-v1.md#targeted-matrix)、[W1](../../../docs/contracts/cloud-edge-sync-v1.md#w1-vectors)、[W3](../../../docs/contracts/cloud-edge-sync-v1.md#w3-vectors)、[S1](../../../docs/contracts/cloud-edge-sync-v1.md#s1-vectors)与[媒体矩阵](../../../docs/contracts/cloud-edge-sync-v1.md#media-matrix)为准。每行都标明承担边界：M4.2 落实 Edge 本地持久行为；M4.3 实现 Cloud API、Cloud Inbox/事务/授权和正式回执；M4.4 承担真实两个进程网络、部署联调及媒体上传往返。矩阵中的测试只证明本地 Mock/隔离环境，不替代后两阶段。
 
 | M4.1 Requirement / Scenario | M4.2 对应行为 / Spec | Task | Test | 责任边界 |
 | --- | --- | --- | --- | --- |
 | A1：持久接收命令 | Inbox、效果、cursor 同一事务（EPR-02） | 3.1 | T-04 | M4.2 本地原子保存；M4.3 提供真实下发；M4.4 验证网络往返 |
-| A2：持久进度后 Command ACK | 只 ACK 已提交连续 cursor（EPR-02） | 3.1–3.2 | T-05、T-10 | M4.2 ACK 客户端行为；M4.3 ACK 服务端；M4.4 双进程验证 |
+| A2：固定水位追平后才可接单 | 同轮应用取消则拒绝接单，Command ACK 不触发开工（EPR-02/03） | 3.3、4.1–4.2 | T-06、T-31、T-44 | M4.2 本地门槛；M4.3 固定水位与取消命令；M4.4 多页联调 |
 | R3：Inbox、命令效果和下发游标原子 | 事务前后全有或全无（EPR-02） | 3.1 | T-04 | M4.2 Edge DB；M4.3 Cloud 事务不在本变更；M4.4 联调 |
-| S3.1：提交后 ACK 丢失/重发 | 重启读取已提交 cursor 并幂等重发（EPR-02） | 3.2 | T-05、T-10 | M4.2 本地重放；M4.3 提供 ACK 接口；M4.4 网络故障 |
-| S3.2：提交前崩溃不得 ACK | 回滚效果与 cursor（EPR-02） | 3.1 | T-04 | M4.2 本地事务；M4.3 不涉及；M4.4 可做进程级补充 |
+| S3.1：提交前中断 | 事务不出现部分写入，未提交不得 ACK（EPR-02/04/06） | 3.1、4.1、7.2 | T-04、T-06、T-46 | M4.2 本地事务和文件恢复；M4.3 Cloud Inbox/投影事务；M4.4 进程故障 |
+| S3.2：提交后 ACK 丢失/重发 | 从已提交游标补 ACK 或重发原信封（EPR-02/04） | 3.2、5.3 | T-05、T-10 | M4.2 本地重放；M4.3 游标/回执幂等；M4.4 网络故障 |
 | R4：命令排序、重放与恢复 | 持久 cursor、固定水位、重复幂等（EPR-02/07） | 3.2–3.3 | T-04、T-05、T-10 | M4.2 Edge 排序；M4.3 Cloud 命令序列；M4.4 乱序网络 |
-| S4.1：乱序/分页命令 | 只应用连续有序命令（EPR-02） | 3.3 | T-04 | M4.2 消费端；M4.3 分页供给；M4.4 网络乱序 |
-| S4.3：重放后游标恢复 | 从持久账本补缺，不把远端 ACK 当本地完成（EPR-02/07） | 3.2–3.3 | T-05、T-10 | M4.2 本地恢复；M4.3 对账 API；M4.4 双端恢复 |
+| S4.1：乱序/分页命令 | 连续页校验及恢复，禁止跳过缺口（EPR-02） | 3.3 | T-31、T-32、T-44 | M4.2 消费端；M4.3 分页供给；M4.4 网络乱序 |
+| S4.3：游标不可恢复 | 保留账本与待发事实，挂起不可补齐命令流，远端 ACK 不覆盖本地 Cursor（EPR-02/07） | 3.3、8.4 | T-18、T-44 | M4.2 本地恢复；M4.3 历史缺口响应；M4.4 双端恢复 |
 | R5：离线任务与 Assignment 隔离 | 已接单继续本地事实；失败分配不阻塞其他流（EPR-03/05） | 4.2、9.2 | T-14、T-19 | M4.2 本地执行/隔离；M4.3 云端调度；M4.4 离线往返 |
 | S5.1：断网后已接单任务恢复 | checkpoint 持久化，重启恢复或人工挂起（EPR-03/07） | 4.3 | T-14 | M4.2 确定性 Worker 基座；ES-05 完整 Worker；M4.4 网络恢复 |
 | S5.2：单 Assignment 错误不连坐 | 独立发送游标与恢复状态（EPR-05） | 9.2 | T-19 | M4.2 本地队列隔离；M4.3 Cloud 独立接收；M4.4 联调 |
@@ -112,29 +112,29 @@
 | R7：凭据失效与同节点恢复 | 401/自然过期暂停同步，不丢本地状态（EPR-08） | 8.1、9.3 | T-15、T-20 | M4.2 本地离线语义；M4.3 credential 生命周期；M4.4 真实换钥流程 |
 | S7.1：自然到期/撤钥行为 | 不因通用认证失败停止已接单任务（EPR-08） | 8.1 | T-15 | M4.2 不猜测撤钥原因；M4.3 授权响应；M4.4 实网演练 |
 | S7.2：同 Node 更新凭据后恢复 | 保持原账本/Assignment 绑定 Node，hold 不自动解（EPR-08） | 8.1、9.3 | T-15 | M4.2 本地复用语义；M4.3 重新签发；M4.4 双进程认证恢复 |
-| C1：普通断网 | 本地 health、已接单事实与 Outbox 持续可用（EPR-05/09） | 1.3、9.2 | T-19、T-20 | M4.2 本地可用；M4.3 不提供时亦可验证；M4.4 真实断网 |
-| C2：凭据自然过期/仅撤钥 | 暂停云同步，不自行停止本地任务/清账（EPR-08） | 8.1 | T-15 | M4.2 本地规则；M4.3 身份/授权；M4.4 真实认证失效 |
+| C1：自然过期、普通掉线或通用 401 | 暂停同步，已接单任务继续，待接单项等待，保留事实（EPR-05/08） | 8.1、9.2 | T-15、T-20 | M4.2 本地运行；M4.3 凭据 UTC 截止；M4.4 长离线 |
+| C2：已验证仅撤钥 | 停用旧钥，已接单任务继续且保存新旧待发事实（EPR-08） | 8.1 | T-15 | M4.2 本地规则；M4.3 旧钥拒绝；M4.4 真实认证失效 |
 | C3：已验证停用 | 持久 `safety_hold`、阻止新开工并保留检查点（EPR-08） | 8.1 | T-15 | M4.2 仅 Mock 验证触发语义；M4.3 权威节点状态；M4.4 安全通知集成 |
-| C4：重启不得自动解除/显式解挂 | hold 跨重启、显式操作者/原因/时间审计（EPR-08） | 8.1、8.4 | T-15、T-18 | M4.2 本地状态与测试 operator；M4.3 身份来源不在范围；M4.4 现场安全集成 |
-| S1-R1：收据认证 scope 匹配 | 收据 scope 与本地请求 Node/资源归属一致（EPR-04） | 5.3、9.3 | T-10 | M4.2 客户端拒绝错配；M4.3 生成/验证收据；M4.4 网络集成 |
+| C4：同节点换钥、Registry 恢复和显式解挂 | 原账本可恢复对账；停用路径仍需经审计解挂，其他 Node 不可继承原队列（EPR-01/08） | 2.4、8.1、8.4 | T-15、T-21、T-22 | M4.2 本地状态和测试 operator；M4.3 Registry 与重签发；M4.4 真双端恢复 |
+| S1-R1：全部收据字段与认证 scope 匹配 | 仅确认对应待发项，同收据重放幂等（EPR-04） | 5.3 | T-10 | M4.2 本地精确确认；M4.3 生成收据；M4.4 真实往返 |
 | S1-R2：event_id 匹配 | 只能确认对应原 event_id（EPR-04） | 5.3 | T-10 | M4.2 本地匹配；M4.3 receipt API；M4.4 双端往返 |
-| S1-R3：assignment_id 匹配 | 不能跨 Assignment 销账（EPR-04/05） | 5.3、9.2 | T-10、T-19 | M4.2 本地作用域校验；M4.3 云端作用域；M4.4 联调 |
-| S1-R4：sequence/disposition 匹配 | 错序或错误处置不得确认（EPR-04） | 5.1、5.3 | T-09、T-10 | M4.2 本地精确确认；M4.3 收据构造/业务处置；M4.4 网络验证 |
+| S1-R3：assignment_id 或 sequence 错配 | 分别验证两类独立错配不销账（EPR-04） | 5.3 | T-10 | M4.2 本地匹配；M4.3 收据字段；M4.4 真实往返 |
+| S1-R4：认证 Node 或绑定错配 | 即使 ID 与序号相同也不跨节点确认（EPR-04/08） | 5.3、9.3 | T-10、T-22 | M4.2 本地作用域校验；M4.3 认证来源；M4.4 双节点验证 |
 | W1.1：取消前离线事实待补投 | 原 Outbox 持久到匹配收据（EPR-04） | 5.1、8.3 | T-16 | M4.2 保留/补投；M4.3 接收并合并；M4.4 联调 |
-| W1.2：取消事实与迟到事实有序 | Assignment 序号连续且原 envelope 不变（EPR-04） | 5.1、8.3 | T-09、T-16 | M4.2 本地编号；M4.3 云端排序/裁决；M4.4 乱序网络 |
-| W1.3：Cloud 已取消仍保存 Edge 事实 | 保留迟到事实但不改 Cloud 终态（EPR-04） | 8.3 | T-16 | M4.2 Edge 事实保真；M4.3 合法终态裁决；M4.4 双端冲突验证 |
-| W1.4：取消后事件不得重开任务 | 只投递事实，不自动接单或改本地取消门槛（EPR-03/04） | 4.2、8.3 | T-06、T-16 | M4.2 本地 gate；M4.3 云端不重开；M4.4 联调 |
-| W1.5：丢收据后原事件重试 | 使用原 event_id/sequence/content（EPR-04） | 5.2–5.3 | T-07、T-10 | M4.2 原件重试；M4.3 幂等收据；M4.4 丢响应网络演练 |
-| W1.6：收据匹配后才确认 | receipt 精确作用域匹配后更新投递元数据（EPR-04） | 5.3 | T-10 | M4.2 本地销账条件；M4.3 真实收据；M4.4 双端验证 |
-| W1.7：单流恢复不丢事实 | 缺口进入人工恢复，其他 Assignment 可继续（EPR-05/07） | 8.4、9.2 | T-18、T-19 | M4.2 Edge 保留/隔离；M4.3 云端补收/对账；M4.4 跨进程恢复 |
-| W3.1：复合冲突保留 Edge 原事实 | 同 ID 异内容保留原 envelope/证据并挂起受影响流（EPR-04/07） | 5.2、8.4 | T-08、T-18 | M4.2 本地事实保留；M4.3 Cloud 冲突回执/投影；M4.4 复合竞态 |
-| M1：媒体上传建立 | 不建上传会话；FileRecord 只登记本地文件（EPR-06） | 6.1、6.3 | T-11–T-13 | M4.2 本地登记；M4.3 既有 M3 服务；M4.4 媒体上传集成 |
-| M2：媒体分片/续传 | 不实现 Cloud 分片协议；只保证原片本地不丢（EPR-06） | 6.2–6.3 | T-11–T-13 | M4.2 本地文件恢复；M4.3 既有 M3 API；M4.4 续传测试 |
-| M3：对象完整性验证 | 本地 SHA-256 不替代 Cloud MediaObject 校验（EPR-06） | 6.1–6.2 | T-11–T-13 | M4.2 本地摘要；M4.3 Cloud 端对象校验；M4.4 端到端媒体校验 |
-| M4：对象 Ready 发布 | 本地文件 ready 不等于 Cloud Asset ready/可读（EPR-06） | 6.2–6.3 | T-13 | M4.2 本地引用门槛；M4.3 既有 Cloud 发布/授权；M4.4 双端验证 |
-| M5：授权媒体读取 | 不实现 Cloud read grant/URL/权限（EPR-06） | 6.3 | 边界审查，无媒体授权用例 | M4.2 明确不含；M4.3 既有授权；M4.4 验证真实读取链路 |
-| M6：媒体传输故障/续传 | 仅注入本地写入、rename、DB 崩溃，不替代 M3 网络故障测试（EPR-06） | 7.1–7.3 | T-11、T-12、T-13 | M4.2 本地补偿；M4.3 M3 API 行为；M4.4 网络/续传故障 |
-| M7：媒体与训练任务关联 | 仅保留本地外部关联 ID，不创建/覆盖 Cloud Session/Asset（EPR-06） | 6.1、6.3 | T-13、边界审查 | M4.2 本地索引；M4.3 Cloud 权威关联；M4.4 真实业务链路 |
+| W1.2：重投 accepted@1/v1 | 保留并重发原接单信封，只按匹配收据确认（EPR-04） | 5.3、8.3 | T-10、T-16 | M4.2 原件补投；M4.3 消费 1 与接单因果；M4.4 验证冲突收据 |
+| W1.3：重投 capture.recorded@2/v1 | 接单事实之后按序重发原采集事实（EPR-04） | 5.1、8.3 | T-09、T-16 | M4.2 顺序及保留；M4.3 消费 2 且不写正常采集投影；M4.4 双端回执 |
+| W1.4：补投应用取消前形成的 finished@3/v1 | 保留原 completed/failed outcome 与原信封（EPR-04） | 5.1、8.3 | T-16 | M4.2 原终态保真；M4.3 冲突裁决；M4.4 两种 outcome |
+| W1.5：安全停止后补投 finished@3/v2 | 已应用同分配取消且实际停止才生成 stopped_by_cancel，ACK 丢失不改因果（EPR-03/04/08） | 4.4、8.2–8.3 | T-05、T-16、T-35 | M4.2 本地停止事实；M4.3 版本/因果验证；M4.4 丢 ACK 与真实收据 |
+| W1.6：完成后收到取消或出现第二终态 | 保留原 completed 事实，不另生 stop 或第二终态（EPR-04/08） | 5.1、8.2–8.3 | T-07、T-16 | M4.2 本地终态保真；M4.3 拒绝伪造第二终态；M4.4 两端取证 |
+| W1.7：重放、异参、缺序及越域拒绝 | 复用相同信封，异常保留并隔离受影响流（EPR-04/05/07） | 5.2–5.3、8.4、9.2 | T-07–T-10、T-18、T-19、T-22 | M4.2 本地重放/隔离；M4.3 分别裁决身份、归属、顺序与接单因果；M4.4 端到端验证 |
+| W3.1：取消与设备停用组合冲突 | 保留原采集事实，按匹配冲突收据确认（EPR-04） | 5.3、8.3 | T-10、T-16 | M4.2 本地保留；M4.3 对外单一原因与内部双原因审计；M4.4 设备状态变化后重放 |
+| M1：未获人工批准的采集与终态回报 | 本地登记和事件收据不触发上传（EPR-06） | 6.3 | 边界审查 | M4.2 保持接口边界；M4.3 复用 M3；M4.4 断言无上传副作用 |
+| M2：人工批准并创建上传意图 | 只保留本地文件与任务关联（EPR-06） | 6.1、6.3 | 边界审查 | M4.2 不创建意图；M4.3 复用 M3；M4.4 验证批准、授权和同键幂等 |
+| M3：分片中断及原意图续传 | 本地文件登记与分片协议分离（EPR-06） | 6.3 | 边界审查 | M4.2 保持原片；M4.3 复用 M3；M4.4 对账原 upload ID 和分片回执 |
+| M4：核验真实对象版本后才发布 ready | 本地 available 与 SHA-256 不代表 Cloud ready（EPR-06） | 6.1–6.3 | T-13、边界审查 | M4.2 本地引用门槛；M4.3 复用 M3 校验；M4.4 验证成功和不合格对象 |
+| M5：撤销/过期及签名 URL TTL | 事件回执不授予上传或读取权限（EPR-06） | 6.3 | 边界审查 | M4.2 不处理授权；M4.3 复用 M3；M4.4 验证撤权与到期 |
+| M6：Cloud ready 后保留原片 | Edge 文件崩溃恢复、事件 ACK 不删原件（EPR-06/07） | 6.3、7.2–7.3 | T-11–T-13、T-46 | M4.2 本地保留；M4.3 既有 M3 ready；M4.4 验证 ready 后的存在性和摘要 |
+| M7：多分片 MP4 重启后只补缺片 | 本地持久文件与上传状态分离（EPR-06） | 6.3 | 边界审查 | M4.2 保持文件引用；M4.3 复用 M3；M4.4 原批准/发起人/UploadSession 的续传取证 |
 
 ### P0 / W1–W4 Requirement / Scenario → Task → Test → 责任追溯
 
@@ -165,9 +165,9 @@
 | W3 | EPR-01/EPR-07：迁移前/中、DDL 后 revision 写入失败或候选验证失败，原库 revision、业务行、Inbox/Outbox/序号可恢复 | 2.2 | T-41 | M4.2 SQLite upgrade；M4.3 PG schema 独立；M4.4 双端数据库不合并 |
 | W3 | EPR-07：原子切换前/后（含 manifest 未完成）退出，重启唯一辨识活动/候选库并保持安全 | 2.2 | T-42 | M4.2 manifest/cutover；M4.3 不涉及；M4.4 不属于网络联调 |
 | W4 | EPR-07/EPR-09：混合文件目录启动扫描按分级 hash 策略恢复，报告计数/耗时并在关键扫描结束前不 ready | 7.1、7.5 | T-43 | M4.2 启动扫描/可测策略；M4.3 不涉及；M4.4 可复核但不设生产 SLA |
-| P0-02 | M4.1 A1/A2、R4/S4.1/S4.3 → EPR-02：`next_after` 与非空页末命令/固定 `round_through` 一致，空页不推进，异常重启从持久 Cursor 续取 | 3.3 | T-44 | M4.2 页校验/本地游标；M4.3 提供契约分页；M4.4 真实响应/重连联调 |
-| P0-03 | M4.1 D1、Sync API/Reconcile 对账规则 → EPR-03/EPR-07：`projection_revision` 幂等单调，独立校验 `task_version` 且不改 Edge 执行事实 | 4.1 | T-45 | M4.2 本地投影账本；M4.3 Cloud 投影产生/版本；M4.4 真实 reconcile/restart |
-| W2 | M4.1 D3、W1.1–W1.7 → EPR-06/EPR-07：rename/fsync 后独立提交 `published`；阶段间重启只产生一份 CaptureFact/Outbox/sequence | 6.1–6.2、7.2 | T-46 | M4.2 文件/DB 提交恢复；M4.3 不涉及；M4.4 真实媒体流程另验 |
+| P0-02 | M4.1 A1/A2、R4/S4.1/S4.3 → EPR-02「分页尾游标与命令连续尾部一致」「固定命令水位跨重启」：校验页尾和固定水位，空页不推进，重启从持久 Cursor 续取 | 3.3 | T-44 | M4.2 页校验/本地游标；M4.3 提供契约分页；M4.4 真实响应/重连联调 |
+| P0-03 | M4.1 D1、D3 Reconcile、R4/S4.2 → EPR-03「Cloud Task 投影 revision 重放与乱序」与 EPR-07「重启保留已应用的 Cloud 投影版本」：按 revision 比较并独立校验命令版本 | 4.1 | T-45 | M4.2 本地投影账本；M4.3 Cloud 投影产生/版本；M4.4 真实 reconcile/restart |
+| W2 | M4.1 D3、R3/S3.1、M6 → EPR-06「published 提交前后崩溃恢复」与 EPR-07「启动扫描及分级文件校验」：独立提交 `published`，重启复用已提交的事实、事件和序号 | 6.1–6.2、7.2 | T-46 | M4.2 文件/DB 提交恢复；M4.3 不涉及；M4.4 真实媒体流程另验 |
 
 ## 隔离测试编号
 
@@ -216,9 +216,9 @@
 | T-41 | 分别在迁移前、迁移中、DDL 已执行但 revision 写入失败、候选完整性/数据不变量验证失败时中断；活动原库 revision、业务行、RuntimeIdentity、Inbox、Outbox 和序号可重开并恢复，绝不指向候选库。 |
 | T-42 | 分别在候选验证后原子切换前、原子替换完成后但 manifest 未更新时崩溃；启动由 manifest、唯一活动路径、revision 和摘要区分旧库/已切换候选，确认一致则审计完成，不一致则 not-ready 并待显式恢复；不得出现不确定活动库或空库。 |
 | T-43 | 在含正常 available、staging/未完成、异常退出关联和 orphan 的固定合成文件集上执行启动扫描；记录文件数/总大小/快速扫描、完整 hash、unfinished recovery、DB 查询、readiness 时间并核验分级结果。 |
-| T-44 | 覆盖正确尾游标、next_after 小于/大于页尾、超过 round_through、空页、重复页和异常后重启；无效页整页零应用，空页不推进，重启从 last_applied_sequence 重取且不越 ACK。 |
-| T-45 | 覆盖更高/相同/更低 projection_revision、相同 revision 异内容、重启持久化，以及 task_version 独立变化/回退；旧投影不覆盖，新投影不改 Edge Assignment/事实/Outbox。 |
-| T-46 | 分别在 rename 前、rename/fsync 后但 published 提交前、published 提交后 available 提交前崩溃；重启恢复阶段且最终最多一份 CaptureFact、一条 Outbox 和一个 Assignment sequence。 |
+| T-44 | 覆盖正常非空页和整数边界、next_after 小于/大于页尾、超过 round_through、页内缺序和非法类型。空页在追平前不推进，保持固定水位并有界重试，持续无进展且不可安全补齐时挂起。同请求同轮重复页按 Inbox 幂等。坏页整页零应用，重启以持久 last_applied_sequence 重取，ACK 不越位。 |
+| T-45 | 未对账时 revision 为空，首次有效响应初始化。验证更高 revision（含 task_version 不变）、同 revision 同投影幂等、旧 revision 忽略、同 revision 异字段和更高 revision 携带回退版本保留原投影并诊断。两种版本独立验值；投影观察到尚未应用的命令时不推进本地命令版本。同 revision 重放按持久投影比较，重启后 revision 不回退。验证 Assignment、检查点、CaptureFact 和 Outbox 不变。 |
+| T-46 | 分别在 rename 前、rename 和 fsync 成功但 published 提交前、published 提交后且 available 提交前、available 提交后退出。复用原数据目录并重复重启，验证未到 available 时不可引用，补偿后可用且只有一份 CaptureFact、一条对应不可变 Outbox 和一个 Assignment sequence。最终事务已提交时校验并复用原记录、事件 ID 与序号。与 T-11–T-13 的原用例互补。 |
 
 ## Workflow follow-up
 

@@ -61,7 +61,7 @@ Adapters: MockCloudAdapter | Clock | Network | Deterministic Worker
 | `LocalCommandInbox` | `event_id` PK；唯一 `(node_id, command_sequence)`；索引 `(assignment_id, command_sequence)` | 只保存通过 M4.1 严格验证并在本地事务应用的规范命令、SHA-256 fingerprint、版本、scope 和结果；异参不得替换原值 |
 | `CommandCursor` | `node_id` PK；`last_applied_sequence >= 0`；活动轮次的 `round_through` 可空但一旦开启即持久固定 | 表示本地已原子应用的最高连续命令序号；不能用 Cloud ACK 推断本地状态；未追平固定上界前不接受新的上界 |
 | `CommandAckState` | `node_id` PK；`desired_through`、最近尝试/响应水位及时间 | ACK 投递元数据与 Inbox 应用状态分离；目标由已提交 cursor 派生，失败/丢响应可重发，不改变命令、接单或执行状态 |
-| `LocalTrainingTask` | Cloud `task_id` PK；保存外部 Tenant/Site/Session IDs | 单独保存 `cloud_task_status`（`assigned`、`accepted`、`completed`、`failed`、`cancelled`）、`cloud_task_version` 与 `cloud_projection_revision`；前者是 Cloud 当前任务投影，后两者分别表示命令版本和投影版本。尚无 Reconcile 投影时 revision 为空，首次有效正整数 revision 初始化它；不冒充 Edge Assignment phase |
+| `LocalTrainingTask` | Cloud `task_id` PK；保存外部 Tenant/Site/Session IDs | 单独保存 `cloud_task_status`（`assigned`、`accepted`、`completed`、`failed`、`cancelled`）、`cloud_task_version` 与 `cloud_projection_revision`；前者是 Cloud 当前任务投影，后两者分别表示命令版本和投影版本。首次 Reconcile 应用前 status/revision 为空，投影另保留响应的 `task_version` 用于重放比较；不冒充 Edge Assignment phase |
 | `LocalAssignment` | `assignment_id` PK；v1 `task_id` 唯一；`next_event_sequence` 单调 | Edge phase、取消门、执行 run ID/attempt/checkpoint 与 `recovery_state` 分开；v1 的单 Task/单 Assignment/单 Node 约束继承 M4.1 Q1 |
 | `LocalCaptureFact` | `capture_id` PK；唯一 `(tenant_id,site_id,node_id,assignment_id,capture_id)` | 保存 M4.1 白名单的来源 Device、已知 UTC/原始设备时间、有限 metadata 和可空 file_id |
 | `LocalEventOutbox` | `event_id` PK；唯一 `(assignment_id,sequence)`；索引 `(delivery_state,next_attempt_at)` | 保存不可变 canonical envelope/fingerprint；传输状态、尝试预算与匹配收据是可变的投递元数据 |
@@ -97,7 +97,11 @@ Adapters: MockCloudAdapter | Clock | Network | Deterministic Worker
 
 ### B.3 Cloud Task 投影版本
 
-`LocalTrainingTask` 持久保存 `cloud_task_status`、`cloud_task_version`、`cloud_projection_revision` 三个独立值。状态枚举严格沿用 M4.1：`assigned`、`accepted`、`completed`、`failed`、`cancelled`。尚无 Reconcile 投影时 `cloud_projection_revision` 为空，首次有效正整数 revision 初始化 Cloud 投影；此后仅在 `projection_revision > cloud_projection_revision` 时应用。比较的 Cloud 投影字段为 `task_id/status/task_version`，不包括独立变化的节点水位；相同 revision 且这些字段完全相同是幂等重放，较旧 revision 连同其状态和 task_version 一起忽略；相同 revision 但状态或 task_version 不同属于投影冲突，保留旧快照并写 Task 作用域的 `recovery_required` 诊断。`task_version` 是命令版本，按 M4.1 的非布尔安全整数/正整数版本范围独立验证，并在应用较新投影时不得回退；允许 projection_revision 前进而 task_version 不变，禁止用任一字段代替另一字段排序或验证。更新 Cloud 快照不直接改写 Edge `LocalAssignment` phase、执行检查点、CaptureFact 或 Outbox；Assignment 控制效果仍由对应持久命令和本地事务落实。
+`cloud_task_version` 记录 Edge 最近持久应用的 Cloud 命令版本，由 Inbox、命令效果和 Cursor 的同一事务更新。`cloud_task_status`、`cloud_projection_revision` 记录最近成功应用的 Reconcile 投影，首次有效投影前均为空。状态严格沿用 M4.1 的 `assigned`、`accepted`、`completed`、`failed`、`cancelled`。投影事务同时保存该响应的 `task_version` 作为快照元数据，用于与同 revision 的重放比较。
+
+Reconcile 响应先按认证作用域和返回的 `assignment_id` 匹配已有本地 Task，再分别验证 `projection_revision` 和 `task_version` 为 1 到 2^53−1 的非布尔整数。首次有效投影或更高 revision 的投影，只有在其 `task_version` 不低于本地已应用命令版本及上次投影记录的版本时，才原子更新状态、revision 和快照元数据。允许 revision 前进而 `task_version` 保持不变。较旧 revision 整体忽略。相同 revision 以已持久投影的 `status/task_version` 判等，完全相同为幂等无操作。节点水位和 `next_edge_seq` 分开对账。相同 revision 异字段，或首次/较新投影携带回退命令版本时，保留原快照并记录受影响 Task 的 `recovery_required` 诊断。
+
+投影可以观察到尚未被 Edge 应用的命令版本。该观察不推进 `cloud_task_version`、Inbox/Cursor 或取消门，事件仍回显事实形成时已应用的命令版本。投影和本地执行各自提交，均不得覆盖对方的状态。投影更新不得改写 `LocalAssignment` phase、执行检查点、CaptureFact 或 Outbox。重启从原库加载投影及其元数据和本地已应用命令版本。
 
 “持久 Inbox 已 applied”“命令 ACK 已发送/已知被 Cloud 确认”“Assignment accepted”“Worker running”四种事实有分离字段/实体和提交时点。Command ACK 不创建 accepted 状态；任务状态不可从 ACK 水位反推。
 
@@ -105,11 +109,12 @@ Adapters: MockCloudAdapter | Clock | Network | Deterministic Worker
 
 | 操作 | 同事务写入 | 提交之后 |
 | --- | --- | --- |
-| 接收命令 | Inbox 原 envelope + 命令本地效果/Task 状态 + `CommandCursor` | 仅发送最新连续 `through` ACK；丢响应可从持久 cursor 重发 |
-| 业务接单 | 本地 Assignment/Task 接单状态 + sequence=1 的 `training_task.accepted` Outbox | 允许离线调度；事务失败时不接单/不执行 |
+| 接收命令 | Inbox 原 envelope + 命令本地效果和 `cloud_task_version` + `CommandCursor` | 仅发送最新连续 `through` ACK；丢响应可从持久 cursor 重发 |
+| 更新 Cloud 投影 | Cloud 状态、revision 和该投影的命令版本元数据 | 按 B.3 单调应用，不推进本地命令版本或改写运行事实 |
+| 业务接单 | 本地 Assignment 接单状态 + sequence=1 的 `training_task.accepted` Outbox | 允许离线调度；事务失败时不接单/不执行 |
 | 文件进入 `published` | 已发布 final 路径对应的 `LocalFileRecord=file_state=published`、`published_at` 和已验证文件元数据 | 此独立 DB 提交不产生 CaptureFact、Outbox 或 Assignment sequence；对象仍不可供业务引用 |
 | 采集事实最终化 | LocalCaptureFact + `LocalFileRecord=available` + Outbox envelope + Assignment sequence | 同一最终事务原子提交；提交后才允许本地引用，上传媒体仍为独立授权流程 |
-| 真实任务终态 | LocalTrainingTask/Assignment 终态 + 原 outcome 的 Outbox envelope + sequence | 终态只写一次；迟到事实不删除或改写 Cloud cancelled 的结果 |
+| 真实任务终态 | LocalAssignment 终态 + 原 outcome 的 Outbox envelope + sequence | 终态只写一次；迟到事实不删除或改写 Cloud cancelled 的结果 |
 | 收据确认 | 精确 request scope 与 ID/sequence/disposition 通过后的投递状态、原收据 | 单独更新 delivery metadata，不修改 event envelope |
 | 挂起/解挂 | `LocalSafetyHold` 审计记录 + Assignment 调度门槛 | hold 持久生效；重启不清除 |
 
@@ -139,13 +144,13 @@ PostgreSQL 在多进程写入、备份/监控和现场运维能力清晰时可�
 
 发布过程：
 
-1. 先提交 staging FileRecord intent 和 file_id/最终路径/关联业务事实标识。
+1. 先在 SQLite 提交唯一 `staging_intent`，保存 `file_id`、关联业务事实标识和受控 staging/final 相对路径。
 2. 以唯一临时名写文件，flush/fsync，计算大小和 SHA-256；需要预期摘要时必须相等。
-3. 提交 `staged_verified` 状态。
+3. 独立提交 `staged_verified` 及已验证的大小和摘要。
 4. 使用同卷、原子且 no-replace 的发布原语 rename 到唯一最终路径，并 fsync 文件和源/目标父目录。目标已存在时不覆盖；若目标平台无可靠 no-replace 原语则 fail closed，不用 check-then-rename 或 copy+delete 伪装原子性。
 5. rename 与目录 fsync 均成功后，单独提交 `FileRecord=file_state=published` 及其发布时间/文件元数据。该提交点是 `published` 的定义；此事务不生成业务事实或序号，文件仍不可被 Worker/API 引用。
 6. 在另一个最终业务事务中一起写 `LocalCaptureFact`、不可变 Outbox envelope、Assignment sequence，并把 FileRecord 改为 `available`。只有该事务提交后才允许本地引用；本地 `available` 不代表 Cloud MediaObject 或 `VideoAsset.ready`。
-7. 每次启动按 FileRecord 扫描阶段、路径、size 和元数据；未完成/上次异常关联/未结恢复/元数据异常的文件须完整重算 SHA-256，普通历史文件走分级快速检查和定期完整性巡检（见 K.4）。
+7. 每次启动按 FileRecord 扫描阶段、路径、size 和元数据；未完成/上次异常关联/未结恢复/元数据异常的文件须完整重算 SHA-256，普通历史文件走分级快速检查和定期完整性巡检（见 [启动扫描与文件完整性策略](#m-启动必需扫描与历史文件完整性策略)）。
 
 | 崩溃窗口 | 恢复处理 |
 | --- | --- |
@@ -153,11 +158,11 @@ PostgreSQL 在多进程写入、备份/监控和现场运维能力清晰时可�
 | 临时文件写入中 | DB intent 存在但缺少验证 hash；标记 `recovery_required`，保留 temp/original 文件 |
 | temp fsync 后、DB 记录校验值前 | 重新计算并按 intent/已知目标验证；证据不全则挂起，不猜测归属 |
 | verified temp 后、rename 前 | 重算并匹配持久摘要后重试 rename；不匹配就隔离 |
-| rename 和目录 fsync 后、`published` DB 提交前 | 持久状态仍为 `staged_verified`；依据 intent、final path 和摘要重验，幂等提交 `published`，不生成 CaptureFact/Outbox/sequence |
+| rename 后、`published` DB 提交前（含 fsync 尚未完成） | 持久状态仍为 `staged_verified`。按 intent、final path、归属、大小及摘要重验，不再次 rename 或覆盖 final；完成文件及源/目标父目录 fsync 后幂等提交 `published`，不生成 CaptureFact/Outbox/sequence。证据或同步不足则阻断并保留文件 |
 | `published` 提交后、最终业务事务前 | 重验 final 后原子补做 CaptureFact、Outbox/sequence 和 `available`；唯一事实键保证最多一次，不重复追加序号 |
-| `published` 提交失败或进程退出 | DB 保持 `staged_verified`；按前一行扫描并收敛，不删除 final |
-| 最终业务事务提交失败或进程退出 | DB 保持 `published`，不存在半个业务事务；重启校验后幂等重试，不覆盖文件 |
-| 最终业务事务提交成功后退出 | 启动重验；一致则恢复引用，不一致则 `recovery_required` 并阻止读取/执行 |
+| `published` 提交结果未知 | 重开 SQLite 核对持久状态：`staged_verified` 走发布补偿，`published` 走最终事务补偿，保留 final |
+| 最终业务事务提交结果未知 | 重开 SQLite 确认持久阶段。仍为 `published` 时重验后重试整个最终事务；已为 `available` 时复用已提交结果。文件不因重试被覆盖 |
+| 最终业务事务提交成功后退出 | 验证 final 及已提交的 FileRecord、CaptureFact、Outbox 和序号；一致则恢复引用并复用原事实和事件，不再分配序号。不一致则 `recovery_required` 并阻止读取/执行 |
 | DB row 指向缺失/损坏文件 | 保留 DB/文件证据，标记异常，不以 Cloud ACK 或重新录制覆盖旧引用 |
 | file 无 DB row | 隔离 orphan、登记人工恢复；M4.2 不自动清理任何原始视频 |
 
@@ -177,7 +182,7 @@ ENOSPC、fsync 错误、EXDEV 和路径检查失败都走同一失败闭环：�
 
 ### G. 离线、取消与恢复顺序
 
-启动恢复按以下顺序运行：取得 OS 独占锁 → 加载显式数据目录及受支持 Schema → 核对不可变 RuntimeIdentity 与配置 scope → 检查上次关闭标记/升级 manifest → 检查 DB 状态 → 扫描 FileRecord、目录和待恢复事务 → 校验 Inbox/cursor/固定轮次、Outbox/Assignment 序列 → 加载 Node SafetyHold 与 Assignment RecoveryRecord → 仅对证据充分、未取消、无阻断原因的已接单 checkpoint 恢复 Worker。关键扫描未完成期间 readiness=false，Dispatcher、命令消费者和任务启动全部关闭；本地 health/diagnostics 仍可报告 `recovering`。assignment 级错误只隔离该 Assignment；DB/identity/schema/目录全局错误使 Runtime 全局 not-ready。
+启动恢复按以下顺序运行：取得 OS 独占锁 → 加载显式数据目录及受支持 Schema → 核对不可变 RuntimeIdentity 与配置 scope → 检查上次关闭标记/升级 manifest → 检查 DB 状态、加载 Cloud 投影版本与已应用命令版本 → 扫描 FileRecord、目录和待恢复事务 → 校验 Inbox/cursor/固定轮次、Outbox/Assignment 序列 → 加载 Node SafetyHold 与 Assignment RecoveryRecord → 仅对证据充分、未取消、无阻断原因的已接单 checkpoint 恢复 Worker。关键扫描未完成期间 readiness=false，Dispatcher、命令消费者和任务启动全部关闭；本地 health/diagnostics 仍可报告 `recovering`。assignment 级错误只隔离该 Assignment；DB/identity/schema/目录全局错误使 Runtime 全局 not-ready。
 
 普通断网、凭据自然过期和仅撤钥只暂停 CloudAdapter，不清除已接单本地资格；未接单 Assignment 仍等待有效控制流。单个 401 不区分到期/撤销/停用，也不产生 `safety_hold`。配置三元组匹配但无有效认证时，local readiness 可以为 ready，cloud sync readiness 单独为 paused；不得拉命令或发送 Outbox，已接单本地任务按账本继续。认证恢复后先验证当前作用域，再对账并重投原 envelope。MockCloudAdapter 只能注入经验证的 Node disabled 或可信本地停机语义，不声称存在生产通知通道。
 
@@ -209,7 +214,7 @@ M4.2 验收到隔离适配器边界即止。无 Cloud 服务、无两套真实�
 
 ### K. M4.1 下行协议与固定命令轮次
 
-接收顺序固定为：取得独占锁且本地 RuntimeIdentity 与配置一致 → 校验当前 CloudAdapter 认证 scope 的 Tenant/Site/Node 一致 → 读取分页原始 JSON/字节并检查分页结构和固定 `through` → 校验命令数 ≤50 → 对每条命令测量实际 JSON UTF-8 字节数 ≤8192 → 严格解析/字段与方向校验 → 校验版本、UUID、UTC、整数范围、载荷及资源归属 → 校验节点序号连续性 → 才允许事务写入。
+接收顺序固定为：取得独占锁且本地 RuntimeIdentity 与配置一致 → 校验当前 CloudAdapter 认证 scope 的 Tenant/Site/Node 一致 → 读取分页原始 JSON/字节并预检分页结构、固定 `through`、连续序号与 `next_after` → 校验命令数 ≤50 → 对每条命令测量实际 JSON UTF-8 字节数 ≤8192 → 严格解析/字段与方向校验 → 校验版本、UUID、UTC、整数范围、载荷及资源归属 → 校验节点序号连续性 → 才允许事务写入。
 
 CloudAdapter 必须向 Command Service 暴露可验证原始 JSON 字节或等价保留重复键信息的输入；先将对象解析成普通 dict 再做验证无法发现重复 JSON key，不能作为合格边界。单命令 8192 字节上限包含 JSON 空白和 payload 字节，不包含 HTTP 头；50 是每一分页的条数限制，两者互不替代。超过上限时输入读取本身应有界，不将超限正文缓存进内存/数据库。
 
@@ -217,15 +222,21 @@ CloudAdapter 必须向 Command Service 暴露可验证原始 JSON 字节或等�
 
 1. 在访问任务/Outbox/命令账本前核对本地 RuntimeIdentity 与显式 Tenant/Site/Node 配置；身份不符即 `identity_mismatch` 并停止本轮。
 2. 在请求或接受任何下行页前，验证当前 CloudAdapter 认证绑定的 Tenant/Site/Node 与 RuntimeIdentity 完全一致；不一致不读取待发信封、不发起 ACK/上行或命令应用。
-3. 对有界流式输入做分页对象/列表形状、`through` 类型/安全范围/不回退和活动轮次一致性预检；页数超过 50 或页结构不合法时整页零应用。
+3. 对有界流式输入做页级预检，核对对象/列表、条数、固定 `through`、`next_after` 和页内序号连续性。页结构、序号或游标无效时整页零应用。
 4. 对每条原始命令按实际 UTF-8 字节数限额检查，再做保留重复键信息的严格 JSON 解析、闭集字段/版本/UUID/UTC/安全整数/方向/类型/载荷校验。未知字段立即拒绝，不把未知大字段或超限命令缓存。
-5. 校验命令序号连续性及 Node/Tenant/Site/Task/Assignment 归属；只有通过的单条命令才能进入 Inbox/命令效果/Cursor 同一原子事务。每条提交后可发送不超过已提交连续 Cursor 的 ACK；ACK 不参与业务接单/执行状态转移。
+5. 在事务内复核下一期待序号与 Node/Tenant/Site/Task/Assignment 归属；只有通过的单条命令才能进入 Inbox/命令效果/Cursor 同一原子事务。每条提交后可发送不超过已提交连续 Cursor 的 ACK；ACK 不参与业务接单/执行状态转移。
 
 若认证响应缺少可验证原始 JSON 字节或等价重复键信息，Adapter 不得将其降格为普通对象后当作有效协议输入。
 
-严格规则完全引用 `docs/contracts/cloud-edge-sync-v1.md`：对象字段闭集、重复 JSON key/未知字段/错误方向/未支持类型或版本拒绝；`schema_version` 必须是整数 1（不能接受布尔值）；UUID 为小写连字符规范；UTC 时间采用契约的等义 `Z` 表示；JSON 整数处于安全整数范围；可选时间缺失统一省略、显式 null 拒绝；命令载荷/枚举/Task 与 Assignment 版本和 Node/Tenant/Site 归属必须符合该契约。命令实际字段和规范化以正式契约及其示例为唯一来源，M4.2 不另起协议。
+命令信封规则沿用 `docs/contracts/cloud-edge-sync-v1.md`：对象字段闭集、重复 JSON key/未知字段/错误方向/未支持类型或版本拒绝；`schema_version` 必须是整数 1（不能接受布尔值）；UUID 为小写连字符规范；UTC 时间采用契约的等义 `Z` 表示；JSON 整数处于安全整数范围；可选时间缺失统一省略、显式 null 拒绝；命令载荷/枚举/Task 与 Assignment 版本和 Node/Tenant/Site 归属必须符合该契约。命令实际字段和规范化以正式契约及其示例为唯一来源，M4.2 不另起协议。
 
-分页级先验校验包括对象形状、闭集字段 `commands`/`through`/`next_after`、列表形状和页数；请求 `after`、响应 `through`、`next_after` 均须为非布尔 JSON 整数，范围为 0 到 2^53−1，且 `through >= after`。`through` 不回退且活动轮次内必须等于已持久的 `round_through`。`next_after` 必须满足 `after <= next_after <= round_through`。非空页命令序号须从 `after+1` 连续到本页最后一条，且 `next_after` 必须等于该尾序号。空页必须满足 `next_after == after`，不能宣称推进；只有本地 Cursor 已等于 `round_through` 才能结束轮次，若 `after < round_through` 则保持原水位/游标、不 ACK 越位并按有界重试处理，持续无进展转 `recovery_required`。精确重复页仅允许逐条命令与已持久 Inbox 完全同 ID/同内容，按重放幂等，不回退本地 Cursor。任一分页游标/尾部校验失败，整页零应用、零 Cursor 变化。`next_after` 是服务端页位置声明，不持久化为本地已应用进度；下一次进程启动/故障重试一律以持久 `last_applied_sequence` 构造 `after`。若一个新轮次首响应全部通过这些分页级检查，则在处理第一个命令前单独原子持久化 `round_through`；重启必须继续该上界，不能另取水位覆盖。分页合法后，逐条命令完整校验，再对连续序号应用独立原子事务。若 N 非法、缺失、异 ID 占同序号或同 ID 异内容：N 前已提交的合法连续前缀保留；N 不写入 Inbox/效果/Cursor，N 后均不应用；ACK target 只能是 N−1；流保留在同一 `round_through` 并转为诊断/`recovery_required`。重复同 ID/同内容/同序号重放原结果但不二次执行；不得跳过 N 等待后续命令。诊断只记录错误类别、期望/观察序号、字段路径和正文指纹等有界脱敏信息，不存完整未经信任的 raw page。
+页级预检要求闭集字段 `commands`、`through`、`next_after`，命令列表最多 50 条。以原请求的 `after` 为基准，三个游标都必须是 0 到 2^53−1 的非布尔整数，`through >= after` 且 `after <= next_after <= round_through`。首个有效响应以 `through` 确立上界，在任何命令应用前持久化 `round_through`；后续响应的 `through` 必须等于该持久值。非空页序号从 `after+1` 连续递增，`next_after` 等于末条序号。页结构、序号连续性或尾游标校验失败时整页零应用，保持原 Cursor/轮次且不推进 ACK。
+
+[M4.1 分页契约](../../../docs/contracts/cloud-edge-sync-v1.md#errors)定义连续尾部，未单列空页响应。M4.2 以 `next_after == after` 作为接收端安全规则：空页不推进 Cursor，只有本地 Cursor 等于 `round_through` 才算追平。`after < round_through` 时保留已校验的固定上界，按 [P03–P07 隔离参数](../../../docs/architecture/cloud-edge-sync-v1.md#timing-register)有界重试；持续无进展且无法安全补齐时按 P10 挂起受影响节点命令流并记录 `recovery_required`。
+
+重复页按它关联的原请求和活动轮次做同样的页级校验。当页内命令已提交且逐条与 Inbox 的 ID、序号、内容一致时，重复页不再产生效果或回退 Cursor。无法关联已发请求或已离开原轮次的响应丢弃，按本地进度续取；已提交前缀不重做。页级通过后才逐条验证完整命令并应用独立事务。若通过页级预检后的第 N 条命令信封非法或与已存身份、序号、归属冲突，保留已提交的合法前缀，N 及其后缀不入账，ACK 不超过已持久的 N−1。无法证明兼容安全则保留固定轮次并标记该流为 `recovery_required`。诊断只保存有界脱敏类别、期望/观察序号、字段路径和指纹。
+
+`next_after` 只用于检验响应页尾。重启和重新发起请求使用持久 `last_applied_sequence` 构造 `after`，续用未完成轮次的 `round_through`。
 
 `CommandAckState.desired_through` 从 `last_applied_sequence` 派生。网络发送尝试、Cloud 响应水位在单独 ACK 记录中可审计，但不能修改 Inbox `applied` 状态或代表 Task 已接单/Worker 已执行。完成当前固定轮次的唯一条件是本地连续 Cursor 到达该轮 `round_through`；提交完成后才能清空轮次并开始新拉取。
 

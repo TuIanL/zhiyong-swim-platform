@@ -59,7 +59,7 @@ Edge SHALL 按 M4.1 严格校验下行分页和命令（单页最多 50 条）�
 - **THEN** Edge MUST 在写 Inbox/命令效果/Cursor 前拒绝该命令，保留有界脱敏诊断，并 MUST NOT ACK 越过它的序号
 
 #### Scenario: 连续流中第 N 条命令非法
-- **WHEN** 分页本身合法、序号 N 前有合法命令，但 N 非法或存在序号冲突/缺口
+- **WHEN** 分页本身合法、序号 N 前有合法命令，但 N 的命令信封非法、与已持久身份/序号冲突，或事务复核发现本地缺口
 - **THEN** Edge MAY 保留已原子提交的连续前缀；MUST NOT 应用 N 或任何后续命令，Cursor/ACK MUST NOT 越过 N−1；无法证明兼容安全时 MUST 将该流持久标为 `recovery_required`，保留同一轮次并等待兼容软件升级或经审计的人工恢复，不得自动跳过或解除阻断
 
 #### Scenario: 固定命令水位跨重启
@@ -68,7 +68,7 @@ Edge SHALL 按 M4.1 严格校验下行分页和命令（单页最多 50 条）�
 
 #### Scenario: 分页尾游标与命令连续尾部一致
 - **WHEN** CloudAdapter 返回一页命令及 `through`、`next_after`，或返回空页
-- **THEN** 请求 `after`、响应 `through`、`next_after` MUST 是非布尔 JSON 整数，范围为 0 到 2^53−1；`through` MUST 不小于请求 `after`，`next_after` MUST 满足 `after <= next_after <= round_through`。非空页命令序号 MUST 从 `after+1` 连续到本页最后一条，且 `next_after` MUST 等于该尾序号；空页 MUST 令 `next_after == after`，不推进 Cursor。`next_after` 小于/大于非空页尾、超过 `round_through`、空页虚报推进或其他页尾不一致 MUST 在应用任何命令前拒绝整页；重复页只可按已持久同 ID/同内容幂等重放。异常后重启 MUST 以 `last_applied_sequence` 重取，MUST NOT ACK 越位或跳过命令。
+- **THEN** 请求 `after`、响应 `through`、`next_after` MUST 是非布尔 JSON 整数，范围为 0 到 2^53−1；`through` MUST 不小于请求 `after`，`next_after` MUST 满足 `after <= next_after <= round_through`。非空页命令序号 MUST 从 `after+1` 连续到本页最后一条，且 `next_after` MUST 等于该尾序号；空页按 M4.2 接收端安全规则 MUST 满足 `next_after == after`，不推进 Cursor。未追平时须保留固定上界并有界重试；持续无进展且无法安全补齐时标记节点命令流 `recovery_required`。`next_after` 小于/大于非空页尾、超过 `round_through`、空页虚报推进或其他页尾不一致 MUST 在应用任何命令前拒绝整页；重复页须关联原请求和同一活动轮次，且已持久的 ID、序号和内容一致时才可幂等重放。异常后重启 MUST 以 `last_applied_sequence` 重取，MUST NOT ACK 越位或跳过命令。
 
 #### Scenario: ACK 状态与 Inbox/Task 阶段分离
 - **WHEN** Command ACK 尚未发送、发送响应丢失或已收到响应
@@ -92,11 +92,11 @@ LocalTrainingTask SHALL 独立持久化 Cloud 任务快照和版本；LocalAssig
 
 #### Scenario: Cloud 控制快照与 Edge 阶段分别转移
 - **WHEN** Edge 应用 `training_task.assigned`、`training_task.cancelled`、Reconcile Task 投影或本地执行事实
-- **THEN** Edge MUST 分别持久保存 `cloud_task_status`（M4.1 枚举 `assigned`、`accepted`、`completed`、`failed`、`cancelled`）、`cloud_task_version`、`cloud_projection_revision` 与本地 Assignment phase；Reconcile 只应用比本地更高的 `projection_revision`，同 revision 同投影幂等、旧 revision 不得覆盖；MUST NOT 将 Edge phase 当成 Cloud 正式 Task 状态，或因快照更新改写 Assignment phase、执行事实、CaptureFact 或 Outbox。
+- **THEN** Edge MUST 分开持久保存 `cloud_task_status`、`cloud_task_version`、`cloud_projection_revision` 与本地 Assignment phase。Cloud 快照状态沿用 `assigned`、`accepted`、`completed`、`failed`、`cancelled`。命令事务独立推进 `cloud_task_version`。Reconcile 事务只更新 Cloud 投影及其比较元数据；本地执行不得覆盖 Cloud 投影，投影更新不得推进本地命令进度或改写 Assignment phase、执行检查点、CaptureFact 或 Outbox。
 
 #### Scenario: Cloud Task 投影 revision 重放与乱序
-- **WHEN** Reconcile 返回较新 revision、相同 revision 重放或较旧 revision，且 `task_version` 独立变化
-- **THEN** Edge MUST 只按 `projection_revision` 判断投影新旧，并独立验证 `task_version` 的 M4.1 非布尔安全整数/正整数规则；更高 revision 可在 task_version 不变时更新快照，但不得令 task_version 回退。相同 revision 且 status/task_version 相同是 no-op，较旧 revision 连同其状态和 task_version 一起忽略；相同 revision 异字段或较新 revision 携带回退的 task_version MUST 保留原快照并留下 Task 作用域诊断/`recovery_required`，不得改变 Edge Assignment 或 Outbox。
+- **WHEN** 首个有效 Reconcile 投影到达，或后续响应携带较新、相同或较旧的 `projection_revision`
+- **THEN** Edge MUST 分别验证两种版本为 1 到 2^53−1 的非布尔整数。首次有效投影初始化空 revision，此后仅较新 revision 可更新投影，允许 `task_version` 保持不变。相同 revision 仅在匹配已保存的投影 `status/task_version` 时为幂等无操作。较旧 revision 忽略。相同 revision 异字段或首次/较新投影携带回退的命令版本时，MUST 保留原投影并记录 Task 作用域的 `recovery_required`。
 
 #### Scenario: 取消与开工竞争
 - **WHEN** 同一 Assignment 的取消应用事务与执行资格事务并发
@@ -152,11 +152,11 @@ Edge SHALL 将 FileRecord 按 `staging_intent`、`staged_verified`、`published`
 
 #### Scenario: 暂存文件通过验证后发布
 - **WHEN** 文件临时写入完成且大小与 SHA-256 校验通过
-- **THEN** Edge SHALL 先提交 `staging_intent`、再提交 `staged_verified`；同卷 no-replace rename 与文件/父目录 fsync 完成后，MUST 在独立 DB 提交点持久写入 `published`。随后仅在最终事务原子提交 `FileRecord=available`、CaptureFact、Outbox 和 Assignment sequence 后开放本地引用
+- **THEN** Edge SHALL 先提交 `staging_intent`、再提交 `staged_verified`；同卷 no-replace rename 与文件/源和目标父目录 fsync 完成后，MUST 独立提交 `file_state=published`、`published_at` 和已验证文件元数据，该事务不产生 CaptureFact、Outbox 或序号。随后仅在最终事务原子提交 `FileRecord=available`、CaptureFact、Outbox 和 Assignment sequence 后开放本地引用
 
 #### Scenario: published 提交前后崩溃恢复
-- **WHEN** 进程分别在 rename 前、rename+fsync 成功但 `published` DB 提交前、`published` 已提交但最终 `available` 事务前退出
-- **THEN** 重启 MUST 依 intent/path/hash 收敛对应状态：rename 前保持 staging；rename 后重验并幂等提交 `published`，不得先建 CaptureFact/Outbox；`published` 后重验并原子补交最终业务事务。恢复全过程 MUST 最多产生一份 CaptureFact、一条不可变 Outbox 和一个 Assignment sequence，不得覆盖或删除原文件
+- **WHEN** 进程分别在 rename 前、rename+fsync 成功但 `published` DB 提交前、`published` 已提交但最终 `available` 事务前，或最终事务提交后退出
+- **THEN** 重启 MUST 依 intent/path/hash 收敛对应状态：rename 前保持 staging；rename 后重验并确认文件及父目录持久化屏障成功，再幂等提交 `published`，不得先建 CaptureFact/Outbox。`published` 后重验并原子补交最终业务事务；`available` 已提交时核验并复用已有事实和序号。证据不足时进入恢复状态。恢复全过程 MUST 最多产生一份 CaptureFact、一条不可变 Outbox 和一个 Assignment sequence，不得覆盖或删除原文件
 
 #### Scenario: 校验前进程崩溃
 - **WHEN** 进程在临时文件写入、验证或发布期间退出
@@ -185,6 +185,10 @@ Edge SHALL 在启动时检查身份、Schema、命令/事件连续性、活动�
 #### Scenario: 已接单任务进程重启
 - **WHEN** Edge 在任务执行期间退出并以相同数据目录启动
 - **THEN** Edge MUST 按已提交检查点恢复同一 Assignment，或保留事实并标记人工恢复，MUST NOT 从新任务或空账本开始
+
+#### Scenario: 重启保留已应用的 Cloud 投影版本
+- **WHEN** Edge 已提交 Cloud 投影，随后重启并再次收到同 revision 或较旧投影
+- **THEN** Edge MUST 以同一数据目录中已提交的状态、revision、投影版本元数据和独立命令版本恢复比较，保持 revision 不回退，不重复应用或改写本地执行事实
 
 #### Scenario: 无法补齐的本地游标
 - **WHEN** 命令/事件游标丢失、账本损坏或存在不可解释序号缺口
