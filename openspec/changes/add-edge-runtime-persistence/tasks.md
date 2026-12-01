@@ -68,9 +68,9 @@
 
 ## 10. 集成验收、追溯与交付文档
 
-- [ ] 10.1 组合独立子进程、持久 SQLite/文件目录、FakeClock/FakeNetwork、MockCloudAdapter、OS lock 和确定性 Worker，运行 T-01–T-46 全套隔离矩阵；验证无公网 health/本地持久化（T-20），记录真实测试 checkout SHA、结果及 M4.2/M4.3/M4.4 边界。
-- [ ] 10.2 更新 Edge Runtime README、隔离运行与人工恢复指南，明确身份绑定/轮换、单实例锁、命令校验、各状态机、升级保护、文件路径安全/完整性策略、初始化/升级/诊断命令及生产待决项；从干净环境逐条照文档执行，不要求 Cloud 或真实场馆硬件。
-- [ ] 10.3 完成全模块兼容检查：`git diff --check`、OpenSpec strict、Cloud 源码/六份 Cloud 主规格/OpenAPI/迁移/Cloud CI 未变更检查；报告把 Cloud 既有 M1–M3 回归与 M4.2 Edge 运行验收分开。
+- [x] 10.1 组合独立子进程、持久 SQLite/文件目录、FakeClock/FakeNetwork、MockCloudAdapter、OS lock 和确定性 Worker，运行 T-01–T-46 全套隔离矩阵；验证无公网 health/本地持久化（T-20），记录真实测试 checkout SHA、结果及 M4.2/M4.3/M4.4 边界。
+- [x] 10.2 更新 Edge Runtime README、隔离运行与人工恢复指南，明确身份绑定/轮换、单实例锁、命令校验、各状态机、升级保护、文件路径安全/完整性策略、初始化/升级/诊断命令及生产待决项；从干净环境逐条照文档执行，不要求 Cloud 或真实场馆硬件。
+- [x] 10.3 完成全模块兼容检查：`git diff --check`、OpenSpec strict、Cloud 源码/六份 Cloud 主规格/OpenAPI/迁移/Cloud CI 未变更检查；报告把 Cloud 既有 M1–M3 回归与 M4.2 Edge 运行验收分开。
 
 ## Requirement / Scenario → Task → Test 验收矩阵
 
