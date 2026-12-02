@@ -34,13 +34,14 @@ def publish_noreplace(source_fd, source, target_fd, target):
 
 
 class Layout:
-    def __init__(self, root, *, create=False):
+    def __init__(self, root, *, create=False, authorize_create=None):
         p = Path(root)
         if not p.is_absolute() or ".." in p.parts or p == Path(p.anchor):
             raise ValueError("invalid_data_root")
         # Canonicalize the parent (e.g. macOS /var), never follow the root itself.
         self.root = p.parent.resolve(strict=True) / p.name
         self.create = create
+        self.authorize_create = authorize_create
         self.db = self.root / "db" / "edge-runtime.sqlite3"
         self.stack = ExitStack()
         self.fds = {}
@@ -51,12 +52,20 @@ class Layout:
                 self.root.mkdir(mode=0o700, exist_ok=True)
             root_fd = self._open_dir(self.root)
             self.fds["root"] = root_fd
-            lock = os.open("runtime.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=root_fd)
-            self.stack.callback(os.close, lock)
-            self._check_file(os.fstat(lock))
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            if self.create and not self.db.exists() and set(os.listdir(root_fd)) - {"runtime.lock"}:
-                raise ValueError("data_root_not_empty")
+            os.set_inheritable(root_fd, False)
+            fcntl.flock(root_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if self.create:
+                # Optional marker for existing operators. The lock is on the root.
+                try:
+                    os.close(os.open("runtime.lock", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                     0o600, dir_fd=root_fd))
+                except FileExistsError:
+                    pass
+            if self.create and not self.db.exists():
+                if set(os.listdir(root_fd)) - {"runtime.lock"}:
+                    raise ValueError("data_root_not_empty")
+                if self.authorize_create is not None:
+                    self.authorize_create()
             for child, parent in (("db", "root"), ("files", "root"), ("staging", "files"),
                                   ("objects", "files"), ("quarantine", "files")):
                 fd = self.fds[parent]
@@ -94,7 +103,8 @@ class Layout:
         for key, path in places.items():
             live = path.stat(follow_symlinks=False)
             pinned = os.fstat(self.fds[key])
-            if not stat.S_ISDIR(live.st_mode) or (live.st_dev, live.st_ino) != (pinned.st_dev, pinned.st_ino):
+            if (not stat.S_ISDIR(live.st_mode) or live.st_uid != os.geteuid() or live.st_mode & 0o077
+                    or (live.st_dev, live.st_ino) != (pinned.st_dev, pinned.st_ino)):
                 raise PermissionError("data_directory_replaced")
         if os.fstat(self.fds["staging"]).st_dev != os.fstat(self.fds["objects"]).st_dev:
             raise OSError(errno.EXDEV, "storage_cross_device")

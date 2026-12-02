@@ -7,6 +7,7 @@ from pathlib import Path
 from uuid import UUID
 
 from edge_runtime.adapters import FakeClock, MockCloudAdapter, Response
+from edge_runtime.binding import IsolatedBindingRegistry
 from edge_runtime.db import canonical, initialize, no_fault
 from edge_runtime.protocol import ASSIGNED, CANCELLED, SCOPE_FIELDS
 from edge_runtime.runtime import Runtime
@@ -64,7 +65,9 @@ def run(root, *, cloud=None, clock=None, fault=no_fault, scope=SCOPE, worker=Non
 
 
 def initialize_runtime(root, **kwargs):
-    initialize(root, SCOPE, NOW, **kwargs)
+    registry = IsolatedBindingRegistry(root.with_name(root.name + "-binding.sqlite3"))
+    registry.register_fixture(SCOPE)
+    initialize(root, SCOPE, NOW, binding_registry=registry, **kwargs)
     return root
 
 

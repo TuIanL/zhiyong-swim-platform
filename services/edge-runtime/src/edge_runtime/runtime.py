@@ -1,22 +1,53 @@
+import json
 import math
 import random
 import sqlite3
-from contextlib import ExitStack, closing
+import subprocess
+import sys
+import time
+from contextlib import ExitStack
+from dataclasses import dataclass, replace
+from threading import Lock, RLock
 from uuid import uuid4
 
 from .adapters import DeterministicWorker, IsolatedTiming, Request, SystemClock, stamp
-from .db import HEAD, LedgerError, Repository, canonical, check_sidecars, connect, digest, ledger_issues, no_fault, open_manifest, validate
+from .db import HEAD, LedgerError, Repository, canonical, check_sidecars, digest, ledger_issues, no_fault, open_manifest, validate
 from .files import FileStore
 from .paths import Layout
 from .protocol import (ACCEPTED, ASSIGNED, CAPTURED, FINISHED, SCOPE_FIELDS, ContractError,
-                       capture_payload, command_envelope, fingerprinted, integer, page, parse, uuid_value)
+                       capture_payload, command_envelope, fingerprinted, integer, page, parse, utc_value, uuid_value)
 
 TERMINALS = ("completed", "failed", "stopped_by_cancel")
 CLOUD_STATES = ("assigned", "accepted", "completed", "failed", "cancelled")
 
 
+@dataclass(frozen=True)
+class RecoveryEvidence:
+    record: tuple[int, str, str, str, float]
+    reference: str
+    delay: float = 0  # Deterministic isolated fixture for a slow review.
+
+    @staticmethod
+    def record_key(row):
+        return (row["recovery_id"], row["scope"], row["subject"], row["reason"], row["opened"])
+
+    @classmethod
+    def checked(cls, row, reference, *, delay=0):
+        return cls(cls.record_key(row), reference, delay)
+
+
+# The checker receives an attestation and a diagnostic key over stdin. It has
+# no callback, data-root argument, writable handle, or inherited ledger lock.
+EVIDENCE_CHECK = """
+import json, sys, time
+evidence, record, reference, delay = json.load(sys.stdin)
+time.sleep(delay)
+raise SystemExit(0 if evidence == record and reference.strip() else 1)
+"""
+
+
 class Runtime:
-    def __init__(self, root, scope, cloud, *, clock=None, worker=None, rng=None, fault=no_fault):
+    def __init__(self, root, scope, cloud, *, clock=None, worker=None, rng=None, fault=no_fault, recover_files=True):
         self.root = root
         self.scope = tuple(uuid_value(value) for value in scope)
         if len(self.scope) != 3:
@@ -34,28 +65,38 @@ class Runtime:
         self.rejected_binding = None
         self.synced_binding = None
         self.caught_up_binding = None
+        self.recover_files = recover_files
+        self.active_workers = {}
+        self.worker_gate = RLock()
+        self.auth_gate = RLock()
+        self.sync_gate = Lock()
 
     def __enter__(self):
         try:
             self.layout = self.stack.enter_context(Layout(self.root))
             check_sidecars(self.layout)
             open_manifest(self.layout, self.scope)
-            self.db = Repository(self.layout, self.fault, self._io_failure)
+            self.db = Repository(self.layout, self.scope, self.fault, self._io_failure)
             with self.db.read() as conn:
                 validate(conn, HEAD, self.scope)
+                auth = conn.execute("SELECT rejected_generation FROM sync_auth").fetchone()
+                if auth and auth[0] is not None:
+                    self.rejected_binding = (self.scope, auth[0])
                 clean = bool(conn.execute("SELECT clean FROM runtime").fetchone()[0])
                 issues = list(ledger_issues(conn))
             self.state = "recovering"
-            with closing(connect(self.layout.db)) as conn:
+            with self.db.connection() as conn:
                 if conn.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
                     raise LedgerError("wal_unavailable")
             def begin(conn):
-                conn.execute("UPDATE runtime SET clean=0")
+                if self.recover_files:
+                    conn.execute("UPDATE runtime SET clean=0")
                 for scope, subject, reason in issues:
                     self._diagnose(conn, scope, subject, reason)
             self.db.write(begin)
             self.files = FileStore(self)
-            self.files.scan(clean)
+            if self.recover_files:
+                self.files.scan(clean)
             if self._open("node", "", "command_ledger_gap"):
                 self.state = "recovery_required"
             else:
@@ -67,9 +108,11 @@ class Runtime:
 
     def __exit__(self, kind, *_):
         try:
-            if kind is None and self.state == "ready":
+            if kind is None and self.state == "ready" and self.recover_files:
                 self.db.write(lambda conn: conn.execute("UPDATE runtime SET clean=1"))
         finally:
+            if self.db.invalid:
+                self._stop_detached_workers()
             self.stack.close()
 
     def _diagnose(self, conn, scope, subject, reason):
@@ -92,86 +135,235 @@ class Runtime:
     def _io_failure(self, _):
         self.state = "not_ready"
 
-    def _ready(self):
-        if self.state != "ready":
-            raise LedgerError("runtime_not_ready")
-        try:
-            self.layout.check()
-        except (ValueError, OSError):
-            self.state = "not_ready"
-            raise LedgerError("storage_unavailable") from None
+    def _stop_detached_workers(self):
+        with self.worker_gate:
+            active, self.active_workers = self.active_workers, {}
+            for run_id, position in active.values():
+                try:
+                    self.worker.step(run_id, position, stop=True)
+                except Exception:
+                    # A detached worker result cannot prove a ledger fact.
+                    continue
 
-    def _request(self):
+    def _ready(self):
+        try:
+            if self.state != "ready":
+                raise LedgerError("runtime_not_ready")
+            self.db.assert_live()
+        except LedgerError:
+            if self.db.invalid:
+                self._stop_detached_workers()
+            raise
+
+    def _request(self, timeout=None):
         self._ready()
-        binding = self.cloud.binding()
-        if binding is None or tuple(binding[0]) != self.scope or binding == self.rejected_binding:
-            self.synced_binding = None
-            self.caught_up_binding = None
-            return None
-        return Request(str(uuid4()), self.scope, binding[1], self.timing.connect, self.timing.request)
+        with self.auth_gate:
+            binding = self.cloud.binding()
+            if binding is None or tuple(binding[0]) != self.scope or binding == self.rejected_binding:
+                if self.synced_binding is not None or self.caught_up_binding is not None:
+                    self.db.write(lambda conn: conn.execute("UPDATE sync_auth SET detached=1"))
+                self.synced_binding = self.caught_up_binding = None
+                return None
+            limit = self.timing.request if timeout is None else min(timeout, self.timing.request)
+            return Request(str(uuid4()), self.scope, binding[1], min(limit, self.timing.connect), limit)
 
     def _matches(self, request, response):
-        return (response.request_id == request.request_id and tuple(response.scope) == request.scope
-                and self.cloud.binding() == (request.scope, request.credential_generation))
+        binding = (request.scope, request.credential_generation)
+        with self.auth_gate:
+            return (response.request_id == request.request_id and isinstance(response.scope, (tuple, list))
+                    and tuple(response.scope) == request.scope
+                    and self.cloud.binding() == binding and binding != self.rejected_binding)
+
+    def _authenticated(self, request, response):
+        self.db.assert_live()
+        with self.auth_gate:
+            if not self._matches(request, response):
+                return False
+            if response.status == 401:
+                self.rejected_binding = (request.scope, request.credential_generation)
+                self.synced_binding = self.caught_up_binding = None
+                self.db.write(lambda conn: conn.execute("""INSERT INTO sync_auth VALUES(1,?,?,1,1)
+                    ON CONFLICT(singleton) DO UPDATE SET rejected_generation=excluded.rejected_generation,
+                    detached=1,reauth_required=1""",
+                    (request.credential_generation, request.credential_generation)))
+                return False
+            return True
+
+    def _call(self, request, method, *args):
+        with self.db.read():
+            pass
+        binding = (request.scope, request.credential_generation)
+        with self.auth_gate:
+            if self.cloud.binding() != binding or binding == self.rejected_binding:
+                raise TimeoutError("credential_changed")
+        start, wall = self.clock.now(), time.monotonic()
+        self.db.assert_live()
+        response = method(request, *args)
+        if max(self.clock.now() - start, time.monotonic() - wall) >= request.total_timeout:
+            raise TimeoutError("response_deadline")
+        return response
 
     def position(self):
         with self.db.read() as conn:
             return dict(conn.execute("SELECT * FROM cursor WHERE singleton=1").fetchone())
 
+    def _reserve_stream(self, conn, stream):
+        now = self.clock.now()
+        row = conn.execute("SELECT * FROM sync_stream WHERE stream=?", (stream,)).fetchone()
+        if row is None:
+            conn.execute("INSERT INTO sync_stream VALUES(?,?,1,?,0,0)",
+                         (stream, now, now + self.timing.request))
+            return self.timing.request
+        if now < row["first_attempt"] or now < row["due"] or now < row["not_before"]:
+            return None
+        if row["first_attempt"] == 0:
+            conn.execute("UPDATE sync_stream SET first_attempt=?,attempts=1,paused=0,due=? WHERE stream=?",
+                         (now, now + self.timing.request, stream))
+            return self.timing.request
+        if row["paused"]:
+            # Mark the next probe before I/O so another process or restart cannot
+            # repeat the probe immediately after an uncertain outcome.
+            conn.execute("UPDATE sync_stream SET due=? WHERE stream=?", (now + self.timing.cooldown, stream))
+            return self.timing.request
+        remaining = row["first_attempt"] + self.timing.budget - now
+        if remaining <= 0 or row["attempts"] >= self.timing.attempts:
+            due = max(row["not_before"], row["first_attempt"] + self.timing.budget + self.timing.cooldown)
+            conn.execute("UPDATE sync_stream SET paused=1,due=? WHERE stream=?", (due, stream))
+            if now < due:
+                return None
+            conn.execute("UPDATE sync_stream SET due=? WHERE stream=?", (now + self.timing.cooldown, stream))
+            return self.timing.request
+        timeout = min(remaining, self.timing.request)
+        conn.execute("UPDATE sync_stream SET attempts=attempts+1,due=? WHERE stream=?", (now + timeout, stream))
+        return timeout
+
+    @staticmethod
+    def _reset_stream(conn, stream):
+        row = conn.execute("SELECT not_before FROM sync_stream WHERE stream=?", (stream,)).fetchone()
+        conn.execute("DELETE FROM sync_stream WHERE stream=?", (stream,))
+        # A server wait survives valid resynchronization and operator recovery.
+        if row and row[0]:
+            conn.execute("INSERT INTO sync_stream VALUES(?,0,1,?,1,?)", (stream, row[0], row[0]))
+
+    def _stream_failed(self, stream, *, retry_after=None, gap=False, event=None):
+        def update(conn):
+            row = conn.execute("SELECT * FROM sync_stream WHERE stream=?", (stream,)).fetchone()
+            if row is None:
+                return
+            now = self.clock.now()
+            wait = self.timing.delay(row["attempts"], self.rng, retry_after)
+            not_before = max(row["not_before"], now + retry_after if retry_after is not None else 0)
+            exhausted = (row["paused"] or row["attempts"] >= self.timing.attempts
+                         or now + wait >= row["first_attempt"] + self.timing.budget)
+            if exhausted:
+                wait = max(wait, self.timing.cooldown)
+                if gap:
+                    self._diagnose(conn, "node", "", "command_page_no_progress")
+            due = max(now + wait, not_before)
+            conn.execute("UPDATE sync_stream SET due=?,paused=?,not_before=? WHERE stream=?",
+                         (due, int(exhausted), not_before, stream))
+            if stream == "commands":
+                conn.execute("UPDATE cursor SET empty_next=?", (due,))
+            if event:
+                conn.execute("""UPDATE outbox SET failures=?,first_attempt=?,next_attempt=?,paused=?,not_before=?
+                             WHERE event_id=? AND receipt IS NULL""",
+                             (row["attempts"], row["first_attempt"], due, int(exhausted), not_before, event))
+        self.db.write(update)
+
+    def _conflict(self, response, assignment_id=None, sequence=None):
+        body = response.body
+        detail = body.get("detail") if isinstance(body, dict) and set(body) == {"detail"} else None
+        code = detail.get("code") if isinstance(detail, dict) and isinstance(detail.get("message"), str) else None
+        scope, subject = ("assignment", assignment_id) if assignment_id else ("node", "")
+        if code in ("event_conflict", "recovery_required") and set(detail) != {"code", "message"}:
+            code = None
+        if code == "sequence_gap" and set(detail) <= {"code", "message", "expected_sequence"}:
+            if assignment_id is None and "expected_sequence" not in detail:
+                self.next_poll = 0
+                self.caught_up_binding = None
+                return "gap"
+            if assignment_id is not None:
+                try:
+                    expected = integer(detail.get("expected_sequence"))
+                except ContractError:
+                    expected = None
+                if expected is not None and (sequence is None or expected < sequence):
+                    def replay(conn):
+                        if not conn.execute("SELECT 1 FROM outbox WHERE assignment_id=? AND sequence=?",
+                                            (assignment_id, expected)).fetchone():
+                            return False
+                        conn.execute("""INSERT INTO replay VALUES(?,?) ON CONFLICT(assignment_id)
+                                        DO UPDATE SET next_seq=excluded.next_seq""", (assignment_id, expected))
+                        return True
+                    if self.db.write(replay):
+                        return "gap"
+                code = "sequence_gap_unrecoverable"
+        reason = code if code in {"event_conflict", "recovery_required", "sequence_gap_unrecoverable"} else "invalid_conflict_response"
+        self.diagnose(scope, subject, reason)
+        return "blocked"
+
+    def _response_conflict(self, request, response, assignment_id=None, sequence=None):
+        with self.auth_gate:
+            if not self._matches(request, response):
+                return None
+            return self._conflict(response, assignment_id, sequence)
+
     def pull(self):
         request = self._request()
         if request is None:
             return False
-        pos = self.position()
-        with self.db.read() as conn:
+        def reserve(conn):
             if self._blocked(conn, "node", ""):
-                return False
+                return None
+            pos = conn.execute("SELECT * FROM cursor").fetchone()
+            timeout = self._reserve_stream(conn, "commands")
+            return (pos, timeout) if timeout is not None else None
+        reserved = self.db.write(reserve)
+        if reserved is None:
+            return False
+        pos, timeout = reserved
         self.caught_up_binding = None
-        now = self.clock.now()
-        if pos["empty_next"] is not None and now < pos["empty_next"]:
-            return False
+        request = replace(request, total_timeout=timeout, connect_timeout=min(timeout, request.connect_timeout))
         try:
-            response = self.cloud.commands(request, pos["applied"], pos["round_through"])
+            response = self._call(request, self.cloud.commands, pos["applied"], pos["round_through"])
         except TimeoutError:
-            self._pull_backoff()
+            self._stream_failed("commands")
             return False
-        if not self._matches(request, response):
-            return False
-        if response.status == 401:
-            self.rejected_binding = (request.scope, request.credential_generation)
-            self.synced_binding = None
+        if not self._authenticated(request, response):
+            self._stream_failed("commands")
             return False
         if response.status == 429 or response.status >= 500:
-            self._pull_backoff(retry_after=self._retry_after(response))
+            self._stream_failed("commands", retry_after=self._retry_after(response))
+            return False
+        if response.status == 409:
+            if self._response_conflict(request, response) == "gap":
+                self._stream_failed("commands")
             return False
         if response.status != 200:
             self.diagnose("node", "", "command_fetch_rejected")
             return False
-        complete = self.receive_page(response.body, pos["applied"], pos["round_id"], request)
-        if complete:
-            self.caught_up_binding = self.cloud.binding()
+        with self.auth_gate:
+            if not self._matches(request, response):
+                return False
+            complete = self.receive_page(response.body, pos["applied"], pos["round_id"], request)
+        current = self.position()
+        if complete or current["applied"] > pos["applied"]:
+            self.db.write(lambda conn: conn.execute("DELETE FROM sync_stream WHERE stream='commands'"))
+        elif current["round_id"] is not None and current["empty_count"] > pos["empty_count"]:
+            self._stream_failed("commands", gap=True)
+        else:
+            # Structurally rejected pages cannot keep the scheduler hot.
+            self._stream_failed("commands")
+        with self.auth_gate:
+            if complete and self._matches(request, response):
+                self.caught_up_binding = (request.scope, request.credential_generation)
         return complete
-
-    def _pull_backoff(self, *, gap=False, retry_after=None):
-        def update(conn):
-            cursor = conn.execute("SELECT * FROM cursor").fetchone()
-            now = self.clock.now()
-            first = cursor["empty_since"] if cursor["empty_since"] is not None else now
-            failures = cursor["empty_count"] + 1
-            exhausted = failures >= self.timing.attempts or now - first >= self.timing.budget
-            if gap and exhausted:
-                self._diagnose(conn, "node", "", "command_page_no_progress")
-            delay = self.timing.delay(failures, self.rng, retry_after)
-            conn.execute("UPDATE cursor SET empty_count=?,empty_since=?,empty_next=?",
-                         (0 if exhausted and not gap else failures,
-                          None if exhausted and not gap else first,
-                          now + (max(self.timing.cooldown, delay) if exhausted else min(delay, self.timing.budget) if retry_after is None else delay)))
-        self.db.write(update)
 
     def receive_page(self, raw, after, round_id, request):
         """Apply only a response already associated with this authenticated request."""
         self._ready()
-        if request.scope != self.scope or self.cloud.binding() != (request.scope, request.credential_generation):
+        binding = (request.scope, request.credential_generation)
+        if request.scope != self.scope or self.cloud.binding() != binding or binding == self.rejected_binding:
             return False
         pos = self.position()
         if pos["round_id"] != round_id or after > pos["applied"]:
@@ -213,7 +405,7 @@ class Runtime:
             return row["applied"] == through
         complete = self.db.write(finish)
         if not commands and not complete:
-            self._pull_backoff(gap=True)
+            self.db.write(lambda conn: conn.execute("UPDATE cursor SET empty_count=empty_count+1"))
         return complete
 
     def _apply_command(self, cmd, round_id):
@@ -256,25 +448,55 @@ class Runtime:
         request = self._request()
         if request is None:
             return False
-        target = self.position()["applied"]
-        self.db.write(lambda conn: conn.execute("UPDATE command_ack SET attempted=?,at=?", (target, self.clock.now())))
-        try:
-            response = self.cloud.ack(request, target)
-        except TimeoutError:
+        def reserve(conn):
+            target = conn.execute("SELECT applied FROM cursor").fetchone()[0]
+            stream = f"ack:{target}"
+            timeout = self._reserve_stream(conn, stream)
+            if timeout is None:
+                return None
+            conn.execute("UPDATE command_ack SET attempted=?,at=?", (target, self.clock.now()))
+            return target, stream, timeout
+        reserved = self.db.write(reserve)
+        if reserved is None:
             return False
-        if self._matches(request, response) and response.status == 401:
-            self.rejected_binding = (request.scope, request.credential_generation)
-            self.synced_binding = self.caught_up_binding = None
-        if not self._matches(request, response) or response.status != 200:
+        target, stream, timeout = reserved
+        request = replace(request, total_timeout=timeout, connect_timeout=min(timeout, request.connect_timeout))
+        try:
+            response = self._call(request, self.cloud.ack, target)
+        except TimeoutError:
+            self._stream_failed(stream)
+            return False
+        if not self._authenticated(request, response):
+            self._stream_failed(stream)
+            return False
+        if response.status == 409:
+            if self._response_conflict(request, response) == "gap":
+                self._stream_failed(stream)
+            return False
+        if response.status != 200:
+            self._stream_failed(stream, retry_after=self._retry_after(response))
             return False
         try:
             if not isinstance(response.body, dict) or response.body.keys() != {"acked_through"}:
-                return False
+                raise ContractError("invalid_ack_fields")
             observed = integer(response.body["acked_through"], 0)
         except ContractError:
+            self.db.write(lambda conn: conn.execute("DELETE FROM sync_stream WHERE stream=?", (stream,)))
             return False
-        self.db.write(lambda conn: conn.execute("UPDATE command_ack SET observed=?", (observed,)))
-        return True
+
+        def acknowledge(conn):
+            conn.execute("DELETE FROM sync_stream WHERE stream=?", (stream,))
+            applied = conn.execute("SELECT applied FROM cursor").fetchone()[0]
+            previous = conn.execute("SELECT observed FROM command_ack").fetchone()[0]
+            if not target <= observed <= applied:
+                self._diagnose(conn, "node", "ack", "command_ack_watermark_invalid")
+                return False
+            if previous is None or observed >= previous:
+                conn.execute("UPDATE command_ack SET observed=?", (observed,))
+            return True  # An otherwise valid delayed response is a no-op.
+
+        with self.auth_gate:
+            return self._matches(request, response) and self.db.write(acknowledge)
 
     @staticmethod
     def _assignment(conn, assignment_id):
@@ -290,7 +512,7 @@ class Runtime:
                                   **dict(zip(SCOPE_FIELDS, self.scope)), "session_id": a["session_id"],
                                   "task_id": a["task_id"], "assignment_id": a["assignment_id"],
                                   "task_version": a["cloud_task_version"] if version is None else version,
-                                  "sequence": seq, "occurred_at": occurred or stamp(self.clock), "payload": payload})
+                                  "sequence": seq, "occurred_at": utc_value(occurred or stamp(self.clock)), "payload": payload})
         if conn.execute("UPDATE assignment SET next_sequence=? WHERE assignment_id=? AND next_sequence=?",
                         (seq + 1, a["assignment_id"], seq)).rowcount != 1:
             raise LedgerError("sequence_conflict")
@@ -302,21 +524,32 @@ class Runtime:
         return (not a["cancelled"] and not conn.execute("SELECT 1 FROM hold WHERE released IS NULL").fetchone()
                 and not self._blocked(conn, "assignment", a["assignment_id"]))
 
+    @staticmethod
+    def _reauth_pending(conn):
+        row = conn.execute("SELECT reauth_required FROM sync_auth").fetchone()
+        return row is not None and bool(row[0])
+
     def accept(self, assignment_id):
         request = self._request()
         if request is None or self.caught_up_binding != (request.scope, request.credential_generation):
             return False
         def apply(conn):
             assignment = self._assignment(conn, assignment_id)
-            if not assignment or assignment["phase"] != "pending_acceptance":
+            if (not assignment or assignment["phase"] != "pending_acceptance"
+                    or self.caught_up_binding != (request.scope, request.credential_generation)
+                    or self.cloud.binding() != self.caught_up_binding
+                    or self.caught_up_binding == self.rejected_binding or self._reauth_pending(conn)):
                 return False
             row = conn.execute("SELECT * FROM cursor").fetchone()
-            if (not row["caught_up"] or row["round_id"] is not None or self._blocked(conn, "node", "")
+            head = conn.execute("SELECT command_head FROM sync_node").fetchone()
+            if (not row["caught_up"] or (head and row["applied"] < head[0])
+                    or row["round_id"] is not None or self._blocked(conn, "node", "")
                     or not self._execution_allowed(conn, assignment)):
                 return False
             conn.execute("UPDATE assignment SET phase='accepted' WHERE assignment_id=?", (assignment_id,))
             return self._event(conn, assignment, ACCEPTED, {})
-        return self.db.write(apply)
+        with self.auth_gate:
+            return self.db.write(apply)
 
     def claim(self, assignment_id):
         self._ready()
@@ -331,27 +564,79 @@ class Runtime:
         return self.db.write(apply)
 
     def tick_worker(self, assignment_id):
-        self._ready()
-        with self.db.read() as conn:
-            a = self._assignment(conn, assignment_id)
-            if not a or a["phase"] != "running" or self._blocked(conn, "assignment", assignment_id):
+        with self.worker_gate:
+            self._ready()
+
+            def authorize(conn):
+                a = self._assignment(conn, assignment_id)
+                if not a or a["phase"] != "running":
+                    return None
+                stop = conn.execute("SELECT * FROM worker_stop WHERE assignment_id=?", (assignment_id,)).fetchone()
+                safety = conn.execute("SELECT 1 FROM hold WHERE released IS NULL").fetchone()
+                if (a["cancelled"] or safety) and stop is None:
+                    conn.execute("INSERT INTO worker_stop VALUES(?,?,?,?,0)",
+                                 (assignment_id, a["run_id"], a["checkpoint"], "cancel" if a["cancelled"] else "hold"))
+                    stop = conn.execute("SELECT * FROM worker_stop WHERE assignment_id=?", (assignment_id,)).fetchone()
+                if stop is not None and not stop["proved"] and a["cancelled"] and stop["reason"] == "hold":
+                    conn.execute("UPDATE worker_stop SET reason='cancel' WHERE assignment_id=?", (assignment_id,))
+                    stop = conn.execute("SELECT * FROM worker_stop WHERE assignment_id=?", (assignment_id,)).fetchone()
+                if stop is not None and stop["proved"]:
+                    if a["cancelled"] and stop["reason"] == "cancel":
+                        return None
+                    if a["cancelled"] or safety:
+                        return None
+                    if not self._execution_allowed(conn, a):
+                        return None
+                    conn.execute("DELETE FROM worker_stop WHERE assignment_id=?", (assignment_id,))
+                    stop = None
+                if stop is None and not self._execution_allowed(conn, a):
+                    return None
+                return a, stop
+
+            decision = self.db.write(authorize)
+            if decision is None:
                 return None
-            safety = bool(conn.execute("SELECT 1 FROM hold WHERE released IS NULL").fetchone())
-        result = self.worker.step(a["run_id"], a["checkpoint"], stop=bool(a["cancelled"] or safety))
-        def commit(conn):
-            latest = self._assignment(conn, assignment_id)
-            if (latest["phase"] != "running" or latest["run_id"] != result.run_id
-                    or latest["checkpoint"] != a["checkpoint"] or self._blocked(conn, "assignment", assignment_id)):
+            a, stop = decision
+            position = stop["position"] if stop else a["checkpoint"]
+            self.active_workers[assignment_id] = (a["run_id"], position)
+            self.db.assert_live()
+            try:
+                result = self.worker.step(a["run_id"], position, stop=stop is not None)
+            except Exception:
+                self.diagnose("assignment", assignment_id, "worker_stop_failed" if stop else "worker_step_failed")
                 return None
-            if type(result.position) is not int or result.position < a["checkpoint"]:
-                self._diagnose(conn, "assignment", assignment_id, "execution_checkpoint_invalid")
-                return None
-            conn.execute("UPDATE assignment SET checkpoint=? WHERE assignment_id=?", (result.position, assignment_id))
-            if a["cancelled"] and latest["cancelled"] and result.stopped:
-                conn.execute("UPDATE assignment SET phase='stopped_by_cancel' WHERE assignment_id=?", (assignment_id,))
-                self._event(conn, latest, FINISHED, {"outcome": "stopped_by_cancel"})
-            return result
-        return self.db.write(commit)
+            if stop:
+                self.fault("worker_stop_before_proof_commit")
+
+            def commit(conn):
+                latest = self._assignment(conn, assignment_id)
+                if (latest["phase"] != "running" or latest["run_id"] != a["run_id"]
+                        or latest["checkpoint"] != a["checkpoint"]):
+                    return None
+                if (result.run_id != a["run_id"] or type(result.position) is not int
+                        or result.position < position or (stop and result.stopped is not True)
+                        or (not stop and result.stopped)):
+                    self._diagnose(conn, "assignment", assignment_id,
+                                   "worker_stop_proof_invalid" if stop else "execution_checkpoint_invalid")
+                    return None
+                if not stop and not self._execution_allowed(conn, latest):
+                    return None
+                conn.execute("UPDATE assignment SET checkpoint=? WHERE assignment_id=?", (result.position, assignment_id))
+                if stop:
+                    conn.execute("UPDATE worker_stop SET proved=1 WHERE assignment_id=? AND run_id=?",
+                                 (assignment_id, a["run_id"]))
+                    if stop["reason"] == "cancel" and latest["cancelled"]:
+                        conn.execute("UPDATE assignment SET phase='stopped_by_cancel' WHERE assignment_id=?", (assignment_id,))
+                        self._event(conn, latest, FINISHED, {"outcome": "stopped_by_cancel"})
+                return result
+
+            committed = self.db.write(commit)
+            if committed is not None:
+                if stop:
+                    self.active_workers.pop(assignment_id, None)
+                else:
+                    self.active_workers[assignment_id] = (a["run_id"], result.position)
+            return committed
 
     def finish(self, assignment_id, run_id, outcome):
         self._ready()
@@ -369,7 +654,11 @@ class Runtime:
                 return None
             conn.execute("UPDATE assignment SET phase=? WHERE assignment_id=?", (outcome, assignment_id))
             return self._event(conn, a, FINISHED, {"outcome": outcome})
-        return self.db.write(apply)
+        with self.worker_gate:
+            result = self.db.write(apply)
+            if result:
+                self.active_workers.pop(assignment_id, None)
+            return result
 
     def _capture(self, conn, assignment_id, payload, *, file_id=None, occurred=None, version=None):
         capture_id = payload["capture_id"]
@@ -379,6 +668,13 @@ class Runtime:
         if identical:
             if identical["payload"] == serialized and identical["file_id"] == file_id:
                 return identical["event_id"], identical["sequence"]
+            self._diagnose(conn, "assignment", assignment_id, "capture_conflict")
+            return None
+        reservation = conn.execute("SELECT file_id,payload,state FROM file_record WHERE assignment_id=? AND capture_id=?",
+                                   (assignment_id, capture_id)).fetchone()
+        if ((reservation is not None and reservation["file_id"] != file_id) or
+                (file_id is not None and (reservation is None or reservation["payload"] != serialized
+                 or reservation["state"] != "published"))):
             self._diagnose(conn, "assignment", assignment_id, "capture_conflict")
             return None
         a = self._assignment(conn, assignment_id)
@@ -411,52 +707,131 @@ class Runtime:
         return self.db.write(lambda conn: conn.execute("""UPDATE hold SET released=?,actor=?,justification=?
             WHERE hold_id=? AND released IS NULL""", (self.clock.now(), actor, justification, hold_id)).rowcount == 1)
 
-    def resolve(self, recovery_id, actor, justification, check):
-        if not actor or not justification:
+    def resolve(self, recovery_id, actor, justification, evidence):
+        self._ready()
+        if (not actor or not justification or type(evidence) is not RecoveryEvidence
+                or type(evidence.reference) is not str or not evidence.reference.strip()
+                or type(evidence.delay) not in (int, float)
+                or not math.isfinite(evidence.delay) or evidence.delay < 0):
             return False
-        start = self.clock.now()
+        deadline = time.monotonic() + self.timing.operator_budget
         with self.db.read() as conn:
             row = conn.execute("SELECT * FROM recovery WHERE recovery_id=? AND resolved IS NULL", (recovery_id,)).fetchone()
-        if not row or not check(dict(row)) or self.clock.now() - start >= self.timing.operator_budget:
+        if row is None:
             return False
+
+        outcome = "unverified"
+        try:
+            process = subprocess.run(
+                [sys.executable, "-I", "-S", "-c", EVIDENCE_CHECK], close_fds=True, text=True,
+                input=json.dumps([evidence.record, RecoveryEvidence.record_key(row), evidence.reference, evidence.delay]),
+                timeout=max(0, deadline - time.monotonic()))
+            verified = process.returncode == 0
+        except subprocess.TimeoutExpired:
+            outcome, verified = "timeout", False
+
         def apply(conn):
-            if any(issue[:2] == (row["scope"], row["subject"]) for issue in ledger_issues(conn)):
-                return False
-            if self.clock.now() - start >= self.timing.operator_budget:
-                return False
-            updated = conn.execute("""UPDATE recovery SET resolved=?,actor=?,justification=?
-                WHERE recovery_id=? AND resolved IS NULL""", (self.clock.now(), actor, justification, recovery_id)).rowcount == 1
-            if updated and row["scope"] == "assignment" and not self._blocked(conn, row["scope"], row["subject"]):
-                conn.execute("""UPDATE outbox SET failures=0,first_attempt=NULL,paused=0,next_attempt=max(not_before,?)
-                    WHERE assignment_id=? AND receipt IS NULL""", (self.clock.now(), row["subject"]))
-            return updated
+            current = conn.execute("SELECT * FROM recovery WHERE recovery_id=? AND resolved IS NULL",
+                                   (recovery_id,)).fetchone()
+            result = outcome
+            if time.monotonic() >= deadline:
+                result = "timeout"
+            elif verified and current == row:
+                if any(issue[:2] == (row["scope"], row["subject"]) for issue in ledger_issues(conn)):
+                    result = "invariants_failed"
+                else:
+                    result = "resolved" if time.monotonic() < deadline else "timeout"
+            if result == "resolved":
+                conn.execute("UPDATE recovery SET resolved=?,actor=?,justification=? WHERE recovery_id=?",
+                             (self.clock.now(), actor, justification, recovery_id))
+                if not self._blocked(conn, row["scope"], row["subject"]):
+                    if row["scope"] == "assignment":
+                        self._reset_stream(conn, "send:" + row["subject"])
+                    elif row["subject"] == "":
+                        self._reset_stream(conn, "commands")
+            conn.execute("""INSERT INTO recovery_attempt(recovery_id,actor,justification,attempted_at,outcome)
+                            VALUES(?,?,?,?,?)""", (recovery_id, actor, justification, self.clock.now(), result))
+            return result == "resolved"
+
         return self.db.write(apply)
 
-    def apply_projection(self, assignment_id, body):
+    def _node_watermarks(self, conn, head, acknowledged):
+        local = conn.execute("SELECT applied FROM cursor").fetchone()[0]
+        previous = conn.execute("SELECT command_head,acked_through FROM sync_node").fetchone()
+        if acknowledged > head or acknowledged > local:
+            self._diagnose(conn, "node", "", "reconcile_command_watermark_invalid")
+            return "invalid"
+        confirmed = conn.execute("SELECT observed FROM command_ack").fetchone()[0]
+        if previous and head < previous[0] and acknowledged <= previous[1]:
+            return "stale"
+        if head < local or (previous and acknowledged < previous[1]) or (confirmed is not None and acknowledged < confirmed):
+            self._diagnose(conn, "node", "", "reconcile_command_watermark_regressed")
+            return "invalid"
+        return "valid"
+
+    def _apply_watermarks(self, conn, head, acknowledged):
+        conn.execute("""INSERT INTO sync_node VALUES(1,?,?) ON CONFLICT(singleton)
+                         DO UPDATE SET command_head=excluded.command_head,acked_through=excluded.acked_through""",
+                     (head, acknowledged))
+        if conn.execute("SELECT applied FROM cursor").fetchone()[0] < head:
+            conn.execute("UPDATE cursor SET caught_up=0")
+            self.next_poll = 0
+
+    def apply_projection(self, assignment_id, body, *, reconnect=False):
         self._ready()
-        if not isinstance(body, dict) or body.keys() != {
-            "command_head", "acked_through", "assignment_id", "task_version", "projection_revision", "status", "next_edge_seq"
-        } or body["assignment_id"] != assignment_id or body["status"] not in CLOUD_STATES:
+        fields = {"command_head", "acked_through"}
+        if assignment_id is not None:
+            fields |= {"assignment_id", "task_version", "projection_revision", "status", "next_edge_seq"}
+        if not isinstance(body, dict) or body.keys() != fields:
             raise ContractError("reconcile_fields")
-        uuid_value(assignment_id)
-        revision = integer(body["projection_revision"])
-        task_version = integer(body["task_version"])
-        integer(body["command_head"], 0)
-        integer(body["acked_through"], 0)
-        integer(body["next_edge_seq"])
-        status = body["status"]
+        head = integer(body["command_head"], 0)
+        acknowledged = integer(body["acked_through"], 0)
+        if assignment_id is not None:
+            if body["assignment_id"] != uuid_value(assignment_id) or body["status"] not in CLOUD_STATES:
+                raise ContractError("reconcile_fields")
+            revision = integer(body["projection_revision"])
+            task_version = integer(body["task_version"])
+            expected = integer(body["next_edge_seq"])
+            status = body["status"]
+
         def apply(conn):
+            state = self._node_watermarks(conn, head, acknowledged)
+            if state != "valid":
+                return state
+            if assignment_id is None:
+                self._apply_watermarks(conn, head, acknowledged)
+                if reconnect:
+                    self._reset_stream(conn, "commands")
+                return "applied"
             a = self._assignment(conn, assignment_id)
             if a is None:
                 raise ContractError("reconcile_scope")
+            if (expected > a["next_sequence"] or (expected < a["next_sequence"]
+                    and not conn.execute("SELECT 1 FROM outbox WHERE assignment_id=? AND sequence=?",
+                                         (assignment_id, expected)).fetchone())):
+                self._diagnose(conn, "assignment", assignment_id, "reconcile_event_watermark_invalid")
+                return "invalid"
             old = a["cloud_projection_revision"]
             if old is not None and revision < old:
                 return "stale"
-            if old == revision and (status, task_version) == (a["cloud_task_status"], a["projection_task_version"]):
-                return "duplicate"
-            if old == revision or task_version < max(a["cloud_task_version"], a["projection_task_version"] or 0):
+            if old == revision and (status, task_version) != (a["cloud_task_status"], a["projection_task_version"]):
                 self._diagnose(conn, "assignment", assignment_id, "cloud_projection_conflict")
                 return "conflict"
+            if old != revision and task_version < max(a["cloud_task_version"], a["projection_task_version"] or 0):
+                self._diagnose(conn, "assignment", assignment_id, "cloud_projection_conflict")
+                return "conflict"
+            self._apply_watermarks(conn, head, acknowledged)
+            pending = conn.execute("SELECT min(sequence) FROM outbox WHERE assignment_id=? AND receipt IS NULL",
+                                   (assignment_id,)).fetchone()[0]
+            if expected < (pending if pending is not None else a["next_sequence"]):
+                conn.execute("""INSERT INTO replay VALUES(?,?) ON CONFLICT(assignment_id)
+                                DO UPDATE SET next_seq=min(next_seq,excluded.next_seq)""", (assignment_id, expected))
+            if reconnect:
+                self._reset_stream(conn, "send:" + assignment_id)
+                conn.execute("""UPDATE outbox SET failures=0,first_attempt=NULL,paused=0,next_attempt=max(not_before,?)
+                    WHERE assignment_id=? AND receipt IS NULL""", (self.clock.now(), assignment_id))
+            if old == revision:
+                return "duplicate"
             conn.execute("""UPDATE task SET cloud_task_status=?,cloud_projection_revision=?,projection_task_version=?
                 WHERE task_id=?""", (status, revision, task_version, a["task_id"]))
             return "applied"
@@ -468,22 +843,6 @@ class Runtime:
         if type(value) in (float, int) and math.isfinite(value) and value >= 0:
             return value
         return None
-
-    def _attempt_failed(self, row, *, started, retry_after=None, permanent=None):
-        def update(conn):
-            if permanent:
-                self._diagnose(conn, "assignment", row["assignment_id"], permanent)
-                return
-            now = self.clock.now()
-            first = row["first_attempt"] if row["first_attempt"] is not None else started
-            failures = row["failures"] if row["paused"] else row["failures"] + 1
-            wait = self.timing.delay(failures, self.rng, retry_after)
-            exhausted = row["paused"] or failures >= self.timing.attempts or now - first + wait > self.timing.budget
-            if exhausted:
-                wait = max(wait, self.timing.cooldown)
-            conn.execute("""UPDATE outbox SET failures=?,first_attempt=?,next_attempt=?,paused=?,not_before=?
-                WHERE event_id=? AND receipt IS NULL""", (failures, first, now + wait, int(exhausted), now + (retry_after or 0), row["event_id"]))
-        self.db.write(update)
 
     def _receipt(self, row, request, response):
         if not self._matches(request, response) or response.status != 200:
@@ -504,72 +863,146 @@ class Runtime:
             if not current or current["envelope"] != row["envelope"]:
                 return False
             value = canonical(body)
-            if current["receipt"] is not None:
-                return current["receipt"] == value
-            conn.execute("UPDATE outbox SET receipt=? WHERE event_id=?", (value, row["event_id"]))
+            if current["receipt"] is not None and current["receipt"] != value:
+                self._diagnose(conn, "assignment", row["assignment_id"], "outbox_receipt_conflict")
+                return False
+            if current["receipt"] is None:
+                conn.execute("UPDATE outbox SET receipt=? WHERE event_id=?", (value, row["event_id"]))
+            replay = conn.execute("SELECT next_seq FROM replay WHERE assignment_id=?", (row["assignment_id"],)).fetchone()
+            if replay and replay[0] == row["sequence"]:
+                next_row = conn.execute("SELECT receipt FROM outbox WHERE assignment_id=? AND sequence=?",
+                                        (row["assignment_id"], row["sequence"] + 1)).fetchone()
+                if next_row and next_row[0] is not None:
+                    conn.execute("UPDATE replay SET next_seq=next_seq+1 WHERE assignment_id=?", (row["assignment_id"],))
+                else:
+                    conn.execute("DELETE FROM replay WHERE assignment_id=?", (row["assignment_id"],))
+            conn.execute("DELETE FROM sync_stream WHERE stream=?", ("send:" + row["assignment_id"],))
             return True
-        return self.db.write(acknowledge)
+        with self.auth_gate:
+            return self._matches(request, response) and self.db.write(acknowledge)
+
+    def _dispatch_candidate(self, conn, assignment_id):
+        return conn.execute("""SELECT o.* FROM outbox o LEFT JOIN replay r USING(assignment_id)
+            WHERE o.assignment_id=? AND (o.receipt IS NULL OR o.sequence=r.next_seq)
+            ORDER BY o.sequence LIMIT 1""", (assignment_id,)).fetchone()
 
     def dispatch(self):
-        request = self._request()
-        if request is None:
+        if self._request() is None:
             return 0
         with self.db.read() as conn:
-            pending = list(conn.execute("""SELECT o.* FROM outbox o WHERE o.receipt IS NULL AND o.next_attempt<=?
-                AND NOT EXISTS(SELECT 1 FROM recovery r WHERE r.scope='assignment' AND r.subject=o.assignment_id AND r.resolved IS NULL)
-                AND NOT EXISTS(SELECT 1 FROM outbox prev WHERE prev.assignment_id=o.assignment_id AND prev.receipt IS NULL
-                               AND prev.sequence<o.sequence) ORDER BY o.created,o.event_id""", (self.clock.now(),)))
+            candidates = [r[0] for r in conn.execute("""SELECT assignment_id FROM outbox
+                  WHERE receipt IS NULL UNION SELECT assignment_id FROM replay ORDER BY assignment_id""")]
         count = 0
-        for row in pending:
+        for ident in candidates:
             request = self._request()
             if request is None:
                 break
-            started = self.clock.now()
+            stream = "send:" + ident
+            self.fault("dispatch_before_authorization")
+
+            def authorize(conn):
+                if (self._reauth_pending(conn) or self._blocked(conn, "node", "")
+                        or self._blocked(conn, "assignment", ident)):
+                    return None
+                row = self._dispatch_candidate(conn, ident)
+                if row is None:
+                    return None
+                try:
+                    envelope = parse(row["envelope"])
+                except ContractError:
+                    envelope = None
+                if (not isinstance(envelope, dict) or digest(row["envelope"]) != row["digest"]
+                        or tuple(envelope.get(key) for key in SCOPE_FIELDS) != request.scope
+                        or envelope.get("assignment_id") != ident or envelope.get("event_id") != row["event_id"]
+                        or envelope.get("sequence") != row["sequence"]):
+                    self._diagnose(conn, "assignment", ident, "outbox_scope_invalid")
+                    return None
+                timeout = self._reserve_stream(conn, stream)
+                return (row, timeout) if timeout is not None else None
+
+            # Commit is the authorization point. I/O and receipts are outside
+            # this transaction; a later block cannot revoke an in-flight request.
+            authorized = self.db.write(authorize)
+            if authorized is None:
+                continue
+            row, timeout = authorized
+            request = replace(request, total_timeout=timeout, connect_timeout=min(timeout, request.connect_timeout))
             try:
-                response = self.cloud.send(request, row["envelope"])
+                response = self._call(request, self.cloud.send, row["envelope"])
             except TimeoutError:
-                self._attempt_failed(row, started=started)
+                self._stream_failed(stream, event=row["event_id"])
                 continue
-            if not self._matches(request, response):
-                self._attempt_failed(row, started=started)
+            if not self._authenticated(request, response):
+                self._stream_failed(stream, event=row["event_id"])
+                if self._request() is None:
+                    break
                 continue
-            if response.status == 401:
-                self.rejected_binding = (request.scope, request.credential_generation)
-                self.synced_binding = None
-                break
             if self._receipt(row, request, response):
                 count += 1
-            elif response.status in (404, 409, 422):
-                self._attempt_failed(row, started=started, permanent="outbox_rejected")
+            elif response.status == 409:
+                if self._response_conflict(request, response, ident, row["sequence"]) == "gap":
+                    self._stream_failed(stream, event=row["event_id"])
+            elif response.status in (404, 422):
+                self.diagnose("assignment", ident, "outbox_rejected")
             else:
-                self._attempt_failed(row, started=started, retry_after=self._retry_after(response))
+                self._stream_failed(stream, retry_after=self._retry_after(response), event=row["event_id"])
         return count
 
-    def reconcile(self):
-        request = self._request()
-        if request is None:
+    @staticmethod
+    def _reconnect_observed(conn, generation):
+        row = conn.execute("SELECT * FROM sync_auth").fetchone()
+        verified_reconnect = row is not None and (row["detached"] or row["generation"] != generation)
+        conn.execute("""INSERT INTO sync_auth(singleton,generation) VALUES(1,?)
+                     ON CONFLICT(singleton) DO UPDATE SET generation=excluded.generation,detached=0""", (generation,))
+        return verified_reconnect
+
+    def reconcile(self, *, reconnect=False):
+        if self._request() is None:
             return
         with self.db.read() as conn:
             ids = [row[0] for row in conn.execute("SELECT assignment_id FROM assignment")]
-        for ident in ids:
+        for ident in [None, *ids]:
             request = self._request()
             if request is None:
                 break
-            try:
-                result = self.cloud.reconcile(request, ident)
-            except TimeoutError:
+            stream = "reconcile:" + (ident or "node")
+            timeout = self.db.write(lambda conn: self._reserve_stream(conn, stream))
+            if timeout is None:
                 continue
-            if self._matches(request, result) and result.status == 200:
-                try:
-                    applied = self.apply_projection(ident, result.body)
-                except ContractError:
-                    self.diagnose("assignment", ident, "reconcile_invalid")
-                    continue
-                if applied in ("applied", "duplicate"):
-                    # A valid reconcile may reopen a spent retry budget, but never
-                    # verifies an event or overrides a server Retry-After deadline.
-                    self.db.write(lambda conn: conn.execute("""UPDATE outbox SET failures=0,first_attempt=NULL,paused=0,next_attempt=max(not_before,?)
-                        WHERE assignment_id=? AND receipt IS NULL AND paused=1""", (self.clock.now(), ident)))
+            request = replace(request, total_timeout=timeout, connect_timeout=min(timeout, request.connect_timeout))
+            try:
+                result = self._call(request, self.cloud.reconcile, ident)
+            except TimeoutError:
+                self._stream_failed(stream)
+                continue
+            if not self._authenticated(request, result):
+                self._stream_failed(stream)
+                continue
+            if result.status == 409:
+                if self._response_conflict(request, result, ident) == "gap":
+                    self._stream_failed(stream)
+                continue
+            if result.status != 200:
+                self._stream_failed(stream, retry_after=self._retry_after(result))
+                continue
+            try:
+                with self.auth_gate:
+                    if not self._matches(request, result):
+                        continue
+                    outcome = self.apply_projection(ident, result.body, reconnect=reconnect)
+                    if outcome in ("applied", "duplicate"):
+                        def verified(conn):
+                            conn.execute("DELETE FROM sync_stream WHERE stream=?", (stream,))
+                            if ident is None:
+                                conn.execute("UPDATE sync_auth SET reauth_required=0")
+                        self.db.write(verified)
+                    else:
+                        self._stream_failed(stream)
+                    if ident is None and outcome == "invalid":
+                        break
+            except ContractError:
+                self._stream_failed(stream)
+                self.diagnose("assignment" if ident else "node", ident or "reconcile", "reconcile_invalid")
         self.next_reconcile = self.clock.now() + self.timing.reconcile
 
     def work_once(self):
@@ -589,26 +1022,35 @@ class Runtime:
                 and (record["at"] is None or self.clock.now() - record["at"] >= self.timing.initial))
 
     def sync_once(self):
-        request = self._request()
-        if request is None:
+        if not self.sync_gate.acquire(blocking=False):
             return
-        binding = (request.scope, request.credential_generation)
-        reconnected = self.synced_binding != binding
-        if reconnected or self.clock.now() >= self.next_poll or self.position()["round_id"] is not None:
-            if not self.pull():
+        try:
+            request = self._request()
+            if request is None:
                 return
-            self.synced_binding = binding
-            self.next_poll = self.clock.now() + self.timing.reconcile
-        if reconnected or self._ack_due():
-            self.ack()
-        self.dispatch()
-        if reconnected or self.clock.now() >= self.next_reconcile:
-            self.reconcile()
+            binding = (request.scope, request.credential_generation)
+            reconnected = self.synced_binding != binding
+            if reconnected or self.clock.now() >= self.next_poll or self.position()["round_id"] is not None:
+                if not self.pull():
+                    return
+                self.synced_binding = binding
+                self.next_poll = self.clock.now() + self.timing.reconcile
+            if reconnected or self._ack_due():
+                self.ack()
+            self.dispatch()
+            if reconnected or self.clock.now() >= self.next_reconcile:
+                reconnect = reconnected and self.db.write(lambda conn: self._reconnect_observed(conn, binding[1]))
+                self.reconcile(reconnect=reconnect)
+        finally:
+            self.sync_gate.release()
 
     def diagnostics(self):
         data = {"state": self.state, "ready": self.state == "ready", "sync": "paused", "holds": 0,
                 "pending": 0, "oldest_pending_seconds": 0, "backlog_alerts": 0, "recovery": []}
         if self.state not in ("ready", "recovery_required"):
+            if self.db.invalid:
+                self._stop_detached_workers()
+                data["reason"] = "active_ledger_invalid"
             return data
         try:
             with self.db.read() as conn:
@@ -630,7 +1072,11 @@ class Runtime:
                 if (self.state == "ready" and binding is not None and tuple(binding[0]) == self.scope
                         and binding != self.rejected_binding and not self._blocked(conn, "node", "")):
                     data["sync"] = "available"
-        except (ValueError, OSError, sqlite3.Error):
+        except (LedgerError, ValueError, OSError, sqlite3.Error):
             self.state = "not_ready"
-            data.update(state=self.state, ready=False)
+            if self.db.invalid:
+                self._stop_detached_workers()
+            return {"state": self.state, "ready": False, "sync": "paused",
+                    "reason": "active_ledger_invalid" if self.db.invalid else "storage_unavailable",
+                    "pending": 0, "recovery": []}
         return data

@@ -30,20 +30,25 @@ class FileStore:
         s = os.fstat(fd)
         return canonical([s.st_size, s.st_mtime_ns, s.st_dev, s.st_ino, s.st_mode & 0o777])
 
-    def _verify(self, directory, name, row, full):
+    def _verify(self, directory, name, row, full, *, stats=None):
         fd = self.layout.open_file(directory, name)
         try:
             metadata = self._metadata(fd)
-            if os.fstat(fd).st_size != row["expected_size"]:
-                raise LedgerError("file_size_mismatch")
-            if full or metadata != row["verified_metadata"]:
+            hashed = full or metadata != row["verified_metadata"]
+            if hashed:
+                start = time.perf_counter()
                 with os.fdopen(os.dup(fd), "rb") as handle:
-                    if hashlib.file_digest(handle, "sha256").hexdigest() != row["expected_hash"]:
-                        raise LedgerError("file_digest_mismatch")
+                    actual = hashlib.file_digest(handle, "sha256").hexdigest()
+                if stats is not None:
+                    stats["hashed"] += 1
+                    stats["hash_seconds"] += time.perf_counter() - start
                 if self._metadata(fd) != metadata:
                     raise LedgerError("file_changed")
-                return metadata, True
-            return metadata, False
+                if actual != row["expected_hash"]:
+                    raise LedgerError("file_digest_mismatch")
+            if os.fstat(fd).st_size != row["expected_size"]:
+                raise LedgerError("file_size_mismatch")
+            return metadata, hashed
         finally:
             os.close(fd)
 
@@ -64,9 +69,6 @@ class FileStore:
         expected = hashlib.sha256(content).hexdigest()
         serialized = canonical(payload)
         def intent(conn):
-            a = self.runtime._assignment(conn, assignment_id)
-            if not a or a["phase"] != "running" or not self.runtime._execution_allowed(conn, a):
-                return None
             previous = conn.execute("SELECT * FROM file_record WHERE assignment_id=? AND capture_id=?",
                                     (assignment_id, payload["capture_id"])).fetchone()
             if previous:
@@ -77,6 +79,9 @@ class FileStore:
             if conn.execute("SELECT 1 FROM capture WHERE assignment_id=? AND capture_id=?",
                             (assignment_id, payload["capture_id"])).fetchone():
                 self.runtime._diagnose(conn, "assignment", assignment_id, "capture_conflict")
+                return None
+            a = self.runtime._assignment(conn, assignment_id)
+            if not a or a["phase"] != "running" or not self.runtime._execution_allowed(conn, a):
                 return None
             conn.execute("""INSERT INTO file_record(file_id,assignment_id,capture_id,payload,occurred_at,
                          task_version,expected_size,expected_hash,state) VALUES(?,?,?,?,?,?,?,?,'staging_intent')""",
@@ -228,7 +233,9 @@ class FileStore:
             self._problem(row["assignment_id"], "file_unavailable")
             return None
 
-    def scan(self, clean, *, exhaustive=False):
+    def scan(self, clean, *, exhaustive=False, recover=None):
+        if recover is None:
+            recover = not exhaustive
         begin = time.perf_counter()
         with self.db.read() as conn:
             rows = list(conn.execute("SELECT * FROM file_record"))
@@ -245,24 +252,43 @@ class FileStore:
                 known["objects"].add(name)
             started = time.perf_counter()
             try:
-                if row["state"] == "staging_intent":
-                    self._problem(row["assignment_id"], "file_unverified")
-                elif row["state"] == "available":
-                    meta, hashed = self._verify("objects", name, row, exhaustive or not clean or row["assignment_id"] in blocked)
+                state = row["state"]
+                if state == "available":
+                    full = exhaustive or not clean or row["assignment_id"] in blocked
+                    meta, hashed = self._verify("objects", name, row, full, stats=stats)
                     if meta != row["verified_metadata"]:
                         raise LedgerError("file_metadata_changed")
-                    kind = "hash" if hashed else "metadata"
-                    stats[kind + "_seconds"] += time.perf_counter() - started
-                    stats["hashed" if hashed else "metadata"] += 1
-                else:
-                    # A previously diagnosed file requires explicit operator review.
-                    if row["assignment_id"] not in blocked:
-                        if row["state"] == "staged_verified":
-                            self._publish(row, recovering=True)
-                            row = self._row(row["file_id"])
-                        self._available(row)
+                    if not hashed:
+                        stats["metadata_seconds"] += time.perf_counter() - started
+                        stats["metadata"] += 1
+                    continue
+                directory = "objects" if state == "published" else "staging"
+                if state == "staged_verified":
+                    try:
+                        os.stat(name, dir_fd=self.layout.fds["staging"], follow_symlinks=False)
+                    except FileNotFoundError:
+                        directory = "objects"
+                try:
+                    meta, _ = self._verify(directory, name, row, True, stats=stats)
+                    if state != "staging_intent" and meta != row["verified_metadata"]:
+                        raise LedgerError("file_metadata_changed")
+                finally:
+                    if state == "staging_intent":
+                        self._problem(row["assignment_id"], "file_unverified")
+                if recover and state != "staging_intent" and row["assignment_id"] not in blocked:
+                    if state == "staged_verified":
+                        self._publish(row, recovering=True)
+                        row = self._row(row["file_id"])
+                    self._available(row)
                     stats["recovery_seconds"] += time.perf_counter() - started
-            except (OSError, LedgerError, ValueError):
+            except (OSError, LedgerError, ValueError) as exc:
+                if isinstance(exc, LedgerError):
+                    reason = str(exc)
+                elif isinstance(exc, FileNotFoundError):
+                    reason = "file_missing"
+                else:
+                    reason = "file_path_unavailable"
+                self._problem(row["assignment_id"], reason)
                 self._problem(row["assignment_id"], "file_recovery_required")
         for directory, allowed in known.items():
             for name in set(os.listdir(self.layout.fds[directory])) - allowed:

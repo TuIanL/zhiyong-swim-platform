@@ -9,6 +9,7 @@ from threading import Event, Thread
 from pathlib import Path
 
 from .adapters import FakeNetwork, MockCloudAdapter, SystemClock, stamp
+from .binding import IsolatedBindingRegistry
 from .db import LedgerError, initialize, upgrade
 from .protocol import uuid_value
 from .runtime import Runtime
@@ -38,11 +39,16 @@ def serve(root, binding, port):
                         runtime.work_once()
                     stop.wait(0.2)
         except FileNotFoundError:
-            state = "not_ready" if (Path(root) / "db/edge-runtime.sqlite3").exists() else "uninitialized"
+            has_ledger = (Path(root) / "db/edge-runtime.sqlite3").exists()
+            state = "not_ready" if has_ledger else "recovery_required"
             snapshot = {"state": state, "ready": False, "sync": "paused"}
+            if not has_ledger:
+                snapshot["reason"] = "ledger_missing"
         except (OSError, sqlite3.Error, ValueError, LedgerError) as exc:
             state = "identity_mismatch" if isinstance(exc, LedgerError) and str(exc) == "identity_mismatch" else "not_ready"
             snapshot = {"state": state, "ready": False, "sync": "paused"}
+            if getattr(runtime, "db", None) and runtime.db.invalid:
+                snapshot["reason"] = "active_ledger_invalid"
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -93,14 +99,17 @@ def main():
     try:
         root, binding = config()
         if args.command == "init":
-            initialize(root, binding, stamp(SystemClock()))
+            registry_path = os.environ.get("EDGE_ISOLATED_BINDING_REGISTRY")
+            registry = IsolatedBindingRegistry(registry_path) if registry_path else None
+            initialize(root, binding, stamp(SystemClock()), binding_registry=registry)
         elif args.command == "upgrade":
             upgrade(root, binding, retry_prepared=args.retry_prepared)
         elif args.command == "serve":
             serve(root, binding, args.port)
         else:
-            with Runtime(root, binding, MockCloudAdapter(binding, FakeNetwork(False))) as runtime:
-                print(json.dumps(runtime.files.scan(False, exhaustive=True)))
+            with Runtime(root, binding, MockCloudAdapter(binding, FakeNetwork(False)),
+                         recover_files=False) as runtime:
+                print(json.dumps(runtime.files.scan(False, exhaustive=True, recover=False)))
         return 0
     except LedgerError as exc:
         print(f"Edge Runtime: {exc}", file=sys.stderr)

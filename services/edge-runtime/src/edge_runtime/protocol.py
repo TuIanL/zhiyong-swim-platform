@@ -44,7 +44,7 @@ def utc_value(value):
         if int(offset[:2]) >= 24 or int(offset[-2:]) >= 60:
             raise ValueError
         result = datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
-        return result.replace(tzinfo=None).isoformat().rstrip("0").rstrip(".") + "Z" if result.microsecond else result.strftime("%Y-%m-%dT%H:%M:%SZ")
+        return result.replace(tzinfo=None).isoformat().rstrip("0").rstrip(".") + "Z" if result.microsecond else result.replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
     except (ValueError, OverflowError):
         raise ContractError("invalid_utc") from None
 

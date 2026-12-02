@@ -1,22 +1,25 @@
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import time
 from contextlib import closing, contextmanager
+from functools import lru_cache
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 
-from .paths import Layout
+from .paths import Layout, publish_noreplace
 
-HEAD = "edge_0002"
+HEAD = "edge_0003"
+PREVIOUS = "edge_0002"
 LEGACY = "edge_0001"
-TABLES = set("alembic_version identity cursor command_ack task assignment inbox outbox file_record capture hold recovery runtime".split())
+
 
 
 class LedgerError(RuntimeError):
@@ -78,18 +81,37 @@ def check_sidecars(layout):
             os.close(fd)
 
 
+def migrate_connection(conn, target, fault):
+    conn.exec_driver_sql("BEGIN IMMEDIATE")
+    cfg = Config()
+    cfg.set_main_option("script_location", str(Path(__file__).with_name("migrations")))
+    cfg.attributes["connection"] = conn
+    cfg.attributes["fault"] = fault
+    fault("migration_before_ddl")
+    command.upgrade(cfg, target)
+    fault("migration_after_ddl")
+
+
 def migrate(path, target, fault=no_fault):
     engine = create_engine("sqlite://", creator=lambda: connect(path), poolclass=NullPool)
     try:
         with engine.begin() as conn:
-            conn.exec_driver_sql("BEGIN IMMEDIATE")
-            cfg = Config()
-            cfg.set_main_option("script_location", str(Path(__file__).with_name("migrations")))
-            cfg.attributes["connection"] = conn
-            cfg.attributes["fault"] = fault
-            fault("migration_before_ddl")
-            command.upgrade(cfg, target)
-            fault("migration_after_ddl")
+            migrate_connection(conn, target, fault)
+    finally:
+        engine.dispose()
+
+
+SCHEMA_SQL = """SELECT type,name,tbl_name,sql FROM sqlite_master
+                WHERE substr(name,1,7) <> 'sqlite_' ORDER BY type,name"""
+
+
+@lru_cache(maxsize=3)
+def expected_schema(target):
+    engine = create_engine("sqlite://")
+    try:
+        with engine.begin() as conn:
+            migrate_connection(conn, target, no_fault)
+            return tuple(tuple(r) for r in conn.exec_driver_sql(SCHEMA_SQL))
     finally:
         engine.dispose()
 
@@ -113,13 +135,8 @@ def validate(conn, expected, scope):
         raise LedgerError("sqlite_integrity_failure")
     if conn.execute("PRAGMA foreign_key_check").fetchone():
         raise LedgerError("sqlite_foreign_key_failure")
-    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
-    required = {"inbox_assignment", "outbox_due", "recovery_open"}
-    if expected == HEAD:
-        required.update(("outbox_pending", "file_stage"))
-    if not TABLES <= tables or not required <= indexes:
-        raise LedgerError("schema_objects_missing")
+    if tuple(tuple(r) for r in conn.execute(SCHEMA_SQL)) != expected_schema(expected):
+        raise LedgerError("schema_structure_mismatch")
 
 
 def ledger_issues(conn):
@@ -138,38 +155,79 @@ def ledger_issues(conn):
             yield "assignment", a["assignment_id"], "outbox_ledger_gap"
         if a["phase"] == "running" and (a["run_id"] is None or a["checkpoint"] is None):
             yield "assignment", a["assignment_id"], "execution_checkpoint_missing"
+    for row in conn.execute("""SELECT c.assignment_id FROM capture c JOIN outbox o ON o.event_id=c.event_id
+                             WHERE o.assignment_id<>c.assignment_id OR o.kind<>'capture.recorded'"""):
+        yield "assignment", row[0], "capture_event_relation"
     for row in conn.execute("""SELECT f.assignment_id FROM file_record f LEFT JOIN capture c ON c.file_id=f.file_id
                                WHERE (f.state='available' AND (c.file_id IS NULL OR c.assignment_id<>f.assignment_id
-                               OR c.capture_id<>f.capture_id)) OR (f.state<>'available' AND c.file_id IS NOT NULL)"""):
+                               OR c.capture_id<>f.capture_id)) OR (f.state<>'available' AND c.file_id IS NOT NULL)
+                               OR (f.state<>'available' AND EXISTS(SELECT 1 FROM capture x
+                                   WHERE x.assignment_id=f.assignment_id AND x.capture_id=f.capture_id))"""):
         yield "assignment", row[0], "file_fact_relation"
 
 
-def open_manifest(layout, scope):
+def read_manifest(layout):
     try:
         fd = layout.open_file("db", "upgrade-manifest.json")
     except FileNotFoundError:
+        return None
+    try:
+        with os.fdopen(fd, "r", encoding="utf-8") as stream:
+            meta = json.load(stream)
+        operation = meta["operation"]
+        if (str(UUID(operation)) != operation or (meta["source"], meta["target"]) not in
+                {(LEGACY, PREVIOUS), (LEGACY, HEAD), (PREVIOUS, HEAD)}
+                or meta["state"] not in ("prepared", "activated")
+                or meta["snapshot"] != f"snapshot-{operation}.sqlite3"
+                or meta["candidate"] != f"candidate-{operation}.sqlite3"
+                or any(not re.fullmatch(r"[a-f0-9]{64}", meta[k])
+                       for k in ("snapshot_hash", "source_hash", "candidate_hash"))):
+            raise ValueError("invalid_upgrade_manifest")
+    except (KeyError, ValueError, TypeError, AttributeError) as exc:
+        raise LedgerError("upgrade_manifest_invalid") from exc
+    return meta
+
+
+def checked_hash(layout, name):
+    with os.fdopen(layout.open_file("db", name), "rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def open_manifest(layout, scope):
+    meta = read_manifest(layout)
+    if meta is None:
         return
-    with os.fdopen(fd, "r", encoding="utf-8") as stream:
-        meta = json.load(stream)
     if meta["state"] == "activated":
+        with closing(connect(layout.db, read_only=True)) as conn:
+            current = revision(conn)
+            if current not in (LEGACY, PREVIOUS, HEAD):
+                raise LedgerError("schema_mismatch")
+            if current != meta["target"]:
+                raise LedgerError("upgrade_manifest_inconsistent")
         return
     with closing(connect(layout.db, read_only=True)) as conn:
         current = revision(conn)
-        if current == meta["target"] and hash_file(layout.db) == meta["candidate_hash"]:
-            validate(conn, HEAD, scope)
-            if any(ledger_issues(conn)):
-                raise LedgerError("upgrade_target_invalid")
-        else:
+        if (current != meta["target"] or checked_hash(layout, layout.db.name) != meta["candidate_hash"]
+                or checked_hash(layout, meta["snapshot"]) != meta["snapshot_hash"]):
             raise LedgerError("upgrade_recovery_required")
+        validate(conn, meta["target"], scope)
+        if any(ledger_issues(conn)):
+            raise LedgerError("upgrade_target_invalid")
     manifest_write(layout, {**meta, "state": "activated"})
 
 
-def initialize(root, scope, now, *, target=HEAD):
-    with Layout(root, create=True) as layout:
+def initialize(root, scope, now, *, target=HEAD, binding_registry=None):
+    def authorize():
+        if binding_registry is None:
+            raise LedgerError("new_binding_proof_required")
+        binding_registry.consume(scope)
+
+    with Layout(root, create=True, authorize_create=authorize) as layout:
         if layout.db.exists():
             check_sidecars(layout)
             with closing(connect(layout.db, read_only=True)) as conn:
                 validate(conn, HEAD, scope)
+            open_manifest(layout, scope)
             return
         name = f"init-{uuid4()}.sqlite3"
         fd = layout.open_file("db", name, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -187,7 +245,7 @@ def initialize(root, scope, now, *, target=HEAD):
         durable_file(candidate)
         # No competing initializer can reach here under the directory lock.
         layout.check()
-        os.replace(name, layout.db.name, src_dir_fd=layout.fds["db"], dst_dir_fd=layout.fds["db"])
+        publish_noreplace(layout.fds["db"], name, layout.fds["db"], layout.db.name)
         for fd in reversed(list(layout.fds.values())):
             os.fsync(fd)
 
@@ -200,18 +258,20 @@ def upgrade(root, scope, *, fault=no_fault, retry_prepared=False):
         except LedgerError:
             if not retry_prepared:
                 raise
-            fd = layout.open_file("db", "upgrade-manifest.json")
-            with os.fdopen(fd, "r", encoding="utf-8") as stream:
-                meta = json.load(stream)
+            meta = read_manifest(layout)
+            if meta is None or meta["state"] != "prepared":
+                raise
             with closing(connect(layout.db, read_only=True)) as conn:
-                if revision(conn) != meta["source"] or hash_file(layout.db) != meta["source_hash"]:
+                validate(conn, meta["source"], scope)
+                if (checked_hash(layout, layout.db.name) != meta["source_hash"]
+                        or checked_hash(layout, meta["snapshot"]) != meta["snapshot_hash"]):
                     raise LedgerError("upgrade_recovery_required") from None
             archived = f"prepared-{uuid4()}.json"
             os.rename("upgrade-manifest.json", archived, src_dir_fd=layout.fds["db"], dst_dir_fd=layout.fds["db"])
             os.fsync(layout.fds["db"])
         with closing(connect(layout.db)) as src:
             old = revision(src)
-            if old not in (LEGACY, HEAD):
+            if old not in (LEGACY, PREVIOUS, HEAD):
                 raise LedgerError("schema_mismatch")
             validate(src, old, scope)
             if any(ledger_issues(src)):
@@ -231,6 +291,7 @@ def upgrade(root, scope, *, fault=no_fault, retry_prepared=False):
                     validate(dest, old, scope)
                 durable_file(copy)
         migrate(candidate, HEAD, fault)
+        fault("migration_candidate_pre_validate")
         with closing(connect(candidate, read_only=True)) as conn:
             validate(conn, HEAD, scope)
             if any(ledger_issues(conn)):
@@ -243,6 +304,10 @@ def upgrade(root, scope, *, fault=no_fault, retry_prepared=False):
                 "source_hash": hash_file(layout.db), "candidate_hash": hash_file(candidate), "state": "prepared"}
         manifest_write(layout, meta)
         fault("migration_pre_replace")
+        if (read_manifest(layout) != meta or checked_hash(layout, candidate.name) != meta["candidate_hash"]
+                or checked_hash(layout, layout.db.name) != meta["source_hash"]
+                or checked_hash(layout, snap.name) != meta["snapshot_hash"]):
+            raise LedgerError("upgrade_recovery_required")
         layout.check()
         os.replace(candidate.name, layout.db.name, src_dir_fd=layout.fds["db"], dst_dir_fd=layout.fds["db"])
         os.fsync(layout.fds["db"])
@@ -251,26 +316,74 @@ def upgrade(root, scope, *, fault=no_fault, retry_prepared=False):
 
 
 class Repository:
-    def __init__(self, layout, fault=no_fault, on_io_failure=no_fault):
+    def __init__(self, layout, scope, fault=no_fault, on_io_failure=no_fault):
         self.layout = layout
         self.fault = fault
         self.on_io_failure = on_io_failure
+        self.invalid = False
+        self.fd = layout.open_file("db", layout.db.name)
+        layout.stack.callback(os.close, self.fd)
+        with closing(connect(layout.db, read_only=True)) as conn:
+            self.identity = self._identity(conn)
+            if self.identity[1:] != scope:
+                raise LedgerError("identity_mismatch")
+            self.assert_live(conn)
+
+    @staticmethod
+    def _identity(conn):
+        rows = conn.execute("SELECT runtime_instance_id,tenant_id,site_id,edge_node_id FROM identity").fetchall()
+        if len(rows) != 1:
+            raise LedgerError("identity_mismatch")
+        return tuple(rows[0])
+
+    def assert_live(self, conn=None):
+        if self.invalid:
+            raise LedgerError("active_ledger_invalid")
+        try:
+            fd = self.layout.open_file("db", self.layout.db.name)
+            try:
+                pinned = os.fstat(self.fd)
+                live = os.fstat(fd)
+                if (pinned.st_dev, pinned.st_ino) != (live.st_dev, live.st_ino):
+                    raise LedgerError("active_database_replaced")
+                if conn is not None and self._identity(conn) != self.identity:
+                    raise LedgerError("identity_mismatch")
+            finally:
+                os.close(fd)
+        except (LedgerError, OSError, sqlite3.Error, ValueError) as exc:
+            self.invalid = True
+            self.on_io_failure("active_ledger_invalid")
+            raise LedgerError("active_ledger_invalid") from exc
+
+    @contextmanager
+    def connection(self, *, read_only=False):
+        self.assert_live()
+        try:
+            conn = connect(self.layout.db, read_only=read_only)
+        except sqlite3.Error:
+            self.assert_live()
+            raise
+        with closing(conn):
+            self.assert_live(conn)
+            yield conn
 
     @contextmanager
     def read(self):
-        self.layout.check()
-        with closing(connect(self.layout.db, read_only=True)) as conn:
+        with self.connection(read_only=True) as conn:
             yield conn
+            self.assert_live(conn)
 
     def write(self, action):
-        self.layout.check()
         for attempt in range(4):
             try:
-                with closing(connect(self.layout.db)) as conn:
+                with self.connection() as conn:
                     conn.execute("BEGIN IMMEDIATE")
+                    self.assert_live(conn)
                     result = action(conn)
                     self.fault("db_before_commit")
+                    self.assert_live(conn)
                     conn.commit()
+                    self.assert_live(conn)
                     return result
             except sqlite3.OperationalError as exc:
                 code = getattr(exc, "sqlite_errorcode", 0) & 255

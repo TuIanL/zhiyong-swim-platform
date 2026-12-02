@@ -263,9 +263,16 @@ def test_T39_path_boundaries(root, tmp_path, kind):
         if kind == "root_replacement":
             root.rmdir()
             root.with_name("moved").rename(root)
-        assert not rows(rt, "capture")
+            assert not rt.diagnostics()["ready"]
+            with pytest.raises(LedgerError, match="active_ledger_invalid"):
+                rows(rt, "capture")
+        else:
+            assert not rows(rt, "capture")
         if kind == "existing_final":
             assert final.read_bytes() == b"keep"
+    if kind == "root_replacement":
+        with closing(connect(root / "db/edge-runtime.sqlite3", read_only=True)) as conn:
+            assert conn.execute("SELECT count(*) FROM capture").fetchone()[0] == 0
 
 
 @pytest.mark.parametrize("mode", ["missing", "corrupt"])
@@ -294,6 +301,8 @@ def to_legacy(root):
         rt.capture(uid(1), PAYLOAD)
         expected = {table: rows(rt, table) for table in ("identity", "assignment", "inbox", "outbox")}
     with closing(connect(root / "db/edge-runtime.sqlite3")) as c:
+        for table in ("worker_stop", "recovery_attempt", "sync_node", "sync_stream", "replay", "sync_auth"):
+            c.execute(f"DROP TABLE {table}")
         c.execute("DROP INDEX outbox_pending")
         c.execute("DROP INDEX file_stage")
         c.execute("UPDATE alembic_version SET version_num=?", (LEGACY,))

@@ -9,8 +9,10 @@ import pytest
 from edge_runtime.adapters import FakeClock, MockCloudAdapter, Response
 from edge_runtime.db import HEAD, LEGACY, LedgerError, canonical, connect, initialize, upgrade
 from edge_runtime.protocol import MAX_INTEGER, ContractError
+from edge_runtime.runtime import RecoveryEvidence
+from dataclasses import replace
 from support import (NOW, PAYLOAD, SCOPE, ack_ok, admit, child, child_preamble, command,
-                     fail_at, pull, raw_page, receipt, rows, run, uid)
+                     fail_at, initialize_runtime, pull, raw_page, receipt, rows, run, uid)
 
 
 def test_T01_explicit_initialize(tmp_path):
@@ -18,7 +20,7 @@ def test_T01_explicit_initialize(tmp_path):
     with pytest.raises(FileNotFoundError), run(directory):
         pass
     assert not directory.exists()
-    initialize(directory, SCOPE, NOW)
+    initialize_runtime(directory)
     with run(directory) as rt:
         assert rt.diagnostics()["ready"]
         assert rows(rt, "alembic_version")[0]["version_num"] == HEAD
@@ -37,7 +39,7 @@ def test_T02_repeat_init(root):
 
 def test_T03_upgrade_and_unknown(tmp_path):
     root = tmp_path / "legacy"
-    initialize(root, SCOPE, NOW, target=LEGACY)
+    initialize_runtime(root, target=LEGACY)
     with pytest.raises(LedgerError, match="schema_mismatch"), run(root):
         pass
     upgrade(root, SCOPE)
@@ -73,7 +75,10 @@ with run(root, fault=fail_at('command_after_commit')) as rt:
     with run(root) as rt:
         assert rt.position()["applied"] == 1
         rt.cloud.script["ack"].extend([TimeoutError(), ack_ok])
-        assert not rt.ack() and rt.ack()
+        assert not rt.ack() and not rt.ack()
+        assert len(rt.cloud.calls) == 1
+        rt.clock.advance(2)
+        assert rt.ack()
         assert [call[2] for call in rt.cloud.calls] == [(1,), (1,)]
         assert len(rows(rt, "inbox")) == 1 and not rows(rt, "outbox")
         assert rows(rt, "assignment")[0]["phase"] == "pending_acceptance"
@@ -251,11 +256,10 @@ def test_T18_manual_scope_and_timeout(root):
     with run(root) as rt:
         records = rows(rt, "recovery")
         assert not rt.claim(uid(1)) and rt.claim(uid(2))
-        def wait(_):
-            rt.clock.advance(300)
-            return True
-        assert not rt.resolve(records[0]["recovery_id"], "operator", "verified", wait)
-        assert rt.resolve(records[0]["recovery_id"], "operator", "verified", lambda _: True)
+        rt.timing = replace(rt.timing, operator_budget=0.1)
+        assert not rt.resolve(records[0]["recovery_id"], "operator", "verified", RecoveryEvidence.checked(records[0], "fixture", delay=0.5))
+        rt.timing = replace(rt.timing, operator_budget=300)
+        assert rt.resolve(records[0]["recovery_id"], "operator", "verified", RecoveryEvidence.checked(records[0], "fixture"))
         assert not rt.claim(uid(1))
         assert rows(rt, "recovery")[0]["actor"] == "operator"
         assert rows(rt, "outbox")[0]["envelope"] == envelope
@@ -364,6 +368,7 @@ with run(root) as rt:
         assert not pull(rt, [command(2, 2)], 3)
         assert rt.cloud.calls[-1][2] == (1, 2)
         assert rt.position()["round_through"] == 2
+        rt.clock.advance(rt.position()["empty_next"] - rt.clock.now())
         assert pull(rt, [command(2, 2)], 2)
 
 
@@ -375,8 +380,11 @@ with run(root) as rt:
 """)
     with run(root) as rt:
         rt.cloud.script["ack"].append(lambda req, through: Response(req.request_id, req.scope, 200, {"acked_through": 3}))
+        assert not rt.ack()
+        assert rows(rt, "command_ack")[0]["observed"] is None
+        rt.cloud.script["ack"].append(ack_ok)
         assert rt.ack()
-        assert rows(rt, "command_ack")[0]["observed"] == 3
+        assert rows(rt, "command_ack")[0]["observed"] == 1
         assert rt.cloud.calls[-1][2] == (1,)
         assert len(rows(rt, "inbox")) == 1
         assert rows(rt, "assignment")[0]["phase"] == "pending_acceptance"
@@ -456,7 +464,9 @@ def test_T44_tail_restart_replay_empty(root):
         for tail in (1, 3, 4, True, 2.0, MAX_INTEGER + 1):
             assert not pull(rt, [command(2, 2)], 3, tail)
             assert rt.position()["applied"] == 1
+            clock.advance(rt.position()["empty_next"] - clock.now())
         assert not pull(rt, [command(3, 3)], 3, 3)
+        clock.advance(rt.position()["empty_next"] - clock.now())
     with run(root, clock=clock) as rt:
         assert not pull(rt, [command(2, 2)], 3)
         assert rt.cloud.calls[-1][2] == (1, 3)
@@ -493,7 +503,8 @@ def test_T45_revision_replay_and_restart(root):
         assert rows(rt, "task")[0]["cloud_task_version"] == 1
     with run(root) as rt:
         assert rt.apply_projection(uid(1), projection(2, 1, "accepted")) == "stale"
-        assert rt.apply_projection(uid(1), {**projection(3, 2, "cancelled"), "next_edge_seq": 999}) == "duplicate"
+        assert rt.apply_projection(uid(1), {**projection(3, 2, "cancelled"), "next_edge_seq": 3}) == "duplicate"
+        assert rt.apply_projection(uid(1), {**projection(3, 2, "cancelled"), "next_edge_seq": 999}) == "invalid"
         assert rt.apply_projection(uid(1), projection(3, 2, "accepted")) == "conflict"
         assert rt.apply_projection(uid(1), projection(4, 1, "assigned")) == "conflict"
         assert rows(rt, "task")[0]["cloud_projection_revision"] == 3

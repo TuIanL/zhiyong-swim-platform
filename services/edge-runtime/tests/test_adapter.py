@@ -47,13 +47,13 @@ def test_reconnect_orders_commands_before_dispatch_and_coalesces_poll(root):
         cloud.script["ack"].append(ack_ok)
         cloud.script["send"].append(receipt)
         rt.sync_once()
-        assert [name for name, *_ in cloud.calls] == ["commands", "ack", "send", "reconcile"]
+        assert [name for name, *_ in cloud.calls] == ["commands", "ack", "send", "reconcile", "reconcile"]
         rt.sync_once()
-        assert len(cloud.calls) == 4
+        assert len(cloud.calls) == 5
         rt.clock.advance(15)
         cloud.script["commands"].append((200, raw_page([], 1, after=1)))
         rt.sync_once()
-        assert [name for name, *_ in cloud.calls[-2:]] == ["commands", "reconcile"]
+        assert [name for name, *_ in cloud.calls[-3:]] == ["commands", "reconcile", "reconcile"]
 
 
 def test_m4_4_media_boundary_receipt_keeps_local_file(root):
