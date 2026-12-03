@@ -1,0 +1,13 @@
+alembic==1.17.2
+greenlet==3.2.4; platform_machine == "x86_64" or platform_machine == "amd64" or platform_machine == "AMD64" or platform_machine == "win32"
+iniconfig==2.3.1
+Mako==1.4.3
+MarkupSafe==3.0.4
+packaging==26.4
+pluggy==1.7.0
+Pygments==2.21.0
+pytest==8.4.2
+setuptools==80.9.0
+SQLAlchemy==2.0.44
+typing_extensions==4.16.0
+wheel==0.45.1
