@@ -233,6 +233,34 @@ class FileStore:
             self._problem(row["assignment_id"], "file_unavailable")
             return None
 
+    def _file_exists(self, directory, name):
+        try:
+            os.stat(name, dir_fd=self.layout.fds[directory], follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        return True
+
+    def _audit_duplicate_objects(self, name, row, stats):
+        assignment = row["assignment_id"]
+        self._problem(assignment, "file_publish_collision")
+        if row["state"] == "staging_intent":
+            self._problem(assignment, "file_unverified")
+        for directory, label in (("staging", "staging"), ("objects", "final")):
+            try:
+                meta, _ = self._verify(directory, name, row, True, stats=stats)
+                if row["verified_metadata"] is not None and meta != row["verified_metadata"]:
+                    raise LedgerError("file_metadata_changed")
+            except (OSError, LedgerError, ValueError) as exc:
+                self._problem(assignment, f"{label}_{self._scan_reason(exc)}")
+
+    @staticmethod
+    def _scan_reason(exc):
+        if isinstance(exc, LedgerError):
+            return str(exc)
+        if isinstance(exc, FileNotFoundError):
+            return "file_missing"
+        return "file_path_unavailable"
+
     def scan(self, clean, *, exhaustive=False, recover=None):
         if recover is None:
             recover = not exhaustive
@@ -253,6 +281,13 @@ class FileStore:
             started = time.perf_counter()
             try:
                 state = row["state"]
+                staged = self._file_exists("staging", name)
+                if staged and self._file_exists("objects", name):
+                    known["staging"].add(name)
+                    known["objects"].add(name)
+                    self._audit_duplicate_objects(name, row, stats)
+                    blocked.add(row["assignment_id"])
+                    continue
                 if state == "available":
                     full = exhaustive or not clean or row["assignment_id"] in blocked
                     meta, hashed = self._verify("objects", name, row, full, stats=stats)
@@ -263,11 +298,8 @@ class FileStore:
                         stats["metadata"] += 1
                     continue
                 directory = "objects" if state == "published" else "staging"
-                if state == "staged_verified":
-                    try:
-                        os.stat(name, dir_fd=self.layout.fds["staging"], follow_symlinks=False)
-                    except FileNotFoundError:
-                        directory = "objects"
+                if state == "staged_verified" and not staged:
+                    directory = "objects"
                 try:
                     meta, _ = self._verify(directory, name, row, True, stats=stats)
                     if state != "staging_intent" and meta != row["verified_metadata"]:
@@ -282,13 +314,7 @@ class FileStore:
                     self._available(row)
                     stats["recovery_seconds"] += time.perf_counter() - started
             except (OSError, LedgerError, ValueError) as exc:
-                if isinstance(exc, LedgerError):
-                    reason = str(exc)
-                elif isinstance(exc, FileNotFoundError):
-                    reason = "file_missing"
-                else:
-                    reason = "file_path_unavailable"
-                self._problem(row["assignment_id"], reason)
+                self._problem(row["assignment_id"], self._scan_reason(exc))
                 self._problem(row["assignment_id"], "file_recovery_required")
         for directory, allowed in known.items():
             for name in set(os.listdir(self.layout.fds[directory])) - allowed:

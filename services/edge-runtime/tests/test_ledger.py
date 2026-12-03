@@ -382,6 +382,7 @@ with run(root) as rt:
         rt.cloud.script["ack"].append(lambda req, through: Response(req.request_id, req.scope, 200, {"acked_through": 3}))
         assert not rt.ack()
         assert rows(rt, "command_ack")[0]["observed"] is None
+        rt.clock.advance(2)
         rt.cloud.script["ack"].append(ack_ok)
         assert rt.ack()
         assert rows(rt, "command_ack")[0]["observed"] == 1

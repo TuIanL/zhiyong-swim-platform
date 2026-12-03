@@ -62,7 +62,8 @@ class Runtime:
         self.stack = ExitStack()
         self.next_reconcile = 0
         self.next_poll = 0
-        self.rejected_binding = None
+        self.generation_floor = None
+        self.rejected_generation = None
         self.synced_binding = None
         self.caught_up_binding = None
         self.recover_files = recover_files
@@ -79,9 +80,9 @@ class Runtime:
             self.db = Repository(self.layout, self.scope, self.fault, self._io_failure)
             with self.db.read() as conn:
                 validate(conn, HEAD, self.scope)
-                auth = conn.execute("SELECT rejected_generation FROM sync_auth").fetchone()
-                if auth and auth[0] is not None:
-                    self.rejected_binding = (self.scope, auth[0])
+                auth = conn.execute("SELECT generation,rejected_generation FROM sync_auth").fetchone()
+                if auth is not None:
+                    self.generation_floor, self.rejected_generation = auth
                 clean = bool(conn.execute("SELECT clean FROM runtime").fetchone()[0])
                 issues = list(ledger_issues(conn))
             self.state = "recovering"
@@ -155,11 +156,19 @@ class Runtime:
                 self._stop_detached_workers()
             raise
 
+    def _binding_allowed(self, binding):
+        if binding is None or tuple(binding[0]) != self.scope:
+            return False
+        # Credential generations are monotonic within the isolated node binding.
+        generation = binding[1]
+        return ((self.generation_floor is None or generation >= self.generation_floor)
+                and (self.rejected_generation is None or generation > self.rejected_generation))
+
     def _request(self, timeout=None):
         self._ready()
         with self.auth_gate:
             binding = self.cloud.binding()
-            if binding is None or tuple(binding[0]) != self.scope or binding == self.rejected_binding:
+            if not self._binding_allowed(binding):
                 if self.synced_binding is not None or self.caught_up_binding is not None:
                     self.db.write(lambda conn: conn.execute("UPDATE sync_auth SET detached=1"))
                 self.synced_binding = self.caught_up_binding = None
@@ -172,7 +181,7 @@ class Runtime:
         with self.auth_gate:
             return (response.request_id == request.request_id and isinstance(response.scope, (tuple, list))
                     and tuple(response.scope) == request.scope
-                    and self.cloud.binding() == binding and binding != self.rejected_binding)
+                    and self.cloud.binding() == binding and self._binding_allowed(binding))
 
     def _authenticated(self, request, response):
         self.db.assert_live()
@@ -180,10 +189,12 @@ class Runtime:
             if not self._matches(request, response):
                 return False
             if response.status == 401:
-                self.rejected_binding = (request.scope, request.credential_generation)
+                self.rejected_generation = request.credential_generation
                 self.synced_binding = self.caught_up_binding = None
                 self.db.write(lambda conn: conn.execute("""INSERT INTO sync_auth VALUES(1,?,?,1,1)
-                    ON CONFLICT(singleton) DO UPDATE SET rejected_generation=excluded.rejected_generation,
+                    ON CONFLICT(singleton) DO UPDATE SET
+                    rejected_generation=max(coalesce(sync_auth.rejected_generation,excluded.rejected_generation),
+                                            excluded.rejected_generation),
                     detached=1,reauth_required=1""",
                     (request.credential_generation, request.credential_generation)))
                 return False
@@ -194,7 +205,7 @@ class Runtime:
             pass
         binding = (request.scope, request.credential_generation)
         with self.auth_gate:
-            if self.cloud.binding() != binding or binding == self.rejected_binding:
+            if self.cloud.binding() != binding or not self._binding_allowed(binding):
                 raise TimeoutError("credential_changed")
         start, wall = self.clock.now(), time.monotonic()
         self.db.assert_live()
@@ -363,7 +374,7 @@ class Runtime:
         """Apply only a response already associated with this authenticated request."""
         self._ready()
         binding = (request.scope, request.credential_generation)
-        if request.scope != self.scope or self.cloud.binding() != binding or binding == self.rejected_binding:
+        if self.cloud.binding() != binding or not self._binding_allowed(binding):
             return False
         pos = self.position()
         if pos["round_id"] != round_id or after > pos["applied"]:
@@ -481,11 +492,12 @@ class Runtime:
                 raise ContractError("invalid_ack_fields")
             observed = integer(response.body["acked_through"], 0)
         except ContractError:
-            self.db.write(lambda conn: conn.execute("DELETE FROM sync_stream WHERE stream=?", (stream,)))
+            with self.auth_gate:
+                if self._matches(request, response):
+                    self._stream_failed(stream)
             return False
 
         def acknowledge(conn):
-            conn.execute("DELETE FROM sync_stream WHERE stream=?", (stream,))
             applied = conn.execute("SELECT applied FROM cursor").fetchone()[0]
             previous = conn.execute("SELECT observed FROM command_ack").fetchone()[0]
             if not target <= observed <= applied:
@@ -493,10 +505,16 @@ class Runtime:
                 return False
             if previous is None or observed >= previous:
                 conn.execute("UPDATE command_ack SET observed=?", (observed,))
+            conn.execute("DELETE FROM sync_stream WHERE stream=?", (stream,))
             return True  # An otherwise valid delayed response is a no-op.
 
         with self.auth_gate:
-            return self._matches(request, response) and self.db.write(acknowledge)
+            if not self._matches(request, response):
+                return False
+            if self.db.write(acknowledge):
+                return True
+            self._stream_failed(stream)
+            return False
 
     @staticmethod
     def _assignment(conn, assignment_id):
@@ -538,7 +556,7 @@ class Runtime:
             if (not assignment or assignment["phase"] != "pending_acceptance"
                     or self.caught_up_binding != (request.scope, request.credential_generation)
                     or self.cloud.binding() != self.caught_up_binding
-                    or self.caught_up_binding == self.rejected_binding or self._reauth_pending(conn)):
+                    or not self._binding_allowed(self.caught_up_binding) or self._reauth_pending(conn)):
                 return False
             row = conn.execute("SELECT * FROM cursor").fetchone()
             head = conn.execute("SELECT command_head FROM sync_node").fetchone()
@@ -755,19 +773,36 @@ class Runtime:
 
         return self.db.write(apply)
 
-    def _node_watermarks(self, conn, head, acknowledged):
+    @staticmethod
+    def _reconcile_progress(conn):
         local = conn.execute("SELECT applied FROM cursor").fetchone()[0]
         previous = conn.execute("SELECT command_head,acked_through FROM sync_node").fetchone()
+        confirmed = conn.execute("SELECT observed FROM command_ack").fetchone()[0]
+        return local, previous, confirmed
+
+    @staticmethod
+    def _watermark_floor(progress):
+        local, previous, confirmed = progress
+        return max(local, previous[0] if previous else 0), max(confirmed or 0, previous[1] if previous else 0)
+
+    def _node_watermarks(self, conn, head, acknowledged, requested_floor):
+        progress = self._reconcile_progress(conn)
+        local, previous, _ = progress
         if acknowledged > head or acknowledged > local:
             self._diagnose(conn, "node", "", "reconcile_command_watermark_invalid")
             return "invalid"
-        confirmed = conn.execute("SELECT observed FROM command_ack").fetchone()[0]
-        if previous and head < previous[0] and acknowledged <= previous[1]:
+        current_head, current_ack = self._watermark_floor(progress)
+        if requested_floor is not None:
+            # An observation made in flight can predate newer local progress.
+            issued_head, issued_ack = requested_floor
+            if head >= issued_head and acknowledged >= issued_ack:
+                return "stale" if head < current_head or acknowledged < current_ack else "valid"
+        elif previous and head < previous[0] and acknowledged <= previous[1]:
             return "stale"
-        if head < local or (previous and acknowledged < previous[1]) or (confirmed is not None and acknowledged < confirmed):
-            self._diagnose(conn, "node", "", "reconcile_command_watermark_regressed")
-            return "invalid"
-        return "valid"
+        elif head >= current_head and acknowledged >= current_ack:
+            return "valid"
+        self._diagnose(conn, "node", "", "reconcile_command_watermark_regressed")
+        return "invalid"
 
     def _apply_watermarks(self, conn, head, acknowledged):
         conn.execute("""INSERT INTO sync_node VALUES(1,?,?) ON CONFLICT(singleton)
@@ -777,7 +812,7 @@ class Runtime:
             conn.execute("UPDATE cursor SET caught_up=0")
             self.next_poll = 0
 
-    def apply_projection(self, assignment_id, body, *, reconnect=False):
+    def apply_projection(self, assignment_id, body, *, reconnect=False, requested_floor=None):
         self._ready()
         fields = {"command_head", "acked_through"}
         if assignment_id is not None:
@@ -795,7 +830,7 @@ class Runtime:
             status = body["status"]
 
         def apply(conn):
-            state = self._node_watermarks(conn, head, acknowledged)
+            state = self._node_watermarks(conn, head, acknowledged, requested_floor)
             if state != "valid":
                 return state
             if assignment_id is None:
@@ -953,7 +988,9 @@ class Runtime:
         row = conn.execute("SELECT * FROM sync_auth").fetchone()
         verified_reconnect = row is not None and (row["detached"] or row["generation"] != generation)
         conn.execute("""INSERT INTO sync_auth(singleton,generation) VALUES(1,?)
-                     ON CONFLICT(singleton) DO UPDATE SET generation=excluded.generation,detached=0""", (generation,))
+            ON CONFLICT(singleton) DO UPDATE SET
+            generation=max(coalesce(sync_auth.generation,excluded.generation),excluded.generation),detached=0""",
+                     (generation,))
         return verified_reconnect
 
     def reconcile(self, *, reconnect=False):
@@ -966,7 +1003,12 @@ class Runtime:
             if request is None:
                 break
             stream = "reconcile:" + (ident or "node")
-            timeout = self.db.write(lambda conn: self._reserve_stream(conn, stream))
+
+            def reserve(conn):
+                timeout = self._reserve_stream(conn, stream)
+                return timeout, self._watermark_floor(self._reconcile_progress(conn))
+
+            timeout, requested_floor = self.db.write(reserve)
             if timeout is None:
                 continue
             request = replace(request, total_timeout=timeout, connect_timeout=min(timeout, request.connect_timeout))
@@ -989,13 +1031,18 @@ class Runtime:
                 with self.auth_gate:
                     if not self._matches(request, result):
                         continue
-                    outcome = self.apply_projection(ident, result.body, reconnect=reconnect)
+                    outcome = self.apply_projection(ident, result.body, reconnect=reconnect,
+                                                    requested_floor=requested_floor)
                     if outcome in ("applied", "duplicate"):
                         def verified(conn):
                             conn.execute("DELETE FROM sync_stream WHERE stream=?", (stream,))
                             if ident is None:
-                                conn.execute("UPDATE sync_auth SET reauth_required=0")
+                                conn.execute("""INSERT INTO sync_auth(singleton,generation) VALUES(1,?)
+                                    ON CONFLICT(singleton) DO UPDATE SET generation=excluded.generation,
+                                    reauth_required=0""", (request.credential_generation,))
                         self.db.write(verified)
+                        if ident is None:
+                            self.generation_floor = request.credential_generation
                     else:
                         self._stream_failed(stream)
                     if ident is None and outcome == "invalid":
@@ -1039,7 +1086,12 @@ class Runtime:
                 self.ack()
             self.dispatch()
             if reconnected or self.clock.now() >= self.next_reconcile:
-                reconnect = reconnected and self.db.write(lambda conn: self._reconnect_observed(conn, binding[1]))
+                with self.auth_gate:
+                    if self.cloud.binding() != binding or not self._binding_allowed(binding):
+                        return
+                    reconnect = reconnected and self.db.write(lambda conn: self._reconnect_observed(conn, binding[1]))
+                    if reconnected:
+                        self.generation_floor = binding[1]
                 self.reconcile(reconnect=reconnect)
         finally:
             self.sync_gate.release()
@@ -1069,8 +1121,8 @@ class Runtime:
                                  FROM recovery WHERE resolved IS NULL ORDER BY recovery_id""")],
                 })
                 binding = self.cloud.binding()
-                if (self.state == "ready" and binding is not None and tuple(binding[0]) == self.scope
-                        and binding != self.rejected_binding and not self._blocked(conn, "node", "")):
+                if (self.state == "ready" and self._binding_allowed(binding)
+                        and not self._blocked(conn, "node", "")):
                     data["sync"] = "available"
         except (LedgerError, ValueError, OSError, sqlite3.Error):
             self.state = "not_ready"

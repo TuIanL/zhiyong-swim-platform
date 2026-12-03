@@ -38,8 +38,10 @@ def no_fault(_):
     pass
 
 
-def connect(path, *, read_only=False):
+def connect(path, *, read_only=False, immutable=False):
     suffix = "?mode=ro" if read_only else "?mode=rw"
+    if immutable:
+        suffix += "&immutable=1"
     conn = sqlite3.connect(Path(path).as_uri() + suffix, uri=True, isolation_level=None, timeout=0.06)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
@@ -193,6 +195,34 @@ def checked_hash(layout, name):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def runtime_identity(conn):
+    rows = conn.execute("SELECT runtime_instance_id,tenant_id,site_id,edge_node_id FROM identity").fetchall()
+    if len(rows) != 1:
+        raise LedgerError("identity_mismatch")
+    return tuple(rows[0])
+
+
+def upgrade_snapshot_identity(layout, meta, scope):
+    try:
+        with os.fdopen(layout.open_file("db", meta["snapshot"]), "rb") as snapshot:
+            pinned = os.fstat(snapshot.fileno())
+            if hashlib.file_digest(snapshot, "sha256").hexdigest() != meta["snapshot_hash"]:
+                raise LedgerError("upgrade_identity_unproven")
+            with closing(connect(layout.db.parent / meta["snapshot"], read_only=True, immutable=True)) as conn:
+                identity = runtime_identity(conn)
+                if revision(conn) != meta["source"] or identity[1:] != scope:
+                    raise LedgerError("upgrade_identity_unproven")
+            with os.fdopen(layout.open_file("db", meta["snapshot"]), "rb") as live:
+                current = os.fstat(live.fileno())
+                if (not os.path.samestat(pinned, current)
+                        or (pinned.st_size, pinned.st_mtime_ns, pinned.st_ctime_ns) !=
+                           (current.st_size, current.st_mtime_ns, current.st_ctime_ns)):
+                    raise LedgerError("upgrade_identity_unproven")
+            return identity
+    except (OSError, sqlite3.Error) as exc:
+        raise LedgerError("upgrade_identity_unproven") from exc
+
+
 def open_manifest(layout, scope):
     meta = read_manifest(layout)
     if meta is None:
@@ -204,12 +234,15 @@ def open_manifest(layout, scope):
                 raise LedgerError("schema_mismatch")
             if current != meta["target"]:
                 raise LedgerError("upgrade_manifest_inconsistent")
+            if runtime_identity(conn) != upgrade_snapshot_identity(layout, meta, scope):
+                raise LedgerError("upgrade_identity_mismatch")
         return
     with closing(connect(layout.db, read_only=True)) as conn:
         current = revision(conn)
-        if (current != meta["target"] or checked_hash(layout, layout.db.name) != meta["candidate_hash"]
-                or checked_hash(layout, meta["snapshot"]) != meta["snapshot_hash"]):
+        if current != meta["target"] or checked_hash(layout, layout.db.name) != meta["candidate_hash"]:
             raise LedgerError("upgrade_recovery_required")
+        if runtime_identity(conn) != upgrade_snapshot_identity(layout, meta, scope):
+            raise LedgerError("upgrade_identity_mismatch")
         validate(conn, meta["target"], scope)
         if any(ledger_issues(conn)):
             raise LedgerError("upgrade_target_invalid")
@@ -278,6 +311,7 @@ def upgrade(root, scope, *, fault=no_fault, retry_prepared=False):
                 raise LedgerError("upgrade_source_invalid")
             if old == HEAD:
                 return
+            identity = runtime_identity(src)
             if src.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
                 raise LedgerError("wal_checkpoint_busy")
             src.execute("PRAGMA journal_mode=DELETE")
@@ -294,7 +328,7 @@ def upgrade(root, scope, *, fault=no_fault, retry_prepared=False):
         fault("migration_candidate_pre_validate")
         with closing(connect(candidate, read_only=True)) as conn:
             validate(conn, HEAD, scope)
-            if any(ledger_issues(conn)):
+            if runtime_identity(conn) != identity or any(ledger_issues(conn)):
                 raise LedgerError("upgrade_candidate_invalid")
             fault("migration_validate")
         durable_file(candidate)
@@ -324,17 +358,10 @@ class Repository:
         self.fd = layout.open_file("db", layout.db.name)
         layout.stack.callback(os.close, self.fd)
         with closing(connect(layout.db, read_only=True)) as conn:
-            self.identity = self._identity(conn)
+            self.identity = runtime_identity(conn)
             if self.identity[1:] != scope:
                 raise LedgerError("identity_mismatch")
             self.assert_live(conn)
-
-    @staticmethod
-    def _identity(conn):
-        rows = conn.execute("SELECT runtime_instance_id,tenant_id,site_id,edge_node_id FROM identity").fetchall()
-        if len(rows) != 1:
-            raise LedgerError("identity_mismatch")
-        return tuple(rows[0])
 
     def assert_live(self, conn=None):
         if self.invalid:
@@ -346,7 +373,7 @@ class Repository:
                 live = os.fstat(fd)
                 if (pinned.st_dev, pinned.st_ino) != (live.st_dev, live.st_ino):
                     raise LedgerError("active_database_replaced")
-                if conn is not None and self._identity(conn) != self.identity:
+                if conn is not None and runtime_identity(conn) != self.identity:
                     raise LedgerError("identity_mismatch")
             finally:
                 os.close(fd)

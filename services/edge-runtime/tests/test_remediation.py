@@ -156,7 +156,8 @@ with run(root, fault=fail_at('worker_stop_before_proof_commit')) as rt:
 
 
 def test_REG_W1_ack_delayed_and_overrun(root):
-    with run(root) as rt:
+    clock = FakeClock()
+    with run(root, clock=clock) as rt:
         assert pull(rt, [command()], 1)
         def delayed(req, target):
             assert target == 1
@@ -169,9 +170,11 @@ def test_REG_W1_ack_delayed_and_overrun(root):
         for invalid in (1, 3, True):
             rt.cloud.script["ack"].append((200, {"acked_through": invalid}))
             assert not rt.ack()
+            assert not rt.cloud.script["ack"]
             assert rows(rt, "command_ack")[0]["observed"] == 2
+            clock.advance(5)
         assert not rows(rt, "outbox")
-    with run(root) as rt:
+    with run(root, clock=clock) as rt:
         rt.cloud.script["ack"].append(ack_ok)
         assert rt.ack() and rt.cloud.calls[-1][2] == (2,)
 
