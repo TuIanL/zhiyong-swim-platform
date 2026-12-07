@@ -21,7 +21,7 @@
 ## 4. 无公网冷启动及交付证据
 
 - [x] 4.1 在可隔离的 Debian 环境预置镜像，按说明阻断容器与测试主机的公网出口。从停止状态以 `--no-build --pull never` 冷启动，记录网络隔离、镜像标识、回环探针与原有合成记录和文件的本地核对结果。
-- [ ] 4.2 从干净环境串联安装、重建和断网场景，保存测试提交、实际环境、命令、日志及跳过项，对照 [部署规格](specs/edge-runtime-deployment/spec.md) 的五个场景逐一标明证据。运行受影响 Change 与主规格的 OpenSpec strict 校验，并在独立 PR 提供 ES-01 证据回链。
+- [x] 4.2 从干净环境串联安装、重建和断网场景，保存测试提交、实际环境、命令、日志及跳过项，对照 [部署规格](specs/edge-runtime-deployment/spec.md) 的五个场景逐一标明证据。运行受影响 Change 与主规格的 OpenSpec strict 校验，并在独立 PR 提供 ES-01 证据回链。
 
 ## Workflow follow-up
 
