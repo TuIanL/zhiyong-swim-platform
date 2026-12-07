@@ -1,0 +1,47 @@
+x-edge-runtime: &edge-runtime
+  image: ${EDGE_RUNTIME_IMAGE:?set EDGE_RUNTIME_IMAGE}
+  platform: linux/amd64
+  user: "${EDGE_UID:?set EDGE_UID}:${EDGE_GID:?set EDGE_GID}"
+  network_mode: none
+  environment:
+    EDGE_PROFILE: isolated
+    EDGE_DATA_DIR: /var/lib/zhiyong/edge
+    EDGE_ISOLATED_BINDING_REGISTRY: /var/lib/zhiyong/binding/registry.sqlite3
+    EDGE_TENANT_ID: ${EDGE_TENANT_ID:?set EDGE_TENANT_ID}
+    EDGE_SITE_ID: ${EDGE_SITE_ID:?set EDGE_SITE_ID}
+    EDGE_NODE_ID: ${EDGE_NODE_ID:?set EDGE_NODE_ID}
+  volumes:
+    - type: bind
+      source: ${EDGE_DATA_HOST_DIR:?set EDGE_DATA_HOST_DIR}
+      target: /var/lib/zhiyong/edge
+      bind:
+        create_host_path: false
+    - type: bind
+      source: ${EDGE_BINDING_HOST_DIR:?set EDGE_BINDING_HOST_DIR}
+      target: /var/lib/zhiyong/binding
+      bind:
+        create_host_path: false
+
+services:
+  edge-runtime:
+    <<: *edge-runtime
+    build:
+      context: ../../services/edge-runtime
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          from urllib.request import urlopen
+          with urlopen('http://127.0.0.1:8765/readyz', timeout=2):
+              pass
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  edge-init:
+    <<: *edge-runtime
+    profiles: [setup]
+    command: [edge-runtime, init]
