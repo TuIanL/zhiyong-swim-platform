@@ -1,0 +1,91 @@
+{
+ "contract": "analysis-gateway",
+ "contract_version": 1,
+ "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+ "input": {
+  "input_id": "00000000-0000-0000-0000-000000000001",
+  "input_revision": 1
+ },
+ "analysis_profile": {
+  "profile_id": "mock.synthetic",
+  "profile_version": 1
+ },
+ "version_manifest": {
+  "pipeline": {
+   "id": "mock.synthetic",
+   "version": "1.0.0"
+  },
+  "models": [],
+  "pose_schema": null,
+  "metrics_schema_version": "mock-1",
+  "diagnostics_rule_version": "mock-1",
+  "report_schema_version": "mock-1",
+  "engine_build": "mock-gateway/0.1.0",
+  "provenance": {
+   "kind": "mock"
+  }
+ },
+ "quality_gate": {
+  "status": "degraded",
+  "checks": [
+   {
+    "check_key": "mock.media_quality",
+    "status": "degraded",
+    "detail_code": "partial_signal"
+   }
+  ]
+ },
+ "metrics": [
+  {
+   "metric_key": "mock.frames_analyzed",
+   "availability": "available",
+   "value": "/srv/storage/videos/a.mp4",
+   "unit": "frames",
+   "confidence": 0.9,
+   "evidence_refs": [
+    "00000000-0000-0000-0000-000000000046"
+   ]
+  },
+  {
+   "metric_key": "mock.signal_quality",
+   "availability": "unavailable",
+   "reason_code": "insufficient_signal",
+   "evidence_refs": []
+  },
+  {
+   "metric_key": "mock.sync_offset",
+   "availability": "blocked",
+   "reason_code": "alignment_required",
+   "evidence_refs": []
+  }
+ ],
+ "diagnostics": [
+  {
+   "diagnostic_key": "mock.signal_review",
+   "rule_version": "mock-1",
+   "severity": "minor",
+   "confidence": 0.4,
+   "review_state": "needs_review",
+   "metric_refs": [
+    "mock.frames_analyzed"
+   ],
+   "evidence_refs": [
+    "00000000-0000-0000-0000-000000000046"
+   ]
+  }
+ ],
+ "evidence": [
+  {
+   "evidence_id": "00000000-0000-0000-0000-000000000046",
+   "kind": "time_range",
+   "media_ref_id": "00000000-0000-0000-0000-00000000000a",
+   "start_ms": 1100,
+   "end_ms": 1300
+  }
+ ],
+ "report_data_ref": {
+  "artifact_id": "00000000-0000-0000-0000-000000000047",
+  "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "report_schema_version": "mock-1"
+ }
+}
