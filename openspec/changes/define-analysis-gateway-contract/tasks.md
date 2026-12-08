@@ -38,7 +38,7 @@
 - [x] 6.1 运行 `OPENSPEC_TELEMETRY=0 openspec validate define-analysis-gateway-contract --strict` 与 `OPENSPEC_TELEMETRY=0 openspec validate --specs --strict`。
 - [x] 6.2 运行 `python -m pytest services/cloud/tests/test_analysis_gateway_contract.py -q` 与全量 `python -m pytest`，记录实际命令、通过/跳过数。
 - [x] 6.3 检查新增 Markdown 相对链接与锚点、`git diff --check`。
-- [ ] 6.4 编写 `docs/verification/analysis-gateway-contract-apply.md`（修改文件清单、命令与结果、未验证项、需负责人决策项），在 PR 中通知 Mike 评审消费者影响。
+- [x] 6.4 编写 `docs/verification/analysis-gateway-contract-apply.md`（修改文件清单、命令与结果、未验证项、需负责人决策项），在 PR 中通知 Mike 评审消费者影响。
 
 ## Requirement / Scenario 验收矩阵
 
