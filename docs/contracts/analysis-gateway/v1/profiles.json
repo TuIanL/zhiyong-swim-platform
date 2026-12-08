@@ -1,0 +1,48 @@
+{
+  "contract": "analysis-gateway",
+  "contract_version": 1,
+  "profiles": [
+    {
+      "profile_id": "mock.synthetic",
+      "profile_version": 1,
+      "parameters_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "metric_keys": [
+        "mock.frames_analyzed",
+        "mock.signal_quality",
+        "mock.sync_offset"
+      ],
+      "provenance_kind": "mock",
+      "diagnostic_review_threshold": 0.75
+    }
+  ],
+  "error_codes": [
+    "validation_failed",
+    "unsupported_contract_version",
+    "unknown_source_kind",
+    "unknown_profile",
+    "input_not_found",
+    "input_unavailable",
+    "idempotency_conflict",
+    "invalid_state_transition",
+    "result_not_available",
+    "quality_gate_blocked",
+    "engine_error",
+    "timeout",
+    "cancelled"
+  ],
+  "source_kinds": [
+    "venue_capture",
+    "personal_upload"
+  ],
+  "media_ref_kinds": [
+    "cloud_video_asset",
+    "edge_local_file",
+    "personal_upload_file"
+  ]
+}

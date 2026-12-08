@@ -1,0 +1,398 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.zhiyong.invalid/analysis-gateway/v1/result.schema.json",
+  "title": "AnalysisResult",
+  "type": "object",
+  "properties": {
+    "contract": {
+      "const": "analysis-gateway"
+    },
+    "contract_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "analysis_task_id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "input": {
+      "$ref": "common.schema.json#/$defs/input_ref"
+    },
+    "analysis_profile": {
+      "$ref": "common.schema.json#/$defs/profile_ref"
+    },
+    "version_manifest": {
+      "$ref": "common.schema.json#/$defs/version_manifest"
+    },
+    "quality_gate": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "passed",
+            "degraded",
+            "blocked"
+          ]
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "check_key": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$"
+              },
+              "status": {
+                "enum": [
+                  "passed",
+                  "degraded",
+                  "blocked"
+                ]
+              },
+              "detail_code": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+              }
+            },
+            "required": [
+              "check_key",
+              "status",
+              "detail_code"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "status",
+        "checks"
+      ],
+      "additionalProperties": false
+    },
+    "metrics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "metric_key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$"
+          },
+          "availability": {
+            "enum": [
+              "available",
+              "unavailable",
+              "blocked"
+            ]
+          },
+          "value": {
+            "type": [
+              "number",
+              "string",
+              "boolean"
+            ]
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "$ref": "common.schema.json#/$defs/id"
+            }
+          }
+        },
+        "required": [
+          "metric_key",
+          "availability",
+          "evidence_refs"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "availability": {
+                  "const": "available"
+                }
+              },
+              "required": [
+                "availability"
+              ]
+            },
+            "then": {
+              "required": [
+                "value"
+              ]
+            },
+            "else": {
+              "required": [
+                "reason_code"
+              ],
+              "not": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "diagnostic_key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$"
+          },
+          "rule_version": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "severity": {
+            "enum": [
+              "info",
+              "minor",
+              "major",
+              "critical"
+            ]
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "review_state": {
+            "enum": [
+              "auto_confirmed",
+              "needs_review"
+            ]
+          },
+          "metric_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$"
+            }
+          },
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "$ref": "common.schema.json#/$defs/id"
+            }
+          }
+        },
+        "required": [
+          "diagnostic_key",
+          "rule_version",
+          "severity",
+          "confidence",
+          "review_state",
+          "metric_refs",
+          "evidence_refs"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "evidence_id": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "kind": {
+            "enum": [
+              "frame",
+              "time_range",
+              "artifact"
+            ]
+          },
+          "media_ref_id": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "start_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "artifact_ref": {
+            "type": "object",
+            "properties": {
+              "artifact_id": {
+                "$ref": "common.schema.json#/$defs/id"
+              },
+              "sha256": {
+                "$ref": "common.schema.json#/$defs/sha256"
+              },
+              "media_type": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+$"
+              }
+            },
+            "required": [
+              "artifact_id",
+              "sha256",
+              "media_type"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "evidence_id",
+          "kind",
+          "media_ref_id"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "frame"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "required": [
+                "start_ms"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "time_range"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "required": [
+                "start_ms",
+                "end_ms"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "artifact"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "required": [
+                "artifact_ref"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "report_data_ref": {
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "sha256": {
+          "$ref": "common.schema.json#/$defs/sha256"
+        },
+        "report_schema_version": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "sha256",
+        "report_schema_version"
+      ],
+      "additionalProperties": false,
+      "$comment": "MOCK(AG-M08): 报告结构登记前只传产物 ID、摘要和版本。"
+    },
+    "extensions": {
+      "$ref": "common.schema.json#/$defs/extensions"
+    }
+  },
+  "required": [
+    "contract",
+    "contract_version",
+    "analysis_task_id",
+    "input",
+    "analysis_profile",
+    "version_manifest",
+    "quality_gate",
+    "metrics",
+    "diagnostics",
+    "evidence"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "quality_gate": {
+            "properties": {
+              "status": {
+                "const": "blocked"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        },
+        "required": [
+          "quality_gate"
+        ]
+      },
+      "then": {
+        "properties": {
+          "metrics": {
+            "not": {
+              "contains": {
+                "properties": {
+                  "availability": {
+                    "const": "available"
+                  }
+                },
+                "required": [
+                  "availability"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -8,36 +8,36 @@
 
 ## 2. Schema 与登记表
 
-- [ ] 2.1 建立 `docs/contracts/analysis-gateway/v1/`，用 JSON Schema 2020-12 编写 `common.schema.json`（ID、UTC 时间、SHA-256、错误、extensions、VersionManifest、provenance）。
-- [ ] 2.2 编写 `input-snapshot.schema.json`：`source.kind` 判别联合（`venue_capture`、`personal_upload`）、个人来源禁止场馆字段、`media[]`、`media_ref_kind` 登记、`media_alignment` 条件约束。
-- [ ] 2.3 编写 `submit-request.schema.json`、`task.schema.json`（含 `AnalysisRun`）、`event.schema.json`、`result.schema.json`（质量门禁、指标可用性条件、诊断、证据、`report_data_ref`）。
-- [ ] 2.4 编写 `profiles.json` 登记表与其 Schema：仅登记 `mock.synthetic@1`（空参数 Schema、`mock.*` 指标键、`provenance` 只能为 `mock`、诊断复核阈值）；同时登记 v1 错误码、`source.kind`、`media_ref_kind` 的允许值。
-- [ ] 2.5 依据 [mock-register.md](mock-register.md) 编写 `placeholders.json` 与 `placeholders.schema.json`（字段：`id`、`summary`、`reason`、`replacement`、`exit_criteria`、`owner`、`follow_up`、`status`、`example_files`），初始 AG-M01–AG-M09 全部 `open`；无法加注释的 JSON 样例登记在 `example_files`。
+- [x] 2.1 建立 `docs/contracts/analysis-gateway/v1/`，用 JSON Schema 2020-12 编写 `common.schema.json`（ID、UTC 时间、SHA-256、错误、extensions、VersionManifest、provenance）。
+- [x] 2.2 编写 `input-snapshot.schema.json`：`source.kind` 判别联合（`venue_capture`、`personal_upload`）、个人来源禁止场馆字段、`media[]`、`media_ref_kind` 登记、`media_alignment` 条件约束。
+- [x] 2.3 编写 `submit-request.schema.json`、`task.schema.json`（含 `AnalysisRun`）、`event.schema.json`、`result.schema.json`（质量门禁、指标可用性条件、诊断、证据、`report_data_ref`）。
+- [x] 2.4 编写 `profiles.json` 登记表与其 Schema：仅登记 `mock.synthetic@1`（空参数 Schema、`mock.*` 指标键、`provenance` 只能为 `mock`、诊断复核阈值）；同时登记 v1 错误码、`source.kind`、`media_ref_kind` 的允许值。
+- [x] 2.5 依据 [mock-register.md](mock-register.md) 编写 `placeholders.json` 与 `placeholders.schema.json`（字段：`id`、`summary`、`reason`、`replacement`、`exit_criteria`、`owner`、`follow_up`、`status`、`example_files`），初始 AG-M01–AG-M09 全部 `open`；无法加注释的 JSON 样例登记在 `example_files`。
 
 ## 3. 样例
 
-- [ ] 3.1 `examples/valid/`：场馆单媒体快照、个人上传快照、多媒体 `declared` 快照、提交请求、各状态任务、完整事件序列、Mock 成功结果（含 `available`/`unavailable`/`blocked` 指标与 `needs_review` 诊断）、`failed`（`quality_gate_blocked`）任务。
-- [ ] 3.2 `examples/invalid/`：每个文件名以预期失败原因命名，至少覆盖——未知字段、错误 `contract_version`、场馆来源缺 ID、个人来源带 `site_id`、未登记 `source.kind`、多媒体缺对齐状态、未登记 Profile、`unavailable` 指标带值、`available` 指标缺值、缺 VersionManifest、结果中出现 URL/路径字段、`failed` 任务缺 `error`。
+- [x] 3.1 `examples/valid/`：场馆单媒体快照、个人上传快照、多媒体 `declared` 快照、提交请求、各状态任务、完整事件序列、Mock 成功结果（含 `available`/`unavailable`/`blocked` 指标与 `needs_review` 诊断）、`failed`（`quality_gate_blocked`）任务。
+- [x] 3.2 `examples/invalid/`：每个文件名以预期失败原因命名，至少覆盖——未知字段、错误 `contract_version`、场馆来源缺 ID、个人来源带 `site_id`、未登记 `source.kind`、多媒体缺对齐状态、未登记 Profile、`unavailable` 指标带值、`available` 指标缺值、缺 VersionManifest、结果中出现 URL/路径字段、`failed` 任务缺 `error`。
 
 ## 4. 一致性测试
 
-- [ ] 4.1 新增 `services/cloud/tests/test_analysis_gateway_contract.py`：加载全部 Schema（含 `$ref` 解析），断言所有 valid 样例通过、所有 invalid 样例失败；不访问数据库或网络。
-- [ ] 4.2 增加 Schema 难以表达的语义检查：事件序列连续且从 1 开始、终态后无状态迁移、`rerun_of_task_id` 指向不同任务、Mock Profile 结果 `provenance.kind = mock`。
-- [ ] 4.3 若 `jsonschema` 不在 `requirements-dev.lock`，以固定版本加入 dev 依赖并更新锁文件，在 Apply 报告中注明；确认 Cloud 现有三项 CI 不受影响。
-- [ ] 4.4 Mock 追踪检查：扫描仓库文本文件（排除 `.git`、`node_modules`、虚拟环境与二进制）中的 `MOCK\(AG-M\d{2}\)`；断言每个 ID 均已登记、`open` 条目有 `replacement`/`exit_criteria`/`follow_up`、`replaced` 条目无残留标记、`example_files` 路径存在；测试代码与 Mock 样例自身也须带标记。残留检查排除 `openspec/changes/**`（含归档）与登记表说明文档，这些位置保留历史记录。
+- [x] 4.1 新增 `services/cloud/tests/test_analysis_gateway_contract.py`：加载全部 Schema（含 `$ref` 解析），断言所有 valid 样例通过、所有 invalid 样例失败；不访问数据库或网络。
+- [x] 4.2 增加 Schema 难以表达的语义检查：事件序列连续且从 1 开始、终态后无状态迁移、`rerun_of_task_id` 指向不同任务、Mock Profile 结果 `provenance.kind = mock`。
+- [x] 4.3 若 `jsonschema` 不在 `requirements-dev.lock`，以固定版本加入 dev 依赖并更新锁文件，在 Apply 报告中注明；确认 Cloud 现有三项 CI 不受影响。
+- [x] 4.4 Mock 追踪检查：扫描仓库文本文件（排除 `.git`、`node_modules`、虚拟环境与二进制）中的 `MOCK\(AG-M\d{2}\)`；断言每个 ID 均已登记、`open` 条目有 `replacement`/`exit_criteria`/`follow_up`、`replaced` 条目无残留标记、`example_files` 路径存在；测试代码与 Mock 样例自身也须带标记。残留检查排除 `openspec/changes/**`（含归档）与登记表说明文档，这些位置保留历史记录。
 
 ## 5. 文档
 
-- [ ] 5.1 编写 `docs/contracts/analysis-gateway-v1.md`：逻辑操作表、对象说明、状态图、错误码、版本与兼容规则、安全边界、消费者（ES-05、PU-2、PU-3）映射、与 [云边同步 v1 权威表](../../../docs/architecture/cloud-edge-sync-v1.md#authority) 的关系（v1 不扩展同步事件白名单）。
-- [ ] 5.2 编写 ADR 0005 草案（状态：待批准），记录 D1–D11 与 Q1–Q6 的实际选择，明确未决事项。
-- [ ] 5.3 在 `docs/engineering/monorepo.md` 的 CI 扩展表补充“契约一致性测试在 Cloud `test` Job 中运行”，并列出本契约的提供者/消费者；不改动其他段落。
-- [ ] 5.4 在契约文档中加入“Mock 与占位”章节：标记约定、登记表位置、新增/替换流程、Notion 跟进卡链接，并提醒 Edge/Workbench 的 Mock 使用同一标记。
+- [x] 5.1 编写 `docs/contracts/analysis-gateway-v1.md`：逻辑操作表、对象说明、状态图、错误码、版本与兼容规则、安全边界、消费者（ES-05、PU-2、PU-3）映射、与 [云边同步 v1 权威表](../../../docs/architecture/cloud-edge-sync-v1.md#authority) 的关系（v1 不扩展同步事件白名单）。
+- [x] 5.2 编写 ADR 0005 草案（状态：待批准），记录 D1–D11 与 Q1–Q6 的实际选择，明确未决事项。
+- [x] 5.3 在 `docs/engineering/monorepo.md` 的 CI 扩展表补充“契约一致性测试在 Cloud `test` Job 中运行”，并列出本契约的提供者/消费者；不改动其他段落。
+- [x] 5.4 在契约文档中加入“Mock 与占位”章节：标记约定、登记表位置、新增/替换流程、Notion 跟进卡链接，并提醒 Edge/Workbench 的 Mock 使用同一标记。
 
 ## 6. 校验与交接
 
-- [ ] 6.1 运行 `OPENSPEC_TELEMETRY=0 openspec validate define-analysis-gateway-contract --strict` 与 `OPENSPEC_TELEMETRY=0 openspec validate --specs --strict`。
-- [ ] 6.2 运行 `python -m pytest services/cloud/tests/test_analysis_gateway_contract.py -q` 与全量 `python -m pytest`，记录实际命令、通过/跳过数。
-- [ ] 6.3 检查新增 Markdown 相对链接与锚点、`git diff --check`。
+- [x] 6.1 运行 `OPENSPEC_TELEMETRY=0 openspec validate define-analysis-gateway-contract --strict` 与 `OPENSPEC_TELEMETRY=0 openspec validate --specs --strict`。
+- [x] 6.2 运行 `python -m pytest services/cloud/tests/test_analysis_gateway_contract.py -q` 与全量 `python -m pytest`，记录实际命令、通过/跳过数。
+- [x] 6.3 检查新增 Markdown 相对链接与锚点、`git diff --check`。
 - [ ] 6.4 编写 `docs/verification/analysis-gateway-contract-apply.md`（修改文件清单、命令与结果、未验证项、需负责人决策项），在 PR 中通知 Mike 评审消费者影响。
 
 ## Requirement / Scenario 验收矩阵

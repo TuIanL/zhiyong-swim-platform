@@ -1,0 +1,88 @@
+# AnalysisGateway v1 统一分析契约
+
+Venue Capture 与 Personal Upload 经各自的来源适配器提交同一种分析任务，读取同一套事件和结果。唯一数据形状定义是 [JSON Schema 2020-12](analysis-gateway/v1/)。消费者可据此生成模型，或校验手写模型与 [有效样例](analysis-gateway/v1/examples/valid/) 和 [无效样例](analysis-gateway/v1/examples/invalid/)。加载 Schema 时按各文件的 `$id` 在本地注册并解析 `$ref`，启用 UUID 与 date-time 格式校验。Schema ID 用于标识资源。
+
+## 逻辑操作
+
+| 操作 | 输入 | 输出与规则 |
+| --- | --- | --- |
+| `submit` | [AnalysisSubmitRequest](analysis-gateway/v1/submit-request.schema.json) | [AnalysisTask](analysis-gateway/v1/task.schema.json)。同一调用方同键同参重放返回原任务，同键异参返回 `idempotency_conflict`。输入引用不存在或媒体未就绪时分别返回 `input_not_found`、`input_unavailable` |
+| `get_task` | `analysis_task_id` | 当前任务及可用的 `latest_run` 摘要 |
+| `list_events` | `analysis_task_id`、`after_sequence` | [AnalysisEvent](analysis-gateway/v1/event.schema.json) 列表；从序号 1 开始，传 0 从头读取，只返回游标之后的事件 |
+| `cancel` | `analysis_task_id`、脱敏的 `reason` | 当前任务。运行中提交取消请求，执行方确认停止后进入 `cancelled`。确认前若已成功则保留 `succeeded`，对终态重复取消幂等返回原状态 |
+| `get_result` | `analysis_task_id` | 仅成功任务可读 [AnalysisResult](analysis-gateway/v1/result.schema.json)。其余状态返回 `result_not_available` |
+
+`rerun_of_task_id` 可选。重跑使用新幂等键、新任务 ID；旧任务、运行与结果保留且可继续查询。新任务与旧任务各自保留运行及结果的版本清单。
+
+## 输入与 Profile
+
+[AnalysisInputSnapshot](analysis-gateway/v1/input-snapshot.schema.json) 由 `(input_id, input_revision)` 唯一标识。修改任何内容须生成新 revision。同键收到不同内容时提供者拒绝写入并保留原快照。
+
+- `venue_capture` 必须有 Tenant、Site、Session、EdgeNode、Device、Capture ID。提供者验证资源的实际归属。
+- `personal_upload` 必须有不透明 `owner_ref`、`upload_ref`，可含 `workspace_ref`。禁止带入场馆 ID；个人归属与授权待 PU-5 审批。 `MOCK(AG-M02)`
+- 媒体按引用 ID、SHA-256、类型与媒体元数据交付。单媒体用 `single_media`；多段媒体用 `unaligned`、`declared` 或 `verified`。后两者需要每段的 `role`、非空 `view_label` 与快照的 `alignment_evidence_ref`。多视频本身无同步保证；`unaligned` 只能按单路分析，依赖跨媒体同步的指标标为 `blocked`。
+- `subject_refs` 为可选的不透明对象引用。 `MOCK(AG-M09)`
+
+提交引用 [Profile 登记表](analysis-gateway/v1/profiles.json) 的 `(profile_id, profile_version)`，由登记项决定 Pipeline 选择、`parameters_schema`、指标键、来源及诊断复核阈值。结构校验后须查登记表，未知 Profile 返回 `unknown_profile`，参数不符返回 `validation_failed`。v1 登记合成测试 Profile `mock.synthetic@1`，参数对象为空，只允许登记的 `mock.*` 指标键及 `mock` 来源。 `MOCK(AG-M01)`
+
+## 任务、运行与事件
+
+```text
+accepted ──> queued ──> running ──> succeeded
+    │           │          │
+    └───────────┴──────────┴───────> failed | cancelled
+```
+
+禁止回退或改变终态；非法迁移返回 `invalid_state_transition`。失败任务与失败运行必须附错误。一个任务可有多次执行方内部重试，`attempt` 递增、保留历史，最终任务状态由最后一次运行决定。每个运行携带完整 `VersionManifest`。
+
+`state_changed` 事件记录任务状态；`progress` 记录阶段和 0–1 进度；`run_started`、`run_finished` 记录执行事实。每任务的 `sequence` 连续递增，重放同序号的内容一致。消费者发现缺口须重新拉取，等待缺失事件后才推进本地状态。
+
+## 结果信封与版本清单
+
+| 字段 | 约束 |
+| --- | --- |
+| `quality_gate` | `passed`、`degraded` 或 `blocked`，附检查项。阻断时任务失败并返回 `quality_gate_blocked`，不得返回成功结果。降级允许成功，受影响指标标为 `unavailable` 或 `blocked` |
+| `metrics` | `metric_key` 由 Profile 登记，使用命名空间。 `available` 必须带 `value`。 `unavailable` 或 `blocked` 必须带 `reason_code`，禁止带值 |
+| `diagnostics` | 分开记录 `severity`、`confidence`、规则版本和 `review_state`。低于 Profile 阈值的诊断须以 `needs_review` 保留 |
+| `evidence` | 使用媒体 ID、帧时间、时间范围或带 SHA-256 的产物 ID。时间范围使用毫秒；结束时间不得早于开始时间 |
+| `report_data_ref` | 可选，含产物 ID、SHA-256 和报告 Schema 版本。报告内容结构、渲染与发布规则待后续定义。 `MOCK(AG-M08)` |
+
+[VersionManifest](analysis-gateway/v1/common.schema.json) 是每个运行和结果的必填项，包括 Pipeline ID 和版本、模型列表及 SHA-256、姿态和指标 Schema 版本、诊断规则版本、报告 Schema 版本、`engine_build` 和 `provenance.kind`。Schema 允许未启用的姿态、诊断、报告版本使用 `null`；字段仍须保留。Mock 使用与真实引擎不同的 `engine_build` 前缀，显式标注来源。 `MOCK(AG-M01)`
+
+## 错误与兼容
+
+独立错误文档使用 [通用 Schema](analysis-gateway/v1/common.schema.json)；任务或运行内嵌同形错误字段 `code`、`message`、`retryable`，可附 `details.extensions`。全部错误码见 [v1 登记表](analysis-gateway/v1/profiles.json)。
+
+| 场景 | 错误码 |
+| --- | --- |
+| 结构或参数错误 | `validation_failed` |
+| 缺少 `contract` 或版本不支持 | `unsupported_contract_version` |
+| 来源、Profile 未登记 | `unknown_source_kind`、`unknown_profile` |
+| 输入引用不可用 | `input_not_found`、`input_unavailable`（后者可重试） |
+| 重复提交冲突、状态迁移非法、结果尚不可读 | `idempotency_conflict`、`invalid_state_transition`、`result_not_available` |
+| 质量阻断、引擎失败、超时、取消 | `quality_gate_blocked`、`engine_error`、`timeout`、`cancelled` |
+
+所有顶层契约文档须携带 `contract: "analysis-gateway"` 及整数 `contract_version: 1`。核心对象拒绝未知字段，扩展仅通过命名空间 `extensions`（例如 `zhiyong.venue`）或登记的 Profile 参数。调用方可忽略无法识别的扩展，核心语义保持不变。
+
+同一主版本允许新增可选字段及开放登记项。发送新字段或登记值前应确认消费者已更新到支持该字段的 Schema 或登记表。删除、改名或改变语义须升主版本并声明兼容窗口和迁移。遇到未知来源、Profile 或不支持的版本须返回对应错误。新增业务 Profile 通过登记与样例交付，沿用核心必填字段。所有变更走根级 OpenSpec 与当前契约测试。
+
+## 安全、权威与消费者
+
+DTO 仅传可授权的资源引用与必要元数据，禁止本地路径、URL、对象键、凭据、姓名、人脸图像、原始帧和其他个人信息。这一限制同样适用于错误消息、扩展和 Profile 参数。Schema 校验结构；提供者负责校验授权、脱敏及自由文本和扩展内容。鉴权由传输层身份决定。
+
+Cloud 持有分析任务分派和结果接纳、发布版本与读权限的权威，执行方持有运行事实。任务下发及结果上行待后续同步协议版本，沿用 M4 v1 事件白名单。结果接纳服务身份单独评审。HTTP 绑定、持久化及路由由 Cloud 实施 Change 定义。 `MOCK(AG-M05)` `MOCK(AG-M06)` `MOCK(AG-M07)` [云边同步 v1 权威表](../architecture/cloud-edge-sync-v1.md#authority)
+
+| 消费者 | 契约接入点 |
+| --- | --- |
+| Edge Runtime ES-05 | 场馆来源快照、任务规格、运行与进度、错误和结果信封。MockAnalysisWorker 替换计划为 `MOCK(AG-M04)` |
+| Personal Workbench PU-2 | 个人来源快照、提交、查询、事件与取消。MockAnalysisGateway 替换计划为 `MOCK(AG-M03)` |
+| Personal Workbench PU-3 | 指标可用性、证据、诊断复核、结果来源标识和重跑历史 |
+| Personal Workbench PU-4 | 接入真实提供者时复用同一契约 |
+
+## Mock 与占位
+
+以 [placeholders.json](analysis-gateway/v1/placeholders.json) 为唯一权威登记表，按 [登记说明](analysis-gateway/v1/placeholders.md) 管理。代码、配置、文档和界面文案中的 Mock、占位都使用同一登记 ID。Python 使用 `# MOCK(AG-Mnn): 原因`，Markdown 使用 `MOCK(AG-Mnn)`，JS/TS 使用 `// MOCK(AG-Mnn): 原因`。无法写注释的 JSON 配置和样例填写登记项的 `example_files`。
+
+新增前先登记内容、原因、替换目标、退出条件、归属及跟进任务，再落地标记。达到退出条件时清理活动标记与样例路径，更新为 `replaced`；取消的条目更新为 `dropped`。归档与登记说明可保留历史记录。根 pytest 检查未登记标记、开放条目跟进信息、已替换标记残留及样例路径。扫描覆盖仓库文本文件，排除 Git 元数据、依赖目录、虚拟环境、二进制及 Git 忽略的根 `var/` 本地运行数据。Edge 与 Workbench 使用同一标记与登记表。
+
+界面或报告展示 `provenance.kind = mock` 的结果须标出“Mock / 非真实分析”及对应登记 ID。里程碑评审和归档时核对开放条目数量及负责人。 [Notion 跟进卡](https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde)
