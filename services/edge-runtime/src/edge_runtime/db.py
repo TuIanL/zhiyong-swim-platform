@@ -226,6 +226,15 @@ def upgrade_snapshot_identity(layout, meta, scope):
 def open_manifest(layout, scope):
     meta = read_manifest(layout)
     if meta is None:
+        with closing(connect(layout.db, read_only=True)) as conn:
+            current = revision(conn)
+            if current not in (LEGACY, PREVIOUS, HEAD):
+                raise LedgerError("schema_mismatch")
+            if runtime_identity(conn)[1:] != scope:
+                raise LedgerError("identity_mismatch")
+            initialized = conn.execute("SELECT schema_version FROM identity").fetchone()[0]
+            if initialized != current:
+                raise LedgerError("upgrade_manifest_missing")
         return
     if meta["state"] == "activated":
         with closing(connect(layout.db, read_only=True)) as conn:
