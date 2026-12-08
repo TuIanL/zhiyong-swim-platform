@@ -1,0 +1,52 @@
+# Tasks
+
+本清单是负责人批准 Apply 后的实施与验收计划，不代表本轮已实施或执行测试。实施只允许修改下列路径：`docs/contracts/analysis-gateway-v1.md`、`docs/contracts/analysis-gateway/v1/**`、`docs/decisions/0005-analysis-gateway-contract.md`、`docs/engineering/monorepo.md`（仅契约与消费者映射段落）、`services/cloud/tests/test_analysis_gateway_contract.py`，以及在确需新增 dev 依赖时的根 `pyproject.toml` 与 `requirements-dev.lock`。禁止修改 `services/cloud/src/**`、迁移、OpenAPI 快照、`services/edge-runtime/**`、`apps/**`、`deploy/**` 与 `.github/**`。
+
+## 1. 负责人决策记录
+
+- [ ] 1.1 在 [design.md Open Questions](design.md#open-questions) 记录负责人对 Q1–Q6 的选择与日期；若选择与建议不同，先按选择修订本 Change 的 Spec/Design/Tasks，再进入 2.x。
+
+## 2. Schema 与登记表
+
+- [ ] 2.1 建立 `docs/contracts/analysis-gateway/v1/`，用 JSON Schema 2020-12 编写 `common.schema.json`（ID、UTC 时间、SHA-256、错误、extensions、VersionManifest、provenance）。
+- [ ] 2.2 编写 `input-snapshot.schema.json`：`source.kind` 判别联合（`venue_capture`、`personal_upload`）、个人来源禁止场馆字段、`media[]`、`media_ref_kind` 登记、`media_alignment` 条件约束。
+- [ ] 2.3 编写 `submit-request.schema.json`、`task.schema.json`（含 `AnalysisRun`）、`event.schema.json`、`result.schema.json`（质量门禁、指标可用性条件、诊断、证据、`report_data_ref`）。
+- [ ] 2.4 编写 `profiles.json` 登记表与其 Schema：仅登记 `mock.synthetic@1`（空参数 Schema、`mock.*` 指标键、`provenance` 只能为 `mock`、诊断复核阈值）；同时登记 v1 错误码、`source.kind`、`media_ref_kind` 的允许值。
+
+## 3. 样例
+
+- [ ] 3.1 `examples/valid/`：场馆单媒体快照、个人上传快照、多媒体 `declared` 快照、提交请求、各状态任务、完整事件序列、Mock 成功结果（含 `available`/`unavailable`/`blocked` 指标与 `needs_review` 诊断）、`failed`（`quality_gate_blocked`）任务。
+- [ ] 3.2 `examples/invalid/`：每个文件名以预期失败原因命名，至少覆盖——未知字段、错误 `contract_version`、场馆来源缺 ID、个人来源带 `site_id`、未登记 `source.kind`、多媒体缺对齐状态、未登记 Profile、`unavailable` 指标带值、`available` 指标缺值、缺 VersionManifest、结果中出现 URL/路径字段、`failed` 任务缺 `error`。
+
+## 4. 一致性测试
+
+- [ ] 4.1 新增 `services/cloud/tests/test_analysis_gateway_contract.py`：加载全部 Schema（含 `$ref` 解析），断言所有 valid 样例通过、所有 invalid 样例失败；不访问数据库或网络。
+- [ ] 4.2 增加 Schema 难以表达的语义检查：事件序列连续且从 1 开始、终态后无状态迁移、`rerun_of_task_id` 指向不同任务、Mock Profile 结果 `provenance.kind = mock`。
+- [ ] 4.3 若 `jsonschema` 不在 `requirements-dev.lock`，以固定版本加入 dev 依赖并更新锁文件，在 Apply 报告中注明；确认 Cloud 现有三项 CI 不受影响。
+
+## 5. 文档
+
+- [ ] 5.1 编写 `docs/contracts/analysis-gateway-v1.md`：逻辑操作表、对象说明、状态图、错误码、版本与兼容规则、安全边界、消费者（ES-05、PU-2、PU-3）映射、与 [云边同步 v1 权威表](../../../docs/architecture/cloud-edge-sync-v1.md#authority) 的关系（v1 不扩展同步事件白名单）。
+- [ ] 5.2 编写 ADR 0005 草案（状态：待批准），记录 D1–D10 与 Q1–Q6 的实际选择，明确未决事项。
+- [ ] 5.3 在 `docs/engineering/monorepo.md` 的 CI 扩展表补充“契约一致性测试在 Cloud `test` Job 中运行”，并列出本契约的提供者/消费者；不改动其他段落。
+
+## 6. 校验与交接
+
+- [ ] 6.1 运行 `OPENSPEC_TELEMETRY=0 openspec validate define-analysis-gateway-contract --strict` 与 `OPENSPEC_TELEMETRY=0 openspec validate --specs --strict`。
+- [ ] 6.2 运行 `python -m pytest services/cloud/tests/test_analysis_gateway_contract.py -q` 与全量 `python -m pytest`，记录实际命令、通过/跳过数。
+- [ ] 6.3 检查新增 Markdown 相对链接与锚点、`git diff --check`。
+- [ ] 6.4 编写 `docs/verification/analysis-gateway-contract-apply.md`（修改文件清单、命令与结果、未验证项、需负责人决策项），在 PR 中通知 Mike 评审消费者影响。
+
+## Requirement / Scenario 验收矩阵
+
+| Requirement | Scenario | 任务 | 证据 |
+| --- | --- | --- | --- |
+| 唯一权威 Schema 与版本 | 未知字段被拒绝 / 不支持的契约版本 / 命名空间扩展被保留 | 2.1、3.1、3.2、4.1 | invalid: unknown-field、bad-contract-version；valid 带 extensions |
+| 不可变且来源真实的输入快照 | 场馆来源完整归属 / 个人来源不得伪造 / 未登记来源 / 同 revision 内容不同 / 多媒体对齐 | 2.2、3.1、3.2、4.1、5.1 | invalid: venue-missing-id、personal-with-site-id、unknown-source-kind、multi-media-no-alignment；revision 冲突为提供者语义，写入契约文档并由未来实现 Change 测试 |
+| 提交幂等与 Profile | 同键同参 / 同键异参 / 未登记 Profile / 参数不符 / 输入不可用 | 2.3、2.4、3.2、5.1 | invalid: unknown-profile、bad-parameters；幂等与输入可用性为提供者语义，写入契约文档并由 Mock/实现测试 |
+| 生命周期单向 | 非法迁移 / 运行中取消 / 重复取消 / 失败带错误 | 2.3、3.1、3.2、4.2 | 语义检查：终态后无迁移；invalid: failed-without-error |
+| 事件连续 | 断点续取 / 缺口 | 2.3、3.1、4.2 | 语义检查：序号连续 |
+| 版本清单与来源标记 | Mock 可识别 / 缺清单 | 2.1、2.4、3.2、4.2 | invalid: missing-manifest；语义检查：mock provenance |
+| 重跑不覆盖 | 同输入重跑 | 2.3、3.1、4.2 | valid: rerun 任务样例；语义检查 |
+| 结果质量与可用性 | 不可用不带值 / 门禁阻断 / 低置信度复核 / 未成功读取结果 | 2.3、3.1、3.2 | invalid: unavailable-with-value、available-without-value、result-with-url；valid: quality-gate-blocked 任务 |
+| 契约变更受控 | 一致性测试防回归 / 登记新 Profile | 4.1、5.1、5.2 | pytest 结果；契约文档的兼容规则 |
