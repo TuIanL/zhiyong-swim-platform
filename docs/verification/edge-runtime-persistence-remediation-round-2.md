@@ -2,7 +2,7 @@
 
 ## 1. 结论与基线
 
-本轮针对 W2、W4、W5、W8、W10 的定向修复和实现回归已完成。五项状态均为 **Remediated — Awaiting Re-Verify**。独立复验、Finding 关闭和 Archive 准入由负责人另行决定。 [PR #9](https://github.com/TuIanL/zhiyong-swim-platform/pull/9) · [第二轮 Verify 证据](../../openspec/changes/add-edge-runtime-persistence/verification-round-2.md)
+本轮针对 W2、W4、W5、W8、W10 的定向修复和实现回归已完成。五项状态均为 **Remediated — Awaiting Re-Verify**。独立复验、Finding 关闭和 Archive 准入由负责人另行决定。 [PR #9](https://github.com/TuIanL/zhiyong-swim-platform/pull/9) · [第二轮 Verify 证据](../../openspec/changes/archive/2026-12-08-add-edge-runtime-persistence/verification-round-2.md)
 
 | 对象 | SHA |
 | --- | --- |
@@ -24,11 +24,11 @@
 | W8 · EPR-01/07，升级切换与 RuntimeIdentity | activated manifest 仅核对目标 revision。另一安装实例的同 Node 账本可在重启时被接受。 | 从现有 manifest 所指向、摘要及源 revision 均匹配的只读升级快照取得安装身份，并与活动账本比较。候选切换前也对照来源身份。同安装正常写入后仍可重启；异安装、快照缺失和快照损坏均拒绝就绪，保留账本、快照及 manifest。 [SQLite 持久化](../../services/edge-runtime/src/edge_runtime/db.py) |
 | W10 · EPR-06/07，发布冲突与启动巡检 | 同键 staging 和 final 共存且已有 Recovery 时只核验一个副本。 | 对同键暂存和最终对象逐个核验，记录发布冲突与对象各自的异常。既有 Recovery 和两份文件保留，巡检不推进 FileRecord 或产生新事实。测试覆盖仅 final 损坏和两个对象均有异常。 [文件存储](../../services/edge-runtime/src/edge_runtime/files.py) |
 
-11 个合同回归在修复前的固定包上首先执行。9 个负例失败，2 个对照通过。修复后用完全相同的 11 个用例复跑成功。回归文件和 JUnit 中逐项保留试验名与参数。 [五项合同回归](../../services/edge-runtime/tests/test_reverification.py) · [签认 P06/P07](../architecture/cloud-edge-sync-v1.md#timing-register) · [行为规格](../../openspec/changes/add-edge-runtime-persistence/specs/edge-runtime-persistence/spec.md)
+11 个合同回归在修复前的固定包上首先执行。9 个负例失败，2 个对照通过。修复后用完全相同的 11 个用例复跑成功。回归文件和 JUnit 中逐项保留试验名与参数。 [五项合同回归](../../services/edge-runtime/tests/test_reverification.py) · [签认 P06/P07](../architecture/cloud-edge-sync-v1.md#timing-register) · [行为规格](../../openspec/changes/archive/2026-12-08-add-edge-runtime-persistence/specs/edge-runtime-persistence/spec.md)
 
 ## 3. W8 兼容边界
 
-沿用已批准的升级快照保留和显式恢复流程。证明来自已有 manifest 字段和已保留升级快照，无新增数据库迁移或 manifest 格式。活动库仍按 SQLite 规则正常写入。整文件候选摘要仅用于识别 prepared 切换，activated 后按快照证明核对稳定的 RuntimeIdentity。快照缺失或摘要无法复核时保留文件，报告不能就绪。生产数据容量及快照保留期限沿用既有待定事项。 [批准的升级设计](../../openspec/changes/add-edge-runtime-persistence/design.md)
+沿用已批准的升级快照保留和显式恢复流程。证明来自已有 manifest 字段和已保留升级快照，无新增数据库迁移或 manifest 格式。活动库仍按 SQLite 规则正常写入。整文件候选摘要仅用于识别 prepared 切换，activated 后按快照证明核对稳定的 RuntimeIdentity。快照缺失或摘要无法复核时保留文件，报告不能就绪。生产数据容量及快照保留期限沿用既有待定事项。 [批准的升级设计](../../openspec/changes/archive/2026-12-08-add-edge-runtime-persistence/design.md)
 
 ## 4. 实际回归与静态验证
 

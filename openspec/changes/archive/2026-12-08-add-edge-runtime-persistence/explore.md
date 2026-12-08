@@ -42,7 +42,7 @@ Monorepo 规范要求 Edge 使用独立依赖、锁、测试和迁移；Cloud �
 
 ## 4. M4.1 契约映射
 
-权威依据为 [云边架构](../../../docs/architecture/cloud-edge-sync-v1.md)、[API 契约](../../../docs/contracts/cloud-edge-sync-v1.md)、[ADR 0004](../../../docs/decisions/0004-cloud-edge-sync-v1.md)、[第三轮 Verify](../../../docs/verification/cloud-edge-sync-contract-verify-round-3.md) 与完整 [M4.1 Change Archive](../archive/2026-11-20-define-cloud-edge-sync-contract/)。
+权威依据为 [云边架构](../../../../docs/architecture/cloud-edge-sync-v1.md)、[API 契约](../../../../docs/contracts/cloud-edge-sync-v1.md)、[ADR 0004](../../../../docs/decisions/0004-cloud-edge-sync-v1.md)、[第三轮 Verify](../../../../docs/verification/cloud-edge-sync-contract-verify-round-3.md) 与完整 [M4.1 Change Archive](../2026-11-20-define-cloud-edge-sync-contract/)。
 
 | 契约 | M4.2 Edge 本地责任 | 留给后续 |
 | --- | --- | --- |

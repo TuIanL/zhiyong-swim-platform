@@ -22,11 +22,11 @@
 | 开始复验时 PR #9 Head / Remediation 报告 | `426c905a67c5eea236ed1cc8e1d030e378d45730` |
 | 开始复验时 PR tree | `bb14e33744e832d94d1ee395e9fe136eca421ebc` |
 
-独立克隆、fetch 并交叉核对 PR 元数据。固定实现与初始 PR Head 之间仅新增 Remediation 报告。使用另一个干净 detached checkout、新虚拟环境和从锁定缓存安装的依赖，非 editable 安装 Edge 包。此次 JUnit、日志和探针均来自本次实际运行。 [PR #9](https://github.com/TuIanL/zhiyong-swim-platform/pull/9) · [原独立 Verify](verification.md) · [Remediation 报告](../../../docs/verification/edge-runtime-persistence-remediation.md)
+独立克隆、fetch 并交叉核对 PR 元数据。固定实现与初始 PR Head 之间仅新增 Remediation 报告。使用另一个干净 detached checkout、新虚拟环境和从锁定缓存安装的依赖，非 editable 安装 Edge 包。此次 JUnit、日志和探针均来自本次实际运行。 [PR #9](https://github.com/TuIanL/zhiyong-swim-platform/pull/9) · [原独立 Verify](verification.md) · [Remediation 报告](../../../../docs/verification/edge-runtime-persistence-remediation.md)
 
 ## 3. 逐项复验
 
-下表的 REG 用例均通过。存在组合路径反例的 Finding 保持开放。EPR 编号沿用 Change 的验收追溯。 [行为 Delta](specs/edge-runtime-persistence/spec.md) · [T 编号与责任矩阵](tasks.md#隔离测试编号) · [M4.1 API 契约](../../../docs/contracts/cloud-edge-sync-v1.md) · [正式决策](../../../docs/decisions/0004-cloud-edge-sync-v1.md)
+下表的 REG 用例均通过。存在组合路径反例的 Finding 保持开放。EPR 编号沿用 Change 的验收追溯。 [行为 Delta](specs/edge-runtime-persistence/spec.md) · [T 编号与责任矩阵](tasks.md#隔离测试编号) · [M4.1 API 契约](../../../../docs/contracts/cloud-edge-sync-v1.md) · [正式决策](../../../../docs/decisions/0004-cloud-edge-sync-v1.md)
 
 | Finding | EPR | 执行数 | 独立结论 |
 | --- | --- | ---: | --- |

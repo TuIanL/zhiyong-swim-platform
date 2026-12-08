@@ -37,7 +37,7 @@ python -m pytest -q -o junit_family=xunit1 --junitxml=/tmp/m42-junit.xml
 
 以上注册表由隔离测试操作者在数据根之外发放一次性新绑定。注册表必须与账本一起纳入隔离环境管理。已登记节点丢失账本时恢复原账本，原证明不能重用。样例权限边界为受信任的本机账户和文件系统，真实 Cloud 注册证明留给后续跨系统验收。
 
-测试在临时目录初始化独立账本。HTTP 和进程锁用例需要本机回环权限。测试函数名中的 T 编号对应 [验收矩阵](../../openspec/changes/add-edge-runtime-persistence/tasks.md#隔离测试编号)。额外用例覆盖隔离时序和媒体边界。
+测试在临时目录初始化独立账本。HTTP 和进程锁用例需要本机回环权限。测试函数名中的 T 编号对应 [验收矩阵](../../openspec/changes/archive/2026-12-08-add-edge-runtime-persistence/tasks.md#隔离测试编号)。额外用例覆盖隔离时序和媒体边界。
 
 ## 账本与恢复
 

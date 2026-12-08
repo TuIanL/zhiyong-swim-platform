@@ -92,7 +92,7 @@
 
 ### M4.1 Requirement / Scenario → M4.2 行为 → Task → Test → 责任
 
-M4.1 编号以[契约验收矩阵](../../../docs/contracts/cloud-edge-sync-v1.md#acceptance-matrix)、[定向向量](../../../docs/contracts/cloud-edge-sync-v1.md#targeted-matrix)、[W1](../../../docs/contracts/cloud-edge-sync-v1.md#w1-vectors)、[W3](../../../docs/contracts/cloud-edge-sync-v1.md#w3-vectors)、[S1](../../../docs/contracts/cloud-edge-sync-v1.md#s1-vectors)与[媒体矩阵](../../../docs/contracts/cloud-edge-sync-v1.md#media-matrix)为准。每行都标明承担边界：M4.2 落实 Edge 本地持久行为；M4.3 实现 Cloud API、Cloud Inbox/事务/授权和正式回执；M4.4 承担真实两个进程网络、部署联调及媒体上传往返。矩阵中的测试只证明本地 Mock/隔离环境，不替代后两阶段。
+M4.1 编号以[契约验收矩阵](../../../../docs/contracts/cloud-edge-sync-v1.md#acceptance-matrix)、[定向向量](../../../../docs/contracts/cloud-edge-sync-v1.md#targeted-matrix)、[W1](../../../../docs/contracts/cloud-edge-sync-v1.md#w1-vectors)、[W3](../../../../docs/contracts/cloud-edge-sync-v1.md#w3-vectors)、[S1](../../../../docs/contracts/cloud-edge-sync-v1.md#s1-vectors)与[媒体矩阵](../../../../docs/contracts/cloud-edge-sync-v1.md#media-matrix)为准。每行都标明承担边界：M4.2 落实 Edge 本地持久行为；M4.3 实现 Cloud API、Cloud Inbox/事务/授权和正式回执；M4.4 承担真实两个进程网络、部署联调及媒体上传往返。矩阵中的测试只证明本地 Mock/隔离环境，不替代后两阶段。
 
 | M4.1 Requirement / Scenario | M4.2 对应行为 / Spec | Task | Test | 责任边界 |
 | --- | --- | --- | --- | --- |

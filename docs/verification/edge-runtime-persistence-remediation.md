@@ -15,11 +15,11 @@
 | 本轮实际测试的实现 Head | `0774a40e313e0a3a4331f9391ecbee3619caa234` |
 | 本轮实际测试的实现 tree | `bd8c2a3fe60419716575bcb857e774ba0cc59c04` |
 
-独立 clone 的 Git 对象与 GitHub 树交叉核对。再次从 GitHub 取回实现 SHA，使用干净 detached checkout 安装和运行。A–D 四批共用运行时事务和 Edge Schema 升级，因此实现与回归测试合入同一提交，报告单独提交。原 Apply 与 Verify 文档按 Git 比对逐字节相同。 [PR #9](https://github.com/TuIanL/zhiyong-swim-platform/pull/9) · [原 Apply](edge-runtime-persistence-apply.md) · [原独立 Verify](../../openspec/changes/add-edge-runtime-persistence/verification.md)
+独立 clone 的 Git 对象与 GitHub 树交叉核对。再次从 GitHub 取回实现 SHA，使用干净 detached checkout 安装和运行。A–D 四批共用运行时事务和 Edge Schema 升级，因此实现与回归测试合入同一提交，报告单独提交。原 Apply 与 Verify 文档按 Git 比对逐字节相同。 [PR #9](https://github.com/TuIanL/zhiyong-swim-platform/pull/9) · [原 Apply](edge-runtime-persistence-apply.md) · [原独立 Verify](../../openspec/changes/archive/2026-12-08-add-edge-runtime-persistence/verification.md)
 
 ## 2. Finding 修复追溯与证据
 
-修复前一列使用原探针在原实现树重新执行的结果。修复后一列使用最终实现 SHA 上的正式 pytest 断言。回归名称中的下划线对应 Finding 编号中的连字符，例如 `test_REG_C1_*` 对应 REG-C1。完整用例和参数保存在 JUnit。以下 15 项分别保持待独立复验。 [EPR 与场景](../../openspec/changes/add-edge-runtime-persistence/specs/edge-runtime-persistence/spec.md) · [历史验收矩阵](../../openspec/changes/add-edge-runtime-persistence/tasks.md#隔离测试编号) · [正式回归用例](../../services/edge-runtime/tests/test_remediation.py)
+修复前一列使用原探针在原实现树重新执行的结果。修复后一列使用最终实现 SHA 上的正式 pytest 断言。回归名称中的下划线对应 Finding 编号中的连字符，例如 `test_REG_C1_*` 对应 REG-C1。完整用例和参数保存在 JUnit。以下 15 项分别保持待独立复验。 [EPR 与场景](../../openspec/changes/archive/2026-12-08-add-edge-runtime-persistence/specs/edge-runtime-persistence/spec.md) · [历史验收矩阵](../../openspec/changes/archive/2026-12-08-add-edge-runtime-persistence/tasks.md#隔离测试编号) · [正式回归用例](../../services/edge-runtime/tests/test_remediation.py)
 
 | Finding 与原 EPR / Scenario | 修复前证据 | 修复与修复后证据 | 原 T |
 | --- | --- | --- | --- |
@@ -44,7 +44,7 @@
 - Edge `edge_0003` 新增停止请求/证明、人工恢复审计、同步预算、认证观察、对账水位和精确事件补投位置。旧迁移 `edge_0001`、`edge_0002` 沿用原定义，升级在锁内通过候选 SQLite 与 Backup API 执行。导入旧待发预算，隔离旧版本允许的越位 ACK 观察值并保留快照证据。Inbox、本地 Cursor、已接单历史及原 Outbox 字节与序号保持原值。
 - 已有历史文件冲突或其他账本不变量受损时，候选升级拒绝推进并保留原件，由操作者查证。旧信封保留其原字节及原 SHA-256，新信封在生成时规范化。
 - 重连使用持久 Cursor 先补控制，再补 ACK、原事件及双向对账。Cloud ACK 线索、Cloud 命令版本、Projection Revision 和 Edge 运行阶段各自独立。Cloud 期待序号不能替代匹配收据。取消终态由持久应用的取消以及实际停止证明共同产生。P01–P10 继续适用于隔离 profile。 [M4.1 正式契约](../contracts/cloud-edge-sync-v1.md) · [P01–P10](../architecture/cloud-edge-sync-v1.md#timing-register)
-- 原 T-32 曾把本地 applied=1 时收到的 3 认作成功。修正为拒绝 3、保留未确认状态，随后验收正确的 1。T-45 保留双版本独立性，用合法范围内的期待号验证等 revision 重放，再单独断言 999 被拒绝。T-05 / T-31 / T-44 跨过已登记的退避时点后继续既有轨迹。T-18 改为真实墙钟超时。T-39 先断言旧 Runtime 失去访问资格，再从隔离原账本读取核对零采集。T-41 / T-42 的旧库夹具保留原数据、Schema 及升级崩溃窗口。 [历史验收矩阵](../../openspec/changes/add-edge-runtime-persistence/tasks.md#隔离测试编号)
+- 原 T-32 曾把本地 applied=1 时收到的 3 认作成功。修正为拒绝 3、保留未确认状态，随后验收正确的 1。T-45 保留双版本独立性，用合法范围内的期待号验证等 revision 重放，再单独断言 999 被拒绝。T-05 / T-31 / T-44 跨过已登记的退避时点后继续既有轨迹。T-18 改为真实墙钟超时。T-39 先断言旧 Runtime 失去访问资格，再从隔离原账本读取核对零采集。T-41 / T-42 的旧库夹具保留原数据、Schema 及升级崩溃窗口。 [历史验收矩阵](../../openspec/changes/archive/2026-12-08-add-edge-runtime-persistence/tasks.md#隔离测试编号)
 
 ## 4. 实际运行与静态验证
 
