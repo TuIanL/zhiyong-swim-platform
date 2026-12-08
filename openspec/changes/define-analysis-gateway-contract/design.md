@@ -179,15 +179,30 @@ accepted ──> queued ──> running ──> succeeded
 
 纯新增文档、Schema、样例与测试；无数据库迁移、无 API 变化、无回滚风险。回退即删除新增文件。
 
-## Open Questions（需负责人决定，推荐项仅为建议）
+## 负责人决策（2026-12-08）
 
 <a name="open-questions"></a>
+<a name="decision-signoff"></a>
 
-| 编号 | 问题 | 选项 | 建议 |
+记录日期 **2026-12-08（Asia/Shanghai）**。批准来源：负责人在项目对话中回复“接受你的建议”，即全部采纳下表“建议”列，并追加 Mock 追踪要求（见 D11）。
+
+| 编号 | 问题 | 选项 | 已批准选择 |
 | --- | --- | --- | --- |
-| Q1 | 交付形态 | A 纯文档（`skip_specs`）；B 文档 + Schema + 样例 + 测试 + 主规格 | B，消费者需要机器可读契约 |
-| Q2 | 个人来源归属字段 | A 不透明 `owner_ref`（待 PU-5 再定）；B 现在就绑定 Cloud User ID | A，避免提前决定个人账户模型 |
-| Q3 | v1 Profile 登记内容 | A 只登记 `mock.synthetic`；B 同时登记一个占位真实 Profile | A，首版业务范围未冻结 |
-| Q4 | Schema 存放位置 | A `docs/contracts/analysis-gateway/v1/`；B 新建 `packages/contracts/` | A，符合现有 monorepo 约定 |
-| Q5 | 一致性测试运行位置 | A 现有 Cloud `test` Job；B 新增独立 Job（需改 Ruleset 必需检查） | A，不改 Ruleset |
-| Q6 | 任务状态是否需要 `partially_succeeded` | A 不需要，用指标 `availability` 表达；B 增加状态 | A，状态机更简单 |
+| Q1 | 交付形态 | A 纯文档（`skip_specs`）；B 文档 + Schema + 样例 + 测试 + 主规格 | **B** |
+| Q2 | 个人来源归属字段 | A 不透明 `owner_ref`（待 PU-5 再定）；B 现在就绑定 Cloud User ID | **A**（登记为 AG-M02） |
+| Q3 | v1 Profile 登记内容 | A 只登记 `mock.synthetic`；B 同时登记一个占位真实 Profile | **A**（登记为 AG-M01） |
+| Q4 | Schema 存放位置 | A `docs/contracts/analysis-gateway/v1/`；B 新建 `packages/contracts/` | **A** |
+| Q5 | 一致性测试运行位置 | A 现有 Cloud `test` Job；B 新增独立 Job（需改 Ruleset 必需检查） | **A** |
+| Q6 | 任务状态是否需要 `partially_succeeded` | A 不需要，用指标 `availability` 表达；B 增加状态 | **A** |
+
+### D11 Mock 与占位项必须登记、标记并可追踪（负责人追加要求）
+
+<a name="d11"></a>
+
+负责人要求：所有采用 Mock 或占位的内容都必须注明，并提醒后续哪些需要回来替换，避免长期停留在 Mock。
+
+- **登记表**：[mock-register.md](mock-register.md) 为本 Change 的人读版本；Apply 时生成机器可读的 `docs/contracts/analysis-gateway/v1/placeholders.json`（唯一权威）与同名说明。每条记录含：ID（`AG-Mnn`）、内容、为什么是 Mock/占位、替换为什么、退出条件、负责模块与 Notion 任务、状态（`open` / `replaced` / `dropped`）。
+- **代码与文档标记**：任何 Mock 或占位实现、样例、配置、UI 文案都 MUST 带 `MOCK(AG-Mnn)` 标记，按文件类型写作 `# MOCK(AG-M01): …`、`// MOCK(AG-M03): …` 或 Markdown 中的 `` `MOCK(AG-M02)` ``。JSON 样例无法注释时，在登记表的 `example_files` 中列出文件路径。
+- **自动检查**：一致性测试扫描仓库文本文件，凡出现 `MOCK(AG-…)` 的 ID 都 MUST 存在于登记表；`open` 状态条目 MUST 有替换计划与 Notion 任务；`replaced` 条目在仓库中 MUST 不再出现对应标记。新增 Mock 而不登记会让 CI 失败。
+- **运行时可见**：`provenance.kind = mock` 的结果在任何界面或报告中 MUST 显示“Mock / 非真实分析”标识，并附登记 ID。
+- **Notion 跟进**：建立「替换 AnalysisGateway Mock 与占位项」任务卡，正文镜像登记表；每次 Archive 或里程碑评审时核对 `open` 条目数量与负责人。

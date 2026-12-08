@@ -153,3 +153,23 @@ AnalysisGateway v1 SHALL 以 `docs/contracts/analysis-gateway/v1/` 下的 JSON S
 #### Scenario: 登记新的业务 Profile
 - **WHEN** 负责人冻结首版泳姿或指标后登记新 Profile
 - **THEN** 该变更 MUST 只新增登记表条目与对应样例，MUST NOT 修改核心 Schema 的必填字段
+
+### Requirement: Mock 与占位项必须登记、标记并可追踪
+
+所有与本契约相关的 Mock 或占位实现、样例、配置、文档与界面文案 SHALL 在 `docs/contracts/analysis-gateway/v1/placeholders.json` 登记，条目含 ID（`AG-Mnn`）、内容、原因、替换目标、退出条件、归属与跟进任务、状态（`open`/`replaced`/`dropped`）。仓库中对应位置 MUST 带 `MOCK(AG-Mnn)` 标记，Mock 结果 MUST 在展示时显式标识。
+
+#### Scenario: 未登记的 Mock 标记
+- **WHEN** 仓库任一文本文件出现 `MOCK(AG-Mnn)`，而该 ID 不在登记表中
+- **THEN** 契约一致性测试 MUST 失败
+
+#### Scenario: 开放条目缺少跟进信息
+- **WHEN** 登记表中 `open` 条目缺少替换目标、退出条件或跟进任务
+- **THEN** 契约一致性测试 MUST 失败
+
+#### Scenario: 已替换条目仍残留标记
+- **WHEN** 条目状态为 `replaced`，但仓库中仍出现该 ID 的 `MOCK(...)` 标记
+- **THEN** 契约一致性测试 MUST 失败
+
+#### Scenario: Mock 结果展示
+- **WHEN** 任一消费者展示 `provenance.kind = mock` 的结果
+- **THEN** 界面或报告 MUST 显示“Mock / 非真实分析”标识并附登记 ID，MUST NOT 与真实结果混同

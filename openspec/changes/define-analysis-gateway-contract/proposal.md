@@ -1,6 +1,6 @@
 # Proposal
 
-**统一分析引擎契约 AnalysisGateway v1 · Propose · 待负责人评审**
+**统一分析引擎契约 AnalysisGateway v1 · Propose · 负责人已于 2026-12-08 批准 Q1=B、Q2–Q6=A（见 [design.md](design.md#decision-signoff)）**
 
 ## Why
 
@@ -17,6 +17,7 @@ Venue Capture 与 Personal Upload 两个入口都必须进入同一条分析链�
 - 定义 `AnalysisResult` 信封：质量门禁、指标（命名空间键、值、单位、`available/unavailable/blocked`、置信度、证据引用）、诊断（severity 与 confidence 分离、复核状态）、证据与 ReportData 引用。
 - 定义扩展机制：`analysis_profile`（`profile_id` + `profile_version`）与 Profile 登记表决定参数和预期输出；v1 只登记一个 `mock.synthetic` 测试 Profile，真实泳姿/指标 Profile 待负责人冻结业务范围后以新登记项加入，不改核心 Schema。
 - Apply 阶段交付：契约文档、ADR 草案、JSON Schema（2020-12）、合法/非法样例和在现有 Cloud `test` Job 中运行的一致性测试。
+- 按负责人追加要求建立 Mock 与占位登记表（[mock-register.md](mock-register.md)，Apply 后为 `placeholders.json`）：所有 Mock/占位必须带 `MOCK(AG-Mnn)` 标记并登记替换计划与归属，一致性测试校验标记与登记表一致，Notion 设跟进任务卡。
 
 **不包含**：Cloud 表/迁移/路由、AnalysisTask 下发的云边同步扩展、结果接纳的服务身份、真实分析引擎或模型接入、Edge/Workbench 代码、首版业务范围决定、个人资源归属模型与隐私政策。
 
@@ -35,6 +36,7 @@ Venue Capture 与 Personal Upload 两个入口都必须进入同一条分析链�
 | 范围 | 本 Change | 后续 |
 | --- | --- | --- |
 | `docs/contracts/` | 新增 `analysis-gateway-v1.md` 与 `analysis-gateway/v1/` Schema、样例 | 实际出现第三个机器消费者时再评估迁至 `packages/contracts/` |
+| Mock 追踪 | `placeholders.json` + 全仓 `MOCK(AG-Mnn)` 标记检查 | Edge/Workbench 的 Mock 也须使用同一标记，由同一测试检查 |
 | `docs/decisions/` | ADR 0005 草案（契约骨架与扩展机制） | 业务 Profile 冻结时补充 ADR |
 | `services/cloud/tests/` | 新增与业务代码无关的契约一致性测试 | Cloud 实现 Change 复用同一 Schema |
 | CI | 沿用现有 `test` Job（根 pytest），不改工作流或 Ruleset | Edge/Workbench Job 由 Mike 按 monorepo 方案增设 |
