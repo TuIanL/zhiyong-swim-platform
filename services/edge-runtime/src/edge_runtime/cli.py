@@ -47,7 +47,9 @@ def serve(root, binding, port):
         except (OSError, sqlite3.Error, ValueError, LedgerError) as exc:
             state = "identity_mismatch" if isinstance(exc, LedgerError) and str(exc) == "identity_mismatch" else "not_ready"
             snapshot = {"state": state, "ready": False, "sync": "paused"}
-            if getattr(runtime, "db", None) and runtime.db.invalid:
+            if isinstance(exc, LedgerError) and str(exc) == "upgrade_manifest_missing":
+                snapshot["reason"] = "upgrade_manifest_missing"
+            elif getattr(runtime, "db", None) and runtime.db.invalid:
                 snapshot["reason"] = "active_ledger_invalid"
 
     class Handler(BaseHTTPRequestHandler):

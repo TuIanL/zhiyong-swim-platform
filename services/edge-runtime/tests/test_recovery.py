@@ -15,7 +15,7 @@ import pytest
 from edge_runtime.db import HEAD, LEGACY, LedgerError, connect, initialize, revision, upgrade
 from edge_runtime.paths import Layout
 from support import (NOW, PAYLOAD, SCOPE, admit, child, child_preamble, cli_env, fail_at,
-                     rows, run, uid)
+                     initialize_runtime, rows, run, uid)
 
 MEDIA = b"synthetic-media-0123456789"
 
@@ -295,23 +295,29 @@ def test_T40_unavailable_and_orphan(root, mode):
         assert (not final.exists() if mode == "missing" else final.read_bytes() == b"corrupt")
 
 
-def to_legacy(root):
+def prepare_legacy_ledger(root):
     with run(root) as rt:
         admit(rt)
         rt.capture(uid(1), PAYLOAD)
-        expected = {table: rows(rt, table) for table in ("identity", "assignment", "inbox", "outbox")}
-    with closing(connect(root / "db/edge-runtime.sqlite3")) as c:
-        for table in ("worker_stop", "recovery_attempt", "sync_node", "sync_stream", "replay", "sync_auth"):
-            c.execute(f"DROP TABLE {table}")
-        c.execute("DROP INDEX outbox_pending")
-        c.execute("DROP INDEX file_stage")
-        c.execute("UPDATE alembic_version SET version_num=?", (LEGACY,))
-    return expected
+        facts = {table: rows(rt, table) for table in ("task", "assignment", "inbox", "outbox", "capture")}
+        applied = rt.position()["applied"]
+
+    legacy_root = initialize_runtime(root.with_name("legacy-ledger"), target=LEGACY)
+    with closing(connect(legacy_root / "db/edge-runtime.sqlite3")) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        for table, records in facts.items():
+            for record in records:
+                columns = ", ".join(record)
+                values = ", ".join("?" for _ in record)
+                conn.execute(f"INSERT INTO {table} ({columns}) VALUES ({values})", tuple(record.values()))
+        conn.execute("UPDATE cursor SET applied=?, caught_up=1 WHERE singleton=1", (applied,))
+        identity = [dict(row) for row in conn.execute("SELECT * FROM identity")]
+    return legacy_root, {"identity": identity, **facts}
 
 
 @pytest.mark.parametrize("point", ["migration_before_ddl", "migration_during_ddl", "migration_pre_revision", "migration_validate"])
 def test_T41_migration_failures_preserve_active(root, point):
-    before = to_legacy(root)
+    root, before = prepare_legacy_ledger(root)
     child(root, child_preamble() + f"""
 from edge_runtime.db import upgrade
 upgrade(root, SCOPE, fault=fail_at({point!r}))
@@ -329,7 +335,7 @@ upgrade(root, SCOPE, fault=fail_at({point!r}))
 
 @pytest.mark.parametrize("point", ["migration_pre_replace", "migration_post_replace"])
 def test_T42_manifest_crash_windows(root, point):
-    before = to_legacy(root)
+    root, before = prepare_legacy_ledger(root)
     child(root, child_preamble() + f"""
 from edge_runtime.db import upgrade
 upgrade(root, SCOPE, fault=fail_at({point!r}))

@@ -232,7 +232,7 @@ CloudAdapter 必须向 Command Service 暴露可验证原始 JSON 字节或等�
 
 页级预检要求闭集字段 `commands`、`through`、`next_after`，命令列表最多 50 条。以原请求的 `after` 为基准，三个游标都必须是 0 到 2^53−1 的非布尔整数，`through >= after` 且 `after <= next_after <= round_through`。首个有效响应以 `through` 确立上界，在任何命令应用前持久化 `round_through`；后续响应的 `through` 必须等于该持久值。非空页序号从 `after+1` 连续递增，`next_after` 等于末条序号。页结构、序号连续性或尾游标校验失败时整页零应用，保持原 Cursor/轮次且不推进 ACK。
 
-[M4.1 分页契约](../../../docs/contracts/cloud-edge-sync-v1.md#errors)定义连续尾部，未单列空页响应。M4.2 以 `next_after == after` 作为接收端安全规则：空页不推进 Cursor，只有本地 Cursor 等于 `round_through` 才算追平。`after < round_through` 时保留已校验的固定上界，按 [P03–P07 隔离参数](../../../docs/architecture/cloud-edge-sync-v1.md#timing-register)有界重试；持续无进展且无法安全补齐时按 P10 挂起受影响节点命令流并记录 `recovery_required`。
+[M4.1 分页契约](../../../../docs/contracts/cloud-edge-sync-v1.md#errors)定义连续尾部，未单列空页响应。M4.2 以 `next_after == after` 作为接收端安全规则：空页不推进 Cursor，只有本地 Cursor 等于 `round_through` 才算追平。`after < round_through` 时保留已校验的固定上界，按 [P03–P07 隔离参数](../../../../docs/architecture/cloud-edge-sync-v1.md#timing-register)有界重试；持续无进展且无法安全补齐时按 P10 挂起受影响节点命令流并记录 `recovery_required`。
 
 重复页按它关联的原请求和活动轮次做同样的页级校验。当页内命令已提交且逐条与 Inbox 的 ID、序号、内容一致时，重复页不再产生效果或回退 Cursor。无法关联已发请求或已离开原轮次的响应丢弃，按本地进度续取；已提交前缀不重做。页级通过后才逐条验证完整命令并应用独立事务。若通过页级预检后的第 N 条命令信封非法或与已存身份、序号、归属冲突，保留已提交的合法前缀，N 及其后缀不入账，ACK 不超过已持久的 N−1。无法证明兼容安全则保留固定轮次并标记该流为 `recovery_required`。诊断只保存有界脱敏类别、期望/观察序号、字段路径和指纹。
 

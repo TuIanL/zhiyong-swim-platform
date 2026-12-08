@@ -26,7 +26,7 @@
 
 ## 3. 方法、环境与安装
 
-三路独立审查分别检查协议、SQLite 与文件、运行时与测试。主审以固定 SHA 复跑、执行独立 CLI 冒烟、复核源码与探针结果，再按 Completeness / Correctness / Coherence 汇总。审阅依据为 M4.1 正式 [API 契约](../../../docs/contracts/cloud-edge-sync-v1.md)、[架构](../../../docs/architecture/cloud-edge-sync-v1.md)、[ADR 0004](../../../docs/decisions/0004-cloud-edge-sync-v1.md)、[归档](../archive/2026-11-20-define-cloud-edge-sync-contract/)，以及本 Change 的 [Proposal](proposal.md)、[Design](design.md)、[Tasks](tasks.md)、[Spec Delta](specs/edge-runtime-persistence/spec.md) 和[原 Apply 报告](../../../docs/verification/edge-runtime-persistence-apply.md)。逐条沿 Requirement → Scenario → Task → Test 对照生产路径与断言。
+三路独立审查分别检查协议、SQLite 与文件、运行时与测试。主审以固定 SHA 复跑、执行独立 CLI 冒烟、复核源码与探针结果，再按 Completeness / Correctness / Coherence 汇总。审阅依据为 M4.1 正式 [API 契约](../../../../docs/contracts/cloud-edge-sync-v1.md)、[架构](../../../../docs/architecture/cloud-edge-sync-v1.md)、[ADR 0004](../../../../docs/decisions/0004-cloud-edge-sync-v1.md)、[归档](../2026-11-20-define-cloud-edge-sync-contract/)，以及本 Change 的 [Proposal](proposal.md)、[Design](design.md)、[Tasks](tasks.md)、[Spec Delta](specs/edge-runtime-persistence/spec.md) 和[原 Apply 报告](../../../../docs/verification/edge-runtime-persistence-apply.md)。逐条沿 Requirement → Scenario → Task → Test 对照生产路径与断言。
 
 实测为 macOS 27.2.1 arm64、CPython 3.13.13、SQLite 3.51.2，与 Apply 记录的关键版本一致。使用新环境和新依赖缓存，锁定安装 12 个活动平台依赖，非 editable 安装 `zhiyong-edge-runtime 0.1.0`，从 venv 的 site-packages 加载。依赖一致性检查通过。临时目录内使用 SQLite/WAL、合成字节、MockCloudAdapter、FakeClock/FakeNetwork 和确定性 Worker。没有复用 Apply 的运行时虚拟环境或测试结果。
 

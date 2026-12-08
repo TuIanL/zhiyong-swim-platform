@@ -7,8 +7,8 @@ from threading import Event
 import pytest
 
 from edge_runtime.adapters import FakeClock, Response
-from edge_runtime.db import PREVIOUS, LedgerError, connect, hash_file, upgrade
-from support import PAYLOAD, SCOPE, ack_ok, admit, initialize_runtime, pull, raw_page, receipt, rows, run, uid
+from edge_runtime.db import HEAD, PREVIOUS, LedgerError, connect, hash_file, initialize, upgrade
+from support import NOW, PAYLOAD, SCOPE, ack_ok, admit, initialize_runtime, pull, raw_page, receipt, rows, run, uid
 
 
 NODE_SNAPSHOT = {"command_head": 2, "acked_through": 1}
@@ -154,6 +154,55 @@ def test_REVERIFY_W8_activated_manifest_retains_installation_continuity(tmp_path
             assert snapshot.read_bytes().endswith(b"invalid synthetic proof")
         else:
             assert list((root / "db").glob("*.retained"))
+
+
+def test_REVERIFY_W8_native_current_schema_needs_no_upgrade_proof(root):
+    manifest = root / "db/upgrade-manifest.json"
+    with run(root) as rt:
+        admit(rt)
+        identity = rows(rt, "identity")
+        outbox = rows(rt, "outbox")
+        assert identity[0]["schema_version"] == HEAD
+    initialize(root, SCOPE, NOW)
+    upgrade(root, SCOPE)
+    with run(root) as rt:
+        assert rt.diagnostics()["ready"]
+        assert rows(rt, "identity") == identity
+        assert rows(rt, "outbox") == outbox
+    assert not manifest.exists()
+
+
+def test_REVERIFY_W8_upgraded_ledger_requires_its_manifest(tmp_path):
+    from test_recovery import ready, service
+
+    root = initialize_runtime(tmp_path / "upgraded", target=PREVIOUS)
+    upgrade(root, SCOPE)
+    manifest = root / "db/upgrade-manifest.json"
+    retained_manifest = manifest.with_suffix(".retained")
+    with run(root) as rt:
+        admit(rt)
+        saved = {table: rows(rt, table) for table in ("identity", "inbox", "outbox")}
+    assert saved["identity"][0]["schema_version"] == PREVIOUS
+    snapshot = root / "db" / json.loads(manifest.read_text())["snapshot"]
+    snapshot_hash = hash_file(snapshot)
+    manifest.rename(retained_manifest)
+
+    with service(root) as (_, request):
+        code, report = ready(request, "not_ready")
+        assert code == 503 and report["reason"] == "upgrade_manifest_missing"
+    with pytest.raises(LedgerError, match="^upgrade_manifest_missing$"):
+        initialize(root, SCOPE, NOW)
+    with pytest.raises(LedgerError, match="^upgrade_manifest_missing$"):
+        upgrade(root, SCOPE)
+    assert not manifest.exists() and hash_file(snapshot) == snapshot_hash
+    with closing(connect(root / DB, read_only=True)) as conn:
+        for table, expected in saved.items():
+            assert [dict(row) for row in conn.execute(f"SELECT * FROM {table} ORDER BY rowid")] == expected
+
+    retained_manifest.rename(manifest)
+    with run(root) as rt:
+        assert rt.diagnostics()["ready"]
+        assert {table: rows(rt, table) for table in saved} == saved
 
 
 @pytest.mark.parametrize("bad_stage", [False, True])
