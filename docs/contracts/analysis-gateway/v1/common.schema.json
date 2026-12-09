@@ -38,7 +38,10 @@
         "type": "string",
         "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$"
       },
-      "description": "命名空间扩展。扩展仍受契约安全与隐私边界约束。"
+      "description": "命名空间扩展。扩展仍受契约安全与隐私边界约束。",
+      "additionalProperties": {
+        "$ref": "#/$defs/extension_value"
+      }
     },
     "input_ref": {
       "type": "object",
@@ -121,6 +124,7 @@
           ]
         },
         "message": {
+          "$ref": "#/$defs/dto_text",
           "type": "string",
           "minLength": 1,
           "pattern": "\\S",
@@ -253,6 +257,27 @@
         "provenance"
       ],
       "additionalProperties": false
+    },
+    "dto_text": {
+      "type": "string",
+      "not": {
+        "pattern": ":\\/\\/|^/|(?:^|[\\s\"'(<\\[{=:,;])(?:/(?=\\S)|[A-Za-z]:[/\\\\]|\\\\\\\\)"
+      },
+      "description": "拒绝 URL 及常见的绝对路径，包括文本中的路径。"
+    },
+    "extension_value": {
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "$ref": "#/$defs/dto_text"
+      },
+      "items": {
+        "$ref": "#/$defs/extension_value"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/extension_value"
+      }
     }
   },
   "type": "object",
@@ -282,6 +307,7 @@
       ]
     },
     "message": {
+      "$ref": "#/$defs/dto_text",
       "type": "string",
       "minLength": 1,
       "pattern": "\\S",

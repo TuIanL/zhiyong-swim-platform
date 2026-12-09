@@ -86,15 +86,20 @@
             ]
           },
           "value": {
-            "type": [
-              "number",
-              "string",
-              "boolean"
+            "anyOf": [
+              {
+                "type": [
+                  "number",
+                  "boolean"
+                ]
+              },
+              {
+                "$ref": "common.schema.json#/$defs/dto_text"
+              }
             ]
           },
           "unit": {
-            "type": "string",
-            "minLength": 1
+            "$ref": "common.schema.json#/$defs/token"
           },
           "confidence": {
             "type": "number",

@@ -1,0 +1,38 @@
+{
+  "contract": "analysis-gateway",
+  "contract_version": 1,
+  "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+  "input": {
+    "input_id": "00000000-0000-0000-0000-000000000001",
+    "input_revision": 1
+  },
+  "analysis_profile": {
+    "profile_id": "mock.synthetic",
+    "profile_version": 1
+  },
+  "created_at": "2026-12-08T10:00:00Z",
+  "updated_at": "2026-12-08T10:00:00Z",
+  "state": "queued",
+  "latest_run": {
+    "analysis_run_id": "00000000-0000-0000-0000-00000000003d",
+    "attempt": 1,
+    "started_at": "2026-12-08T10:00:00Z",
+    "version_manifest": {
+      "pipeline": {
+        "id": "mock.synthetic",
+        "version": "1.0.0"
+      },
+      "models": [],
+      "pose_schema": null,
+      "metrics_schema_version": "mock-1",
+      "diagnostics_rule_version": "mock-1",
+      "report_schema_version": "mock-1",
+      "engine_build": "mock-gateway/0.1.0",
+      "provenance": {
+        "kind": "mock"
+      }
+    },
+    "state": "succeeded",
+    "finished_at": "2026-12-08T10:00:00Z"
+  }
+}

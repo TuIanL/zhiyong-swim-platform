@@ -19,7 +19,7 @@ Venue Capture 与 Personal Upload 经各自的来源适配器提交同一种分�
 [AnalysisInputSnapshot](analysis-gateway/v1/input-snapshot.schema.json) 由 `(input_id, input_revision)` 唯一标识。修改任何内容须生成新 revision。同键收到不同内容时提供者拒绝写入并保留原快照。
 
 - `venue_capture` 必须有 Tenant、Site、Session、EdgeNode、Device、Capture ID。提供者验证资源的实际归属。
-- `personal_upload` 必须有不透明 `owner_ref`、`upload_ref`，可含 `workspace_ref`。禁止带入场馆 ID；个人归属与授权待 PU-5 审批。 `MOCK(AG-M02)`
+- `personal_upload` 必须有不透明 `owner_ref`、`upload_ref`，可含 `workspace_ref`。媒体禁止使用 `edge_local_file`。个人来源的 `extensions` 禁止在任意层级携带 `site_id`、`session_id`、`edge_node_id`、`device_id` 键，包括数组中的对象。个人归属与授权待 PU-5 审批。 `MOCK(AG-M02)`
 - 媒体按引用 ID、SHA-256、类型与媒体元数据交付。单媒体用 `single_media`；多段媒体用 `unaligned`、`declared` 或 `verified`。后两者需要每段的 `role`、非空 `view_label` 与快照的 `alignment_evidence_ref`。多视频本身无同步保证；`unaligned` 只能按单路分析，依赖跨媒体同步的指标标为 `blocked`。
 - `subject_refs` 为可选的不透明对象引用。 `MOCK(AG-M09)`
 
@@ -33,7 +33,9 @@ accepted ──> queued ──> running ──> succeeded
     └───────────┴──────────┴───────> failed | cancelled
 ```
 
-禁止回退或改变终态；非法迁移返回 `invalid_state_transition`。失败任务与失败运行必须附错误。一个任务可有多次执行方内部重试，`attempt` 递增、保留历史，最终任务状态由最后一次运行决定。每个运行携带完整 `VersionManifest`。
+禁止回退或改变终态；非法迁移返回 `invalid_state_transition`。任务和运行只有在 `failed` 时才须附 `error`。其他状态（含 `cancelled`）禁止带 `error`。取消原因通过 `cancel` 的 `reason` 提交。一个任务可有多次执行方内部重试，`attempt` 递增并保留历史，每次运行携带完整 `VersionManifest`。
+
+`accepted` 或 `queued` 的 `latest_run` 缺省或为 `null`。终态任务带最近运行对象时，`latest_run.state` 必须等于任务状态。任务在开始运行前即失败或取消时，最近运行仍可缺省或为 `null`。
 
 `state_changed` 事件记录任务状态；`progress` 记录阶段和 0–1 进度；`run_started`、`run_finished` 记录执行事实。每任务的 `sequence` 连续递增，重放同序号的内容一致。消费者发现缺口须重新拉取，等待缺失事件后才推进本地状态。
 
@@ -42,12 +44,14 @@ accepted ──> queued ──> running ──> succeeded
 | 字段 | 约束 |
 | --- | --- |
 | `quality_gate` | `passed`、`degraded` 或 `blocked`，附检查项。阻断时任务失败并返回 `quality_gate_blocked`，不得返回成功结果。降级允许成功，受影响指标标为 `unavailable` 或 `blocked` |
-| `metrics` | `metric_key` 由 Profile 登记，使用命名空间。 `available` 必须带 `value`。 `unavailable` 或 `blocked` 必须带 `reason_code`，禁止带值 |
+| `metrics` | `metric_key` 由 Profile 登记，使用命名空间。 `available` 必须带 `value`。 `unavailable` 或 `blocked` 必须带 `reason_code`，禁止带值。 `unit` 使用由字母、数字、下划线、点和连字符构成的 token |
 | `diagnostics` | 分开记录 `severity`、`confidence`、规则版本和 `review_state`。低于 Profile 阈值的诊断须以 `needs_review` 保留 |
 | `evidence` | 使用媒体 ID、帧时间、时间范围或带 SHA-256 的产物 ID。时间范围使用毫秒；结束时间不得早于开始时间 |
 | `report_data_ref` | 可选，含产物 ID、SHA-256 和报告 Schema 版本。报告内容结构、渲染与发布规则待后续定义。 `MOCK(AG-M08)` |
 
-[VersionManifest](analysis-gateway/v1/common.schema.json) 是每个运行和结果的必填项，包括 Pipeline ID 和版本、模型列表及 SHA-256、姿态和指标 Schema 版本、诊断规则版本、报告 Schema 版本、`engine_build` 和 `provenance.kind`。Schema 允许未启用的姿态、诊断、报告版本使用 `null`；字段仍须保留。Mock 使用与真实引擎不同的 `engine_build` 前缀，显式标注来源。 `MOCK(AG-M01)`
+[VersionManifest](analysis-gateway/v1/common.schema.json) 是每个运行和结果的必填项，包括 Pipeline ID 和版本、模型列表及 SHA-256、姿态和指标 Schema 版本、诊断规则版本、报告 Schema 版本、`engine_build` 和 `provenance.kind`。Schema 允许未启用的姿态、诊断、报告版本使用 `null`；字段仍须保留。Mock Profile 必须登记 `engine_build_prefix`，`provenance.kind = mock` 的运行和结果必须采用相应前缀。合成 Profile 的前缀为 `mock-`，与真实引擎的前缀区分。 `MOCK(AG-M01)`
+
+结构校验之后还须核对事件连续性与状态迁移、重跑引用、Profile 来源与构建前缀、已登记指标键、诊断复核阈值，以及 `time_range` 的 `end_ms >= start_ms`。根 pytest 用有效夹具及内存反例验证这些语义。
 
 ## 错误与兼容
 
@@ -68,7 +72,7 @@ accepted ──> queued ──> running ──> succeeded
 
 ## 安全、权威与消费者
 
-DTO 仅传可授权的资源引用与必要元数据，禁止本地路径、URL、对象键、凭据、姓名、人脸图像、原始帧和其他个人信息。这一限制同样适用于错误消息、扩展和 Profile 参数。Schema 校验结构；提供者负责校验授权、脱敏及自由文本和扩展内容。鉴权由传输层身份决定。
+DTO 仅传可授权的资源引用与必要元数据，禁止本地路径、URL、对象键、凭据、姓名、人脸图像、原始帧和其他个人信息。这一限制同样适用于错误消息、扩展和 Profile 参数。Schema 对指标字符串值、错误消息和任意深度的扩展字符串拒绝含 `://` 的文本及常见的本地绝对路径，包括嵌在文本中的 POSIX 路径、Windows 盘符路径和 UNC 路径。提供者仍须校验授权与脱敏。鉴权由传输层身份决定。
 
 Cloud 持有分析任务分派和结果接纳、发布版本与读权限的权威，执行方持有运行事实。任务下发及结果上行待后续同步协议版本，沿用 M4 v1 事件白名单。结果接纳服务身份单独评审。HTTP 绑定、持久化及路由由 Cloud 实施 Change 定义。 `MOCK(AG-M05)` `MOCK(AG-M06)` `MOCK(AG-M07)` [云边同步 v1 权威表](../architecture/cloud-edge-sync-v1.md#authority)
 

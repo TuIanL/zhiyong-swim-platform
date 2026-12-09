@@ -45,6 +45,9 @@
             "type": "number",
             "minimum": 0,
             "maximum": 1
+          },
+          "engine_build_prefix": {
+            "$ref": "common.schema.json#/$defs/token"
           }
         },
         "required": [
@@ -74,6 +77,23 @@
                   "const": "mock"
                 }
               }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "provenance_kind": {
+                  "const": "mock"
+                }
+              },
+              "required": [
+                "provenance_kind"
+              ]
+            },
+            "then": {
+              "required": [
+                "engine_build_prefix"
+              ]
             }
           }
         ]

@@ -18,7 +18,8 @@
         "mock.sync_offset"
       ],
       "provenance_kind": "mock",
-      "diagnostic_review_threshold": 0.75
+      "diagnostic_review_threshold": 0.75,
+      "engine_build_prefix": "mock-"
     }
   ],
   "error_codes": [

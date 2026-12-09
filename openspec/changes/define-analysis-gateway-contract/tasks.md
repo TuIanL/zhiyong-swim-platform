@@ -40,6 +40,14 @@
 - [x] 6.3 检查新增 Markdown 相对链接与锚点、`git diff --check`。
 - [x] 6.4 编写 `docs/verification/analysis-gateway-contract-apply.md`（修改文件清单、命令与结果、未验证项、需负责人决策项），在 PR 中通知 Mike 评审消费者影响。
 
+## 7. Verify 修复
+
+- [x] W1 拦截指标值、单位、错误消息及扩展字符串中的 URL 和本地路径，补结构反例。
+- [x] W2 个人来源禁止 Edge 媒体引用和任意深度的场馆扩展键，补结构反例。
+- [x] W3 为任务事件、重跑、Profile 来源、诊断复核及指标登记补常驻语义反例。
+- [x] W4 强制证据时间范围顺序及 Mock 构建前缀，补语义反例。
+- [x] W5 强制任务状态与错误及最近运行一致，补结构反例。
+
 ## Requirement / Scenario 验收矩阵
 
 | Requirement | Scenario | 任务 | 证据 |

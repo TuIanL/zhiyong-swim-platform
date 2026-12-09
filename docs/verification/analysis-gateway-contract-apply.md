@@ -46,6 +46,57 @@
 - 待负责人决定首版泳姿、机位、指标、诊断和报告结构；PU-5 的个人归属与隐私政策；分析执行位置和云边同步扩展；结果接纳服务身份；Cloud HTTP 绑定、持久化与授权；业务档案模型。
 - ADR 0005 待批准。ES-05、PU-2、PU-3 消费者评审见 Draft PR，独立 Verify 另行执行。
 
+## Verify 修复
+
+本轮以 `d16a753f111c6bbfdf1b09cd912ff5d6e4035db6` 为基线，完成 W1–W5，任务清单共 25/25。修复范围为契约 Schema 和样例、契约文档、根 pytest、任务清单及本报告。[独立 Verify 报告](../../openspec/changes/define-analysis-gateway-contract/verification.md) · [原始探针](../../openspec/changes/define-analysis-gateway-contract/verification-evidence/probes/)
+
+### 修复与回归覆盖
+
+新增 JSON 反例均位于 [examples/invalid](../contracts/analysis-gateway/v1/examples/invalid/)。
+
+| 项目 | 改动 | 新增反例 |
+| --- | --- | --- |
+| W1 | 共用字符串规则拒绝 `://` 和常见绝对路径，覆盖指标字符串值、独立及内嵌错误消息，递归检查扩展对象与数组中的值。指标单位复用 token Schema | `result--value-url`、`result--value-path`、`result--value-windows-path`、`result--unit-url`、`result--extension-path`、`task--error-message-path`、`task--run-error-message-windows-path` |
+| W2 | 个人来源的媒体禁止 `edge_local_file`，扩展任意层级的对象禁止四个场馆键。内存测试逐键检查数组内部路径 | `input-snapshot--personal-edge-media`、`input-snapshot--personal-extension-venue-id` |
+| W3 | 正向夹具与内存反例共用语义检查，逐项断言失败原因 | 事件缺口、序号从 0 开始、终态后迁移、自指重跑、Mock Profile 配 engine 来源、低置信度自动确认、未登记指标键 |
+| W4 | 检查时间范围 `end_ms >= start_ms`。Mock Profile 必须登记构建前缀，运行和结果按前缀检查。合成 Profile 登记 `mock-` | 时间范围倒置、运行及结果未使用 Mock 前缀，均为内存变体 |
+| W5 | 任务和运行只有 `failed` 才能带 `error`，含 `cancelled` 在内的其他状态禁止 `error`。接受与排队阶段的 `latest_run` 缺省或为 `null`，终态带运行对象时要求状态一致 | `task--succeeded-with-error`、`task--cancelled-with-error`、`task--queued-with-run`、`task--terminal-run-state-mismatch`、`task--succeeded-run-with-error` |
+
+共新增 14 份结构反例，19 份合法样例和 31 份非法样例均有 D11 登记。使用现有 AG-M01、AG-M02、AG-M08、AG-M09；9 个条目继续为 `open`。语义反例为内存变体，关联测试使用现有登记标记。
+
+### 修复复跑
+
+| 命令 | 实际输出与结果 |
+| --- | --- |
+| `OPENSPEC_TELEMETRY=0 openspec validate define-analysis-gateway-contract --strict` | `Change 'define-analysis-gateway-contract' is valid`，1 通过、0 跳过 |
+| `OPENSPEC_TELEMETRY=0 openspec validate --specs --strict` | `Totals: 7 passed, 0 failed (7 items)`，0 跳过 |
+| `python -m pytest services/cloud/tests/test_analysis_gateway_contract.py -q` | 进度达 `[100%]`，退出码 0。JUnit 记录 80 通过、0 失败、0 跳过 |
+| `python -m pytest` | `290 passed, 92 skipped, 203 warnings in 32.04s`，退出码 0 |
+| `git diff --check` 及 `git diff --cached --check` | 无输出，退出码 0 |
+| `python -I "$change/verification-evidence/scripts/probe.py" docs/contracts/analysis-gateway/v1 "$out"` | 退出码 0，输出 48 条。下表的 9 个结构探针被拒绝，P11 和 P45 仍通过单独的 Schema 校验 |
+| `python -I /tmp/swim_w_probe_saved.py` | 临时驱动只读原始探针 JSON，先运行同一 Schema，再调用 pytest 的 `validate_result_semantics`。12 个核对项全部拒绝，包括原脚本未生成的 P49 和由语义层拒绝的 P11、P45 |
+
+`change` 指本 Change 目录，`out` 指新建的临时输出目录。补跑前后均读取了版本控制中的原始探针，保留 Verify 报告和证据。根 pytest 的 92 个跳过项为 76 项 PostgreSQL 和 16 项隔离 RustFS 场景。路径模式只识别常见形式，内容脱敏仍属于提供者职责。
+
+### 探针前后对比
+
+| 探针 | W 项 | d16a753 | 修复后 |
+| --- | --- | --- | --- |
+| P03 | W2 | 接受 | Schema 拒绝个人扩展中的场馆键 |
+| P05 | W1 | 接受 | Schema 拒绝指标值中的 URL |
+| P06 | W1 | 接受 | Schema 拒绝指标值中的绝对路径 |
+| P07 | W1 | 接受 | Schema 拒绝单位中的 URL |
+| P08 | W1 | 接受 | Schema 拒绝扩展字符串中的 URL 或路径 |
+| P11（补充） | W4 | 接受 | 语义检查拒绝构建前缀不匹配 |
+| P32 | W5 | 接受 | Schema 拒绝成功任务的 error |
+| P34 | W1 | 接受 | Schema 拒绝错误消息中的绝对路径 |
+| P35 | W5 | 接受 | Schema 拒绝与终态不一致的运行状态 |
+| P36 | W5 | 接受 | Schema 拒绝排队任务含运行对象 |
+| P45 | W4 | 接受 | 语义检查拒绝结束时间早于开始时间 |
+| P49 | W2 | 接受 | Schema 拒绝个人来源的 Edge 媒体 |
+
+修复提交和对应 CI 见 [Draft PR #12 的 Verify 修复](https://github.com/TuIanL/zhiyong-swim-platform/pull/12)。第二轮独立 Verify 待另一会话执行。
+
 ## 仍为 Mock/占位的清单
 
 以下九项均为 `open`。[机器登记表和关联文件](../contracts/analysis-gateway/v1/placeholders.json) · [Notion 跟进卡](https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde)

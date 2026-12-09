@@ -343,6 +343,63 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "source": {
+            "properties": {
+              "kind": {
+                "const": "personal_upload"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        },
+        "required": [
+          "source"
+        ]
+      },
+      "then": {
+        "properties": {
+          "media": {
+            "items": {
+              "properties": {
+                "media_ref_kind": {
+                  "not": {
+                    "const": "edge_local_file"
+                  }
+                }
+              }
+            }
+          },
+          "extensions": {
+            "$ref": "#/$defs/personal_extensions"
+          }
+        }
+      }
     }
-  ]
+  ],
+  "$defs": {
+    "personal_extensions": {
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "site_id",
+            "session_id",
+            "edge_node_id",
+            "device_id"
+          ]
+        }
+      },
+      "items": {
+        "$ref": "#/$defs/personal_extensions"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/personal_extensions"
+      }
+    }
+  }
 }
