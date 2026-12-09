@@ -1,0 +1,405 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.zhiyong.invalid/analysis-gateway/v1/input-snapshot.schema.json",
+  "title": "AnalysisInputSnapshot",
+  "type": "object",
+  "properties": {
+    "contract": {
+      "const": "analysis-gateway"
+    },
+    "contract_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "input_id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "input_revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "created_at": {
+      "$ref": "common.schema.json#/$defs/utc_timestamp"
+    },
+    "source": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "venue_capture"
+            },
+            "tenant_id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "site_id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "session_id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "edge_node_id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "device_id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "capture_id": {
+              "$ref": "common.schema.json#/$defs/id"
+            }
+          },
+          "required": [
+            "kind",
+            "tenant_id",
+            "site_id",
+            "session_id",
+            "edge_node_id",
+            "device_id",
+            "capture_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "personal_upload"
+            },
+            "owner_ref": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+            },
+            "upload_ref": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+            },
+            "workspace_ref": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+            }
+          },
+          "required": [
+            "kind",
+            "owner_ref",
+            "upload_ref"
+          ],
+          "additionalProperties": false,
+          "$comment": "MOCK(AG-M02): PU-5 审批前使用不透明个人归属引用。"
+        }
+      ]
+    },
+    "media": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "media_ref_id": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "media_ref_kind": {
+            "enum": [
+              "cloud_video_asset",
+              "edge_local_file",
+              "personal_upload_file"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "view_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sha256": {
+            "$ref": "common.schema.json#/$defs/sha256"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "container": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "video_codec": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "frame_rate": {
+            "type": "object",
+            "properties": {
+              "num": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "den": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "num",
+              "den"
+            ],
+            "additionalProperties": false
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "media_ref_id",
+          "media_ref_kind",
+          "role",
+          "sha256",
+          "size_bytes",
+          "container",
+          "video_codec",
+          "duration_ms",
+          "frame_rate",
+          "width",
+          "height"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    },
+    "media_alignment": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "single_media",
+            "unaligned",
+            "declared",
+            "verified"
+          ]
+        },
+        "alignment_evidence_ref": {
+          "$ref": "common.schema.json#/$defs/id"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "declared",
+                  "verified"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "alignment_evidence_ref"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "alignment_evidence_ref"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "subject_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+      },
+      "$comment": "MOCK(AG-M09): 业务档案落地前使用不透明主体引用。"
+    },
+    "extensions": {
+      "$ref": "common.schema.json#/$defs/extensions"
+    }
+  },
+  "required": [
+    "contract",
+    "contract_version",
+    "input_id",
+    "input_revision",
+    "created_at",
+    "source",
+    "media",
+    "media_alignment"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "media": {
+            "minItems": 2
+          }
+        },
+        "required": [
+          "media"
+        ]
+      },
+      "then": {
+        "properties": {
+          "media_alignment": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "unaligned",
+                  "declared",
+                  "verified"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        },
+        "required": [
+          "media_alignment"
+        ]
+      },
+      "else": {
+        "properties": {
+          "media_alignment": {
+            "properties": {
+              "status": {
+                "const": "single_media"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        },
+        "required": [
+          "media_alignment"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "media_alignment": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "declared",
+                  "verified"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        },
+        "required": [
+          "media_alignment"
+        ]
+      },
+      "then": {
+        "properties": {
+          "media": {
+            "items": {
+              "properties": {
+                "view_label": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                }
+              },
+              "required": [
+                "role",
+                "view_label"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "source": {
+            "properties": {
+              "kind": {
+                "const": "personal_upload"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        },
+        "required": [
+          "source"
+        ]
+      },
+      "then": {
+        "properties": {
+          "media": {
+            "items": {
+              "properties": {
+                "media_ref_kind": {
+                  "not": {
+                    "const": "edge_local_file"
+                  }
+                }
+              }
+            }
+          },
+          "extensions": {
+            "$ref": "#/$defs/personal_extensions"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "personal_extensions": {
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "site_id",
+            "session_id",
+            "edge_node_id",
+            "device_id"
+          ]
+        }
+      },
+      "items": {
+        "$ref": "#/$defs/personal_extensions"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/personal_extensions"
+      }
+    }
+  }
+}

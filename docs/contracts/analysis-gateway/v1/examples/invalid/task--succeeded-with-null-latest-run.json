@@ -1,0 +1,17 @@
+{
+  "contract": "analysis-gateway",
+  "contract_version": 1,
+  "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+  "input": {
+    "input_id": "00000000-0000-0000-0000-000000000001",
+    "input_revision": 1
+  },
+  "analysis_profile": {
+    "profile_id": "mock.synthetic",
+    "profile_version": 1
+  },
+  "created_at": "2026-12-08T10:00:00Z",
+  "updated_at": "2026-12-08T10:00:00Z",
+  "state": "succeeded",
+  "latest_run": null
+}

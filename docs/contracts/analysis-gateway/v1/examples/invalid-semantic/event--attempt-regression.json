@@ -1,0 +1,100 @@
+[
+  {
+    "contract": "analysis-gateway",
+    "contract_version": 1,
+    "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+    "sequence": 1,
+    "occurred_at": "2026-12-08T10:00:00Z",
+    "type": "state_changed",
+    "state": "accepted"
+  },
+  {
+    "contract": "analysis-gateway",
+    "contract_version": 1,
+    "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+    "sequence": 2,
+    "occurred_at": "2026-12-08T10:00:00Z",
+    "type": "state_changed",
+    "state": "queued"
+  },
+  {
+    "contract": "analysis-gateway",
+    "contract_version": 1,
+    "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+    "sequence": 3,
+    "occurred_at": "2026-12-08T10:00:00Z",
+    "type": "state_changed",
+    "state": "running"
+  },
+  {
+    "contract": "analysis-gateway",
+    "contract_version": 1,
+    "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+    "sequence": 4,
+    "occurred_at": "2026-12-08T10:00:00Z",
+    "type": "run_started",
+    "payload": {
+      "analysis_run_id": "00000000-0000-0000-0000-00000000003d",
+      "attempt": 1
+    }
+  },
+  {
+    "contract": "analysis-gateway",
+    "contract_version": 1,
+    "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+    "sequence": 5,
+    "occurred_at": "2026-12-08T10:00:00Z",
+    "type": "progress",
+    "progress": {
+      "stage": "detect",
+      "fraction": 0.5
+    }
+  },
+  {
+    "contract": "analysis-gateway",
+    "contract_version": 1,
+    "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+    "sequence": 6,
+    "occurred_at": "2026-12-08T10:00:00Z",
+    "type": "run_finished",
+    "payload": {
+      "analysis_run_id": "00000000-0000-0000-0000-00000000003d",
+      "attempt": 1,
+      "state": "failed"
+    }
+  },
+  {
+    "contract": "analysis-gateway",
+    "contract_version": 1,
+    "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+    "sequence": 7,
+    "occurred_at": "2026-12-08T10:00:00Z",
+    "type": "run_started",
+    "payload": {
+      "analysis_run_id": "00000000-0000-0000-0000-00000000003f",
+      "attempt": 1
+    }
+  },
+  {
+    "contract": "analysis-gateway",
+    "contract_version": 1,
+    "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+    "sequence": 8,
+    "occurred_at": "2026-12-08T10:00:00Z",
+    "type": "run_finished",
+    "payload": {
+      "analysis_run_id": "00000000-0000-0000-0000-00000000003f",
+      "attempt": 1,
+      "state": "succeeded"
+    }
+  },
+  {
+    "contract": "analysis-gateway",
+    "contract_version": 1,
+    "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+    "sequence": 9,
+    "occurred_at": "2026-12-08T10:00:00Z",
+    "type": "state_changed",
+    "state": "succeeded"
+  }
+]

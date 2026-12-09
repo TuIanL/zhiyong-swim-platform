@@ -22,7 +22,7 @@
 
 - 各模块拥有自己的持久化和迁移。跨模块通过版本化 API、DTO、JSON Schema 或事件交互。禁止直接读写对方数据库或导入对方的 ORM、内部服务和数据库 Session。
 - 现有 [Cloud 契约与 OpenAPI 快照](../contracts/) 保持原位置。实际出现多个机器消费者时，才考虑 `packages/contracts/`。每个契约指定唯一源文件，生成的快照记录生成来源和校验方式。
-- 项目负责人维护统一分析引擎和协议。Venue Capture 和 Personal Upload 使用各自的来源适配器，经统一分析任务、结果和报告接口交互。个人来源保留其真实归属，禁止伪造 Site、Camera 或 EdgeNode。
+- 项目负责人维护 [AnalysisGateway v1](../contracts/analysis-gateway-v1.md)，Cloud 与统一分析引擎为未来提供者。Edge Runtime ES-05 使用场馆来源适配器、任务生命周期与结果信封；Personal Workbench PU-2 使用个人来源适配器和任务操作，PU-3 使用结果信封、历史及重跑语义。个人来源保留真实归属，禁止伪造 Site、Camera 或 EdgeNode。
 - 契约变更从根级 OpenSpec 提案开始。列明提供者、消费者、版本与兼容窗口、迁移和回退安排、验收场景；取得双方评审后再发布契约并推进实现。Verify 记录实际消费者测试和 strict 结果，按约定同步主规格并归档历史。
 
 ## CI 扩展方案
@@ -36,6 +36,7 @@
 | `apps/venue-console/**` | Venue Console lint、类型、构建与 E2E |
 | `apps/personal-workbench/**` | Personal Workbench 上传、来源适配、Mock Analysis Gateway 与 E2E |
 | `deploy/venue/**`、`deploy/personal/**`、`deploy/dev/**` | 对应部署验证及受影响模块的组合测试。场馆部署验证同时检查个人工作台的隔离 |
+| `docs/contracts/analysis-gateway-v1.md`、`docs/contracts/analysis-gateway/v1/**` | 一致性测试在现有 Cloud `test` Job 的根 pytest 中运行；消费者实现按契约映射增设自身验证 |
 | `docs/contracts/**`、将来的 `packages/contracts/**` | 按契约与消费者映射运行提供者及全部受影响消费者的契约测试 |
 | 根 CI、公共构建边界或未能判定模块的变更 | 保守运行所有已接入的检查 |
 

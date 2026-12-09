@@ -1,0 +1,23 @@
+{
+ "contract": "analysis-gateway",
+ "contract_version": 1,
+ "idempotency_key": "00000000-0000-0000-0000-000000000032",
+ "input": {
+  "input_id": "00000000-0000-0000-0000-000000000001",
+  "input_revision": 1
+ },
+ "analysis_profile": {
+  "profile_id": "mock.synthetic",
+  "profile_version": 1
+ },
+ "parameters": {
+  "stroke": "freestyle"
+ },
+ "requested_outputs": [
+  "metrics",
+  "diagnostics",
+  "evidence",
+  "report_data"
+ ],
+ "rerun_of_task_id": null
+}
