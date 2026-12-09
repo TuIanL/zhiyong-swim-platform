@@ -1,0 +1,9 @@
+{
+  "contract": "analysis-gateway",
+  "contract_version": 1,
+  "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+  "sequence": 9,
+  "occurred_at": "2026-12-08T10:00:00Z",
+  "type": "state_changed",
+  "state": "succeeded"
+}

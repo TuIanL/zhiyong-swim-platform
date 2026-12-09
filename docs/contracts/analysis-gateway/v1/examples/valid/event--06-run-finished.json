@@ -5,5 +5,9 @@
   "sequence": 6,
   "occurred_at": "2026-12-08T10:00:00Z",
   "type": "run_finished",
-  "state": "succeeded"
+  "payload": {
+    "analysis_run_id": "00000000-0000-0000-0000-00000000003d",
+    "attempt": 1,
+    "state": "failed"
+  }
 }

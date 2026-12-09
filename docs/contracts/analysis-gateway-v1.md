@@ -10,7 +10,7 @@ Venue Capture 与 Personal Upload 经各自的来源适配器提交同一种分�
 | `get_task` | `analysis_task_id` | 当前任务及可用的 `latest_run` 摘要 |
 | `list_events` | `analysis_task_id`、`after_sequence` | [AnalysisEvent](analysis-gateway/v1/event.schema.json) 列表；从序号 1 开始，传 0 从头读取，只返回游标之后的事件 |
 | `cancel` | `analysis_task_id`、脱敏的 `reason` | 当前任务。运行中提交取消请求，执行方确认停止后进入 `cancelled`。确认前若已成功则保留 `succeeded`，对终态重复取消幂等返回原状态 |
-| `get_result` | `analysis_task_id` | 仅成功任务可读 [AnalysisResult](analysis-gateway/v1/result.schema.json)。其余状态返回 `result_not_available` |
+| `get_result` | `analysis_task_id` | 返回成功任务的 `latest_run` 对应的 [AnalysisResult](analysis-gateway/v1/result.schema.json)。其余状态返回 `result_not_available` |
 
 `rerun_of_task_id` 可选。重跑使用新幂等键、新任务 ID；旧任务、运行与结果保留且可继续查询。新任务与旧任务各自保留运行及结果的版本清单。
 
@@ -33,11 +33,19 @@ accepted ──> queued ──> running ──> succeeded
     └───────────┴──────────┴───────> failed | cancelled
 ```
 
-禁止回退或改变终态；非法迁移返回 `invalid_state_transition`。任务和运行只有在 `failed` 时才须附 `error`。其他状态（含 `cancelled`）禁止带 `error`。取消原因通过 `cancel` 的 `reason` 提交。一个任务可有多次执行方内部重试，`attempt` 递增并保留历史，每次运行携带完整 `VersionManifest`。
+禁止回退或改变终态；非法迁移返回 `invalid_state_transition`。任务和运行只有在 `failed` 时才须附 `error`。其他状态（含 `cancelled`）禁止带 `error`。取消原因通过 `cancel` 的 `reason` 提交。每次运行携带完整 `VersionManifest`。
 
-`accepted` 或 `queued` 的 `latest_run` 缺省或为 `null`。终态任务带最近运行对象时，`latest_run.state` 必须等于任务状态。任务在开始运行前即失败或取消时，最近运行仍可缺省或为 `null`。
+`accepted` 或 `queued` 的 `latest_run` 缺省或为 `null`。`succeeded` 必须带 `latest_run` 对象，且其状态为 `succeeded`。`failed` 仅在任何运行开始前失败时可省略 `latest_run` 或设为 `null`，例如任务因输入未就绪而被拒。开始运行后失败须返回状态为 `failed` 的最近运行。取消任务携带最近运行对象时，其状态须为 `cancelled`。
 
-`state_changed` 事件记录任务状态；`progress` 记录阶段和 0–1 进度；`run_started`、`run_finished` 记录执行事实。每任务的 `sequence` 连续递增，重放同序号的内容一致。消费者发现缺口须重新拉取，等待缺失事件后才推进本地状态。
+`state_changed` 的 `state` 记录任务状态，`progress` 记录阶段和 0–1 进度。每任务的 `sequence` 连续递增，重放同序号的内容一致。消费者发现缺口须重新拉取，等待缺失事件后才推进本地状态。
+
+### 重试与运行关联
+
+同一任务的第一次执行使用 `attempt = 1`。上一次运行结束后如需重试，执行方分配新的 `analysis_run_id`，并把 `attempt` 加 1。旧尝试的事件保留在原任务的序列中。
+
+`run_started` 与 `run_finished` 的 `payload` 均含 `analysis_run_id` 与 `attempt`。`run_finished.payload.state` 为该运行的终态 `succeeded`、`failed` 或 `cancelled`。该结束事件须与同任务中先前开始的同一运行配对，运行 ID 和尝试号一致。
+
+消费者用事件中的 `analysis_run_id` 关联运行记录，收到运行事件后用 `get_task` 返回的 `latest_run` 刷新任务。摘要须匹配最近一次结束的运行，或较晚开始且仍在执行的运行。`get_result` 只返回成功任务的 `latest_run` 对应结果。结果通过 `analysis_task_id` 关联任务，其 `VersionManifest` 应与该运行一致。
 
 ## 结果信封与版本清单
 
@@ -102,6 +110,6 @@ Cloud 持有分析任务分派和结果接纳、发布版本与读权限的权�
 
 以 [placeholders.json](analysis-gateway/v1/placeholders.json) 为唯一权威登记表，按 [登记说明](analysis-gateway/v1/placeholders.md) 管理。代码、配置、文档和界面文案中的 Mock、占位都使用同一登记 ID。Python 使用 `# MOCK(AG-Mnn): 原因`，Markdown 使用 `MOCK(AG-Mnn)`，JS/TS 使用 `// MOCK(AG-Mnn): 原因`。无法写注释的 JSON 配置和样例填写登记项的 `example_files`。
 
-新增前先登记内容、原因、替换目标、退出条件、归属及跟进任务，再落地标记。达到退出条件时清理活动标记与样例路径，更新为 `replaced`；取消的条目更新为 `dropped`。归档与登记说明可保留历史记录。根 pytest 检查未登记标记、开放条目跟进信息、已替换标记残留及样例路径。扫描覆盖仓库文本文件，排除 Git 元数据、依赖目录、虚拟环境、二进制及 Git 忽略的根 `var/` 本地运行数据。Edge 与 Workbench 使用同一标记与登记表。
+新增前先登记内容、原因、替换目标、退出条件、归属及跟进任务，再落地标记。达到退出条件时清理活动标记及过期样例路径，更新为 `replaced`。保留测试夹具时，须在相应条目的 `retained_test_paths` 中登记含 `tests/` 独立路径段的仓库相对目录前缀。只有登记的测试目录、OpenSpec Change 历史和登记说明可以保留已替换条目的标记。取消的条目更新为 `dropped`。根 pytest 检查未登记标记、开放条目跟进信息、已替换标记残留及样例路径。扫描覆盖仓库文本文件，排除 Git 元数据、依赖目录、虚拟环境、二进制及 Git 忽略的根 `var/` 本地运行数据。Edge 与 Workbench 使用同一标记与登记表。
 
 界面或报告展示 `provenance.kind = mock` 的结果须标出“Mock / 非真实分析”及对应登记 ID。里程碑评审和归档时核对开放条目数量及负责人。 [Notion 跟进卡](https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde)

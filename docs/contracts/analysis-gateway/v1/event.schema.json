@@ -53,6 +53,30 @@
     },
     "extensions": {
       "$ref": "common.schema.json#/$defs/extensions"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "analysis_run_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "state": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "cancelled"
+          ]
+        }
+      },
+      "required": [
+        "analysis_run_id",
+        "attempt"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [
@@ -97,6 +121,64 @@
         "required": [
           "progress"
         ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "run_started",
+              "run_finished"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "payload"
+        ],
+        "properties": {
+          "state": false
+        }
+      },
+      "else": {
+        "properties": {
+          "payload": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "run_finished"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "state"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "payload": {
+            "properties": {
+              "state": false
+            }
+          }
+        }
       }
     }
   ]

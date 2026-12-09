@@ -15,6 +15,11 @@
       },
       "status": "open",
       "example_files": [
+        "docs/contracts/analysis-gateway/v1/examples/invalid-semantic/event--attempt-regression.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid-semantic/event--finish-without-start.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/event--run-finished-without-attempt.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/event--run-finished-without-terminal-state.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/event--run-started-without-run-id.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--available-without-value.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--blocked-without-reason.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--extension-key-path.json",
@@ -32,11 +37,14 @@
         "docs/contracts/analysis-gateway/v1/examples/invalid/submit-request--unknown-profile.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/task--cancelled-with-error.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/task--error-message-path.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/task--failed-with-succeeded-latest-run.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/task--failed-without-error.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/task--queued-with-run.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/task--run-error-message-windows-path.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/task--succeeded-run-with-error.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/task--succeeded-with-error.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/task--succeeded-with-null-latest-run.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/task--succeeded-without-latest-run.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/task--terminal-run-state-mismatch.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/event--01-state-changed.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/event--02-state-changed.json",
@@ -44,11 +52,14 @@
         "docs/contracts/analysis-gateway/v1/examples/valid/event--04-run-started.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/event--05-progress.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/event--06-run-finished.json",
-        "docs/contracts/analysis-gateway/v1/examples/valid/event--07-state-changed.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/event--07-run-started.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/event--08-run-finished.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/event--09-state-changed.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/result--mock-success.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/submit-request--mock.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/task--accepted.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/task--cancelled.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/task--failed-before-run.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/task--failed-quality-gate-blocked.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/task--queued.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/task--rerun.json",
@@ -81,14 +92,17 @@
       "summary": "Personal Workbench 使用 MockAnalysisGateway",
       "reason": "真实分析引擎与 Cloud 接口尚不存在",
       "replacement": "真实 AnalysisGateway 适配",
-      "exit_criteria": "PU-4 接入真实提供者，Mock 仅留在测试目录",
+      "exit_criteria": "PU-4 接入真实提供者并移除活动 Mock 标记。仅 apps/personal-workbench/tests/ 中已登记路径内的测试夹具可保留原标记。",
       "owner": "ES-09 PU-4（Mike）",
       "follow_up": {
         "task": "ES-09 PU-4：接入真实分析提供者",
         "notion_url": "https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde"
       },
       "status": "open",
-      "example_files": []
+      "example_files": [],
+      "retained_test_paths": [
+        "apps/personal-workbench/tests/"
+      ]
     },
     {
       "id": "AG-M04",

@@ -122,6 +122,34 @@
 
 修复 head 和 CI 见 [Draft PR #12 的第二轮 Verify 修复](https://github.com/TuIanL/zhiyong-swim-platform/pull/12)。独立复核待另一会话执行。
 
+## 对接方评审修复
+
+以 `9199ebb5a6d791a68e603cc5935ec476f37b16ef` 为基线完成 M1、M2。OpenSpec 任务 29/29。[Mike 的对接方评审](https://github.com/TuIanL/zhiyong-swim-platform/pull/12#issuecomment-7538306524)
+
+### 改动与样例
+
+| 项目 | 改动 | 样例及回归依据 |
+| --- | --- | --- |
+| M1 | `succeeded` 必须返回状态为 `succeeded` 的运行摘要。失败发生于任何运行开始前时，摘要可缺省或为 `null`。执行后失败时，摘要须匹配最近失败的运行。运行事件的 `payload` 携带运行 ID 与尝试号，结束事件还携带运行终态 | `task--failed-before-run.json` 验证执行前失败。更新第 04、06 条运行事件，增加第 07、08 条重试运行事件，成功状态事件顺延为第 09 条。成功任务与结果引用第二次尝试及其版本清单 |
+| M1 | 根 pytest 核对尝试从 1 递增、重试换 ID、结束事件与开始事件配对、大于零的整数尝试号，以及运行中和终态快照与最近运行事件的关联 | 结构反例为 `task--succeeded-without-latest-run.json`、`task--succeeded-with-null-latest-run.json`、`task--failed-with-succeeded-latest-run.json`、`event--run-started-without-run-id.json`、`event--run-finished-without-attempt.json`、`event--run-finished-without-terminal-state.json`。语义反例为 `event--attempt-regression.json`、`event--finish-without-start.json`。另有摘要与事件不一致及结束尝试号不匹配的内存回归用例 |
+| M2 | 新增每项可选的 `retained_test_paths`。相对目录前缀须包含独立的 `tests/` 段并以 `/` 结尾。按路径段匹配，允许已登记目录中的测试夹具保留原标记。AG-M03 登记 `apps/personal-workbench/tests/`，退出条件和 D11 说明同步 | 在临时目录模拟 `replaced`。登记目录内的测试夹具通过，源码、相似前缀及未登记的测试目录触发残留错误。缺少 `tests/` 段、绝对或含目录穿越的前缀由 Schema 拒绝 |
+
+成功任务的 `get_result` 仍按任务 ID 查询，其结果对应 `latest_run`，结果信封继续用 `analysis_task_id` 与该运行的 `VersionManifest` 关联。消费者用运行事件的 ID 更新执行记录，以 `get_task` 提供的摘要刷新任务。旧尝试的事件保留。
+
+新增和迁移的合成样例路径已在 AG-M01 登记。共 22 份合法样例、39 份结构反例、2 份语义反例，全部登记。AG-M03 仍为 `open`，AG-M04 的退出条件沿用原登记。M2 的已替换条目标记保留例外记录在 D11 与登记说明，当前 Spec Delta 的残留场景仍为原表述。
+
+### 验证结果
+
+| 命令 | 实际输出与结果 |
+| --- | --- |
+| `OPENSPEC_TELEMETRY=0 openspec validate define-analysis-gateway-contract --strict` | `Change 'define-analysis-gateway-contract' is valid`，1 通过、0 跳过 |
+| `OPENSPEC_TELEMETRY=0 openspec validate --specs --strict` | `Totals: 7 passed, 0 failed (7 items)`，0 跳过 |
+| `python -m pytest services/cloud/tests/test_analysis_gateway_contract.py -q` | 进度达 `[100%]`，退出码 0。JUnit 记录 139 通过、0 失败、0 跳过 |
+| `python -m pytest` | `349 passed, 92 skipped, 203 warnings in 27.80s`，退出码 0 |
+| `git diff --check` 和 `git diff --cached --check` | 无输出，退出码 0 |
+
+根 pytest 跳过 76 项 PostgreSQL 专属场景和 16 项隔离 RustFS 场景。修复 head 和 CI 见 [Draft PR #12 对接方评审修复](https://github.com/TuIanL/zhiyong-swim-platform/pull/12)。独立复核待另一会话执行。
+
 ## 仍为 Mock/占位的清单
 
 以下九项均为 `open`。[机器登记表和关联文件](../contracts/analysis-gateway/v1/placeholders.json) · [Notion 跟进卡](https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde)

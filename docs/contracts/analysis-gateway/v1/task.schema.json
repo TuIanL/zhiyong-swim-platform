@@ -132,9 +132,13 @@
               "state": {
                 "const": "succeeded"
               }
-            }
+            },
+            "type": "object"
           }
-        }
+        },
+        "required": [
+          "latest_run"
+        ]
       }
     },
     {

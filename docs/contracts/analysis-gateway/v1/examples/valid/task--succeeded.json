@@ -14,8 +14,8 @@
   "updated_at": "2026-12-08T10:00:00Z",
   "state": "succeeded",
   "latest_run": {
-    "analysis_run_id": "00000000-0000-0000-0000-00000000003d",
-    "attempt": 1,
+    "analysis_run_id": "00000000-0000-0000-0000-00000000003f",
+    "attempt": 2,
     "started_at": "2026-12-08T10:00:00Z",
     "version_manifest": {
       "pipeline": {
@@ -27,7 +27,7 @@
       "metrics_schema_version": "mock-1",
       "diagnostics_rule_version": "mock-1",
       "report_schema_version": "mock-1",
-      "engine_build": "mock-gateway/0.1.0",
+      "engine_build": "mock-gateway/0.1.1",
       "provenance": {
         "kind": "mock"
       }

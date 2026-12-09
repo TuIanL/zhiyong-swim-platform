@@ -5,5 +5,8 @@
   "sequence": 4,
   "occurred_at": "2026-12-08T10:00:00Z",
   "type": "run_started",
-  "state": "running"
+  "payload": {
+    "analysis_run_id": "00000000-0000-0000-0000-00000000003d",
+    "attempt": 1
+  }
 }

@@ -79,6 +79,15 @@
               "pattern": "^(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_.-]+\\.json$"
             },
             "uniqueItems": true
+          },
+          "retained_test_paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?:(?!\\.{1,2}/)[A-Za-z0-9_.-]+/)*tests/(?:(?!\\.{1,2}/)[A-Za-z0-9_.-]+/)*(?![\\s\\S])",
+              "description": "仓库根目录相对的目录前缀，必须含 tests/ 路径段并以 / 结尾。"
+            },
+            "uniqueItems": true
           }
         },
         "required": [

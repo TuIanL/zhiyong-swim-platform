@@ -1,0 +1,12 @@
+{
+  "contract": "analysis-gateway",
+  "contract_version": 1,
+  "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+  "sequence": 8,
+  "occurred_at": "2026-12-08T10:00:00Z",
+  "type": "run_finished",
+  "payload": {
+    "analysis_run_id": "00000000-0000-0000-0000-00000000003f",
+    "attempt": 2
+  }
+}

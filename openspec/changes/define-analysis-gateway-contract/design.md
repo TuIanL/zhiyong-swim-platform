@@ -203,6 +203,6 @@ accepted ──> queued ──> running ──> succeeded
 
 - **登记表**：[mock-register.md](mock-register.md) 为本 Change 的人读版本；Apply 时生成机器可读的 `docs/contracts/analysis-gateway/v1/placeholders.json`（唯一权威）与同名说明。每条记录含：ID（`AG-Mnn`）、内容、为什么是 Mock/占位、替换为什么、退出条件、负责模块与 Notion 任务、状态（`open` / `replaced` / `dropped`）。
 - **代码与文档标记**：任何 Mock 或占位实现、样例、配置、UI 文案都 MUST 带 `MOCK(AG-Mnn)` 标记，按文件类型写作 `# MOCK(AG-M01): …`、`// MOCK(AG-M03): …` 或 Markdown 中的 `` `MOCK(AG-M02)` ``。JSON 样例无法注释时，在登记表的 `example_files` 中列出文件路径。
-- **自动检查**：一致性测试扫描仓库文本文件，凡出现 `MOCK(AG-…)` 的 ID 都 MUST 存在于登记表；`open` 状态条目 MUST 有替换计划与 Notion 任务；`replaced` 条目在仓库中 MUST 不再出现对应标记。新增 Mock 而不登记会让 CI 失败。
+- **自动检查**：一致性测试扫描仓库文本文件，凡出现 `MOCK(AG-…)` 的 ID 都 MUST 存在于登记表；`open` 状态条目 MUST 有替换计划与 Notion 任务；`replaced` 条目的标记只能保留在 `retained_test_paths` 登记的测试目录、OpenSpec Change 历史和登记说明中。新增 Mock 而不登记会让 CI 失败。
 - **运行时可见**：`provenance.kind = mock` 的结果在任何界面或报告中 MUST 显示“Mock / 非真实分析”标识，并附登记 ID。
 - **Notion 跟进**：建立「替换 AnalysisGateway Mock 与占位项」任务卡，正文镜像登记表；每次 Archive 或里程碑评审时核对 `open` 条目数量与负责人。

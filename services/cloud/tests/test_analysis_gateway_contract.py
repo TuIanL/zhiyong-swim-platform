@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = ROOT / "docs/contracts/analysis-gateway/v1"
 VALID = sorted((CONTRACT / "examples/valid").glob("*.json"))
 INVALID = sorted((CONTRACT / "examples/invalid").glob("*.json"))
+INVALID_EVENT_HISTORIES = sorted((CONTRACT / "examples/invalid-semantic").glob("event--*.json"))
 
 # 文件名的后缀声明失败原因。校验位置、规则及被拒绝的字段，避免接受无关失败。
 EXPECTED_SCHEMA_ERRORS = {
@@ -51,8 +52,18 @@ EXPECTED_SCHEMA_ERRORS = {
     "queued-with-run": (("latest_run",), "type", "'null'"),
     "terminal-run-state-mismatch": (("latest_run", "state"), "const", "'succeeded'"),
     "succeeded-run-with-error": (("latest_run",), "not", "{'required': ['error']}"),
+    "succeeded-without-latest-run": ((), "required", "latest_run"),
+    "succeeded-with-null-latest-run": (("latest_run",), "type", "'object'"),
+    "failed-with-succeeded-latest-run": (("latest_run", "state"), "const", "'failed'"),
+    "run-started-without-run-id": (("payload",), "required", "analysis_run_id"),
+    "run-finished-without-attempt": (("payload",), "required", "attempt"),
+    "run-finished-without-terminal-state": (("payload",), "required", "state"),
 }
 PROFILE_ERRORS = {"unknown-profile", "bad-parameters"}
+EVENT_HISTORY_ERRORS = {
+    "attempt-regression": "运行 attempt 必须从 1 开始逐次加 1",
+    "finish-without-start": "run_finished 缺少同一 analysis_run_id 的 run_started",
+}
 TRANSITIONS = {
     "accepted": {"queued", "failed", "cancelled"},
     "queued": {"running", "failed", "cancelled"},
@@ -205,7 +216,38 @@ def validate_event_history(events):
     transitions = [event["state"] for event in events if event["type"] == "state_changed"]
     for old, new in zip(transitions, transitions[1:]):
         assert new in TRANSITIONS[old], f"非法状态迁移 {old} → {new}"
-    assert transitions[-1] in {"succeeded", "failed", "cancelled"}, "样例须包含完整生命周期"
+
+    started_ids = set()
+    latest = None
+    for event in events:
+        if event["type"] == "run_started":
+            run = event["payload"]
+            assert run["analysis_run_id"] not in started_ids, "重试必须分配新的 analysis_run_id"
+            expected_attempt = 1 if latest is None else latest["attempt"] + 1
+            assert run["attempt"] == expected_attempt, "运行 attempt 必须从 1 开始逐次加 1"
+            assert latest is None or latest["state"] != "running", "上一运行结束后才能重试"
+            started_ids.add(run["analysis_run_id"])
+            latest = {**run, "state": "running"}
+        elif event["type"] == "run_finished":
+            run = event["payload"]
+            assert run["analysis_run_id"] in started_ids, "run_finished 缺少同一 analysis_run_id 的 run_started"
+            assert latest["state"] == "running", "run_finished 必须结束进行中的运行"
+            for field in ("analysis_run_id", "attempt"):
+                assert run[field] == latest[field], f"run_finished 的 {field} 与进行中的运行不一致"
+            latest = run
+    return latest
+
+
+def validate_task_run_history(task, events):
+    assert all(event["analysis_task_id"] == task["analysis_task_id"] for event in events), "事件不属于此任务"
+    expected = validate_event_history(events)
+    summary = task.get("latest_run")
+    if expected is None:
+        assert summary is None, "未开始运行的任务不能带 latest_run"
+        return
+    assert summary is not None, "已开始运行的任务必须带 latest_run"
+    for field in ("analysis_run_id", "attempt", "state"):
+        assert summary[field] == expected[field], f"latest_run.{field} 与最近运行事件不一致"
 
 
 @pytest.fixture
@@ -214,13 +256,89 @@ def example_events():
     return [read_json(path) for path in VALID if path.name.startswith("event--")]
 
 
-def test_example_event_histories(example_events):
+def test_example_event_histories(example_events, example_succeeded_task):
     events_by_task = defaultdict(list)
     for event in example_events:
         events_by_task[event["analysis_task_id"]].append(event)
     assert events_by_task
     for events in events_by_task.values():
         validate_event_history(events)
+        assert events[-1]["type"] == "state_changed"
+        assert not TRANSITIONS[events[-1]["state"]], "样例须包含完整生命周期"
+    validate_task_run_history(example_succeeded_task, events_by_task[example_succeeded_task["analysis_task_id"]])
+
+
+def test_running_task_resolves_latest_start(example_events):
+    # MOCK(AG-M01): 合成任务在第一轮运行开始后的快照。
+    task = read_json(CONTRACT / "examples/valid/task--running.json")
+    first_finish = next(index for index, event in enumerate(example_events) if event["type"] == "run_finished")
+    validate_task_run_history(task, example_events[:first_finish])
+
+
+def test_failed_before_run_has_no_latest_run(example_events, validators):
+    # MOCK(AG-M01): 输入不可用时，合成任务可在执行前直接失败。
+    task = read_json(CONTRACT / "examples/valid/task--failed-before-run.json")
+    accepted = {**example_events[0], "analysis_task_id": task["analysis_task_id"]}
+    failed = {**accepted, "sequence": 2, "state": "failed"}
+    for event in (accepted, failed):
+        validators["event"].validate(event)
+    validate_task_run_history(task, [accepted, failed])
+
+
+def test_failed_after_run_cannot_omit_summary(example_events, validators):
+    # MOCK(AG-M01): 在第一次合成运行失败后，构造缺少摘要的失败快照。
+    task = read_json(CONTRACT / "examples/valid/task--failed-before-run.json")
+    first_finish = next(index for index, event in enumerate(example_events) if event["type"] == "run_finished")
+    events = [{**event, "analysis_task_id": task["analysis_task_id"]} for event in example_events[:first_finish + 1]]
+    events.append({**events[0], "sequence": len(events) + 1, "state": "failed"})
+    validators["task"].validate(task)
+    with pytest.raises(AssertionError, match="已开始运行的任务必须带 latest_run"):
+        validate_task_run_history(task, events)
+
+
+@pytest.mark.parametrize("field", ["analysis_run_id", "attempt", "state"])
+def test_task_summary_must_match_retry_events(example_events, example_succeeded_task, field):
+    task = example_succeeded_task
+    first_finish = next(event["payload"] for event in example_events if event["type"] == "run_finished")
+    task["latest_run"][field] = first_finish[field]
+    with pytest.raises(AssertionError, match=re.escape(f"latest_run.{field} 与最近运行事件不一致")):
+        validate_task_run_history(task, example_events)
+
+
+def test_invalid_event_history_coverage():
+    assert {path.stem.split("--")[1] for path in INVALID_EVENT_HISTORIES} == EVENT_HISTORY_ERRORS.keys()
+
+
+@pytest.mark.parametrize("path", INVALID_EVENT_HISTORIES, ids=lambda path: path.stem)
+def test_invalid_event_histories(path, validators):
+    events = read_json(path)
+    for event in events:
+        validators["event"].validate(event)
+    reason = EVENT_HISTORY_ERRORS[path.stem.split("--")[1]]
+    with pytest.raises(AssertionError, match=re.escape(reason)):
+        validate_event_history(events)
+
+
+@pytest.mark.parametrize(("event_type", "field", "value", "rule"), [
+    ("run_started", "attempt", 0, "minimum"),
+    ("run_finished", "attempt", 1.5, "type"),
+    ("run_finished", "state", "running", "enum"),
+])
+def test_run_event_payload_constraints(example_events, validators, event_type, field, value, rule):
+    event = next(event for event in example_events if event["type"] == event_type)
+    event["payload"][field] = value
+    with pytest.raises(ValidationError) as failure:
+        validators["event"].validate(event)
+    assert tuple(failure.value.absolute_path) == ("payload", field)
+    assert failure.value.validator == rule
+
+
+def test_run_finish_must_match_start_attempt(example_events, validators):
+    last_finish = next(event for event in reversed(example_events) if event["type"] == "run_finished")
+    last_finish["payload"]["attempt"] -= 1
+    validators["event"].validate(last_finish)
+    with pytest.raises(AssertionError, match="run_finished 的 attempt 与进行中的运行不一致"):
+        validate_event_history(example_events)
 
 
 def test_event_history_rejects_gap(example_events, validators):
@@ -357,7 +475,7 @@ def test_personal_extension_rejects_venue_key_inside_array(key, validators):
 @pytest.mark.parametrize("state", ["accepted", "queued", "failed", "cancelled"])
 def test_task_without_run_accepts_explicit_null(state, validators):
     # MOCK(AG-M01): 复用不同阶段的合成任务夹具。
-    name = "failed-quality-gate-blocked" if state == "failed" else state
+    name = "failed-before-run" if state == "failed" else state
     task = read_json(CONTRACT / f"examples/valid/task--{name}.json")
     task["latest_run"] = None
     validators["task"].validate(task)
@@ -397,8 +515,12 @@ def check_mock_tracking(root, document, registry_validator):
     for path, markers in repository_text_files(root):
         for marker in sorted(markers):
             assert marker in by_id, f"未登记 ID {marker}: {path}"
+            entry = by_id[marker]
             historical = path.parts[:2] == ("openspec", "changes") or path == REGISTER_GUIDE
-            assert historical or by_id[marker]["status"] != "replaced", f"已替换 ID {marker} 残留: {path}"
+            if entry["status"] == "replaced" and not historical:
+                assert any(path.is_relative_to(prefix) for prefix in entry.get("retained_test_paths", [])), (
+                    f"已替换 ID {marker} 残留: {path}"
+                )
 
 
 def test_repository_mock_tracking(validators):
@@ -449,3 +571,46 @@ def test_mock_tracking_allows_replaced_markers_in_history(tmp_path, validators):
         path.parent.mkdir(parents=True)
         path.write_text(f"MOCK({entry['id']})\n", encoding="utf-8")
     check_mock_tracking(tmp_path, document, validators["placeholders"])
+
+
+@pytest.fixture
+def replaced_workbench_registration():
+    document = read_json(CONTRACT / "placeholders.json")
+    entry = next(item for item in document["placeholders"] if item["id"] == "AG-M03")
+    entry["status"] = "replaced"
+    document["placeholders"] = [entry]
+    return document
+
+
+def test_replaced_mock_allows_registered_test_directory(tmp_path, validators, replaced_workbench_registration):
+    marker = replaced_workbench_registration["placeholders"][0]["id"]
+    path = tmp_path / "apps/personal-workbench/tests/fixtures/gateway.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(f"# MOCK({marker}): 保留的测试夹具\n", encoding="utf-8")
+    check_mock_tracking(tmp_path, replaced_workbench_registration, validators["placeholders"])
+
+
+@pytest.mark.parametrize("directory", ["src", "tests-backup", "other/tests"])
+def test_replaced_mock_rejects_paths_outside_registered_directory(
+    tmp_path, validators, replaced_workbench_registration, directory
+):
+    marker = replaced_workbench_registration["placeholders"][0]["id"]
+    path = tmp_path / "apps/personal-workbench" / directory / "gateway.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(f"# MOCK({marker}): 目录校验反例\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match=f"已替换 ID {marker} 残留"):
+        check_mock_tracking(tmp_path, replaced_workbench_registration, validators["placeholders"])
+
+
+@pytest.mark.parametrize("prefix", [
+    "apps/personal-workbench/src/",
+    "apps/personal-workbench/tests-backup/",
+    "/apps/personal-workbench/tests/",
+    "apps/personal-workbench/tests/../src/",
+])
+def test_retained_mock_path_requires_relative_tests_directory(validators, replaced_workbench_registration, prefix):
+    replaced_workbench_registration["placeholders"][0]["retained_test_paths"] = [prefix]
+    with pytest.raises(ValidationError) as failure:
+        validators["placeholders"].validate(replaced_workbench_registration)
+    assert tuple(failure.value.absolute_path) == ("placeholders", 0, "retained_test_paths", 0)
+    assert failure.value.validator == "pattern"
