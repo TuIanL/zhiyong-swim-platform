@@ -42,4 +42,4 @@ Venue Capture 与 Personal Upload 两个入口都必须进入同一条分析链�
 | CI | 沿用现有 `test` Job（根 pytest），不改工作流或 Ruleset | Edge/Workbench Job 由 Mike 按 monorepo 方案增设 |
 | 消费者 | ES-05、PU-2、PU-3 可据此实现 Mock 和 Adapter | 共享契约变更须通知并邀请 Mike 评审 |
 
-依据：[Explore](explore.md) · [Monorepo 工程组织](../../../docs/engineering/monorepo.md) · [云边同步 v1 权威表](../../../docs/architecture/cloud-edge-sync-v1.md#authority) · Notion「06｜AI 分析引擎与报告流水线设计」·「Personal Upload & Analysis Workbench」。
+依据：[Explore](explore.md) · [Monorepo 工程组织](../../../../docs/engineering/monorepo.md) · [云边同步 v1 权威表](../../../../docs/architecture/cloud-edge-sync-v1.md#authority) · Notion「06｜AI 分析引擎与报告流水线设计」·「Personal Upload & Analysis Workbench」。

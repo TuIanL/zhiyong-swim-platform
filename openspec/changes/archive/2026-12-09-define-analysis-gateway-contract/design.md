@@ -6,7 +6,7 @@
 
 约束：
 
-- 已批准边界（继承，不重新决定）：Cloud 为分析任务分派与结果发布的权威，执行方持有运行事实（[云边同步 v1 权威表](../../../docs/architecture/cloud-edge-sync-v1.md#authority)）；个人来源不得伪造 Site/Camera/EdgeNode，Mock 结果必须标记，多视频不自动视为多机位（Notion「Personal Upload & Analysis Workbench」，已批准）；跨模块只通过版本化 DTO/JSON Schema 交互（[Monorepo](../../../docs/engineering/monorepo.md)）。
+- 已批准边界（继承，不重新决定）：Cloud 为分析任务分派与结果发布的权威，执行方持有运行事实（[云边同步 v1 权威表](../../../../docs/architecture/cloud-edge-sync-v1.md#authority)）；个人来源不得伪造 Site/Camera/EdgeNode，Mock 结果必须标记，多视频不自动视为多机位（Notion「Personal Upload & Analysis Workbench」，已批准）；跨模块只通过版本化 DTO/JSON Schema 交互（[Monorepo](../../../../docs/engineering/monorepo.md)）。
 - 未决（本 Change 不决定）：首版泳姿/机位/指标/诊断、个人资源归属与隐私政策、执行位置（Edge/Cloud）、结果接纳服务身份、HTTP 绑定、Cloud 持久化。
 
 ## Goals / Non-Goals

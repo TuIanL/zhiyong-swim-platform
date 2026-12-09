@@ -2,7 +2,7 @@
 
 状态 **已批准**（负责人 TuIan，2026-12-09，项目对话决策卡）
 
-Venue Capture 与 Personal Upload 需要共享可校验的任务与结果信封。首版业务范围仍待冻结。负责人已记录本次交付方案，详见 [Q1–Q6 签批](../../openspec/changes/define-analysis-gateway-contract/design.md#decision-signoff)。
+Venue Capture 与 Personal Upload 需要共享可校验的任务与结果信封。首版业务范围仍待冻结。负责人已记录本次交付方案，详见 [Q1–Q6 签批](../../openspec/changes/archive/2026-12-09-define-analysis-gateway-contract/design.md#decision-signoff)。
 
 | 决策 | 选择 |
 | --- | --- |
@@ -22,4 +22,4 @@ Venue Capture 与 Personal Upload 需要共享可校验的任务与结果信封�
 
 待定项包括首版泳姿、机位、指标、诊断和报告结构，个人资源归属与隐私政策，业务档案模型，分析执行位置，分析下发及结果上行协议版本，服务身份、HTTP 绑定和 Cloud 持久化授权。 `MOCK(AG-M01)` `MOCK(AG-M02)` `MOCK(AG-M05)` `MOCK(AG-M06)` `MOCK(AG-M07)` `MOCK(AG-M08)` `MOCK(AG-M09)`
 
-[契约与消费者映射](../contracts/analysis-gateway-v1.md) · [设计依据](../../openspec/changes/define-analysis-gateway-contract/design.md)
+[契约与消费者映射](../contracts/analysis-gateway-v1.md) · [设计依据](../../openspec/changes/archive/2026-12-09-define-analysis-gateway-contract/design.md)

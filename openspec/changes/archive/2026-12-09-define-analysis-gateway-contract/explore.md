@@ -3,7 +3,7 @@
 ## 结论摘要
 
 - 仓库中尚无任何分析实体或接口：Cloud 没有 AnalysisTask / AnalysisResult / Report 模型、迁移或路由；Edge Runtime 只有确定性 `Worker` 协议；Personal Workbench 只有 README。
-- 已有三处文档把“统一分析契约”列为前置依赖：[Monorepo 工程组织](../../../docs/engineering/monorepo.md)（Venue Capture 与 Personal Upload 经统一分析任务、结果和报告接口交互）、[云边同步 v1 权威表](../../../docs/architecture/cloud-edge-sync-v1.md#authority)（分析执行与报告结果“另议”）、[领域模型](../../../docs/architecture/cloud-domain-model.md)（AnalysisTask 等“待流水线提案”）。
+- 已有三处文档把“统一分析契约”列为前置依赖：[Monorepo 工程组织](../../../../docs/engineering/monorepo.md)（Venue Capture 与 Personal Upload 经统一分析任务、结果和报告接口交互）、[云边同步 v1 权威表](../../../../docs/architecture/cloud-edge-sync-v1.md#authority)（分析执行与报告结果“另议”）、[领域模型](../../../../docs/architecture/cloud-domain-model.md)（AnalysisTask 等“待流水线提案”）。
 - 下游消费者已排队：Mike 的 ES-05（本地任务运行时与 Worker 生命周期，使用 MockAnalysisWorker）以及 ES-09 的 PU-2（Personal Source Adapter、MockAnalysisGateway、AnalysisTask 创建与状态映射）和 PU-3（结果、历史、重新分析与版本对比）。它们只需要**版本化的数据形状与语义**即可用 Mock 独立开发，不需要 Cloud 实现。
 - 首版业务范围（泳姿、机位、指标、诊断规则）尚未冻结。契约因此只固定“骨架”（输入快照、任务生命周期、版本清单、结果信封、错误与扩展机制），把具体分析内容放进可登记的 Analysis Profile 与命名空间化的指标键中。
 - 建议本 Change 采用“文档 + 机器可读 Schema + 样例 + 契约一致性测试”的交付，不触碰 Cloud 数据库、API、迁移或 Edge/Workbench 代码。
@@ -20,8 +20,8 @@
 | --- | --- | --- |
 | `services/cloud/src/swimplatform/models.py` | 19 张表，无分析相关表；`VideoAsset.origin ∈ {edge, manual, derived}`，状态 `pending_upload/ready/failed`，强制 Tenant/Site/Session 复合归属 | 场馆来源可直接用 Asset ID + SHA-256 引用；个人上传不能硬塞进现有 Asset（Session/Site 必填） |
 | `services/edge-runtime/src/edge_runtime/adapters.py` | `Worker.step(run_id, position, stop)` + `WorkerCheckpoint`；`DeterministicWorker` | ES-05 的分析 Worker 需要一个与之配合的“任务规格 → 进度 → 结果”数据契约，检查点语义由 Edge 自有 |
-| [cloud-edge-sync-v1 权威表](../../../docs/architecture/cloud-edge-sync-v1.md#authority) | 分析执行：Cloud 分派方固定 `analysis_task_id` 与输入 ID/revision，执行方持有运行/失败/成功事实；报告结果：Cloud 持有接纳、发布版本和读权 | 本契约必须沿用这两条已批准边界，且不扩展 M4 v1 事件白名单 |
-| [云边同步 v1 契约 R2/S2.2](../../../docs/contracts/cloud-edge-sync-v1.md) | v1 事件写入分析结果或报告字段一律拒绝 | 结果上行走未来独立通道/版本，不在 M4 v1 信封中夹带 |
+| [cloud-edge-sync-v1 权威表](../../../../docs/architecture/cloud-edge-sync-v1.md#authority) | 分析执行：Cloud 分派方固定 `analysis_task_id` 与输入 ID/revision，执行方持有运行/失败/成功事实；报告结果：Cloud 持有接纳、发布版本和读权 | 本契约必须沿用这两条已批准边界，且不扩展 M4 v1 事件白名单 |
+| [云边同步 v1 契约 R2/S2.2](../../../../docs/contracts/cloud-edge-sync-v1.md) | v1 事件写入分析结果或报告字段一律拒绝 | 结果上行走未来独立通道/版本，不在 M4 v1 信封中夹带 |
 | Notion「06｜AI 分析引擎与报告流水线设计」（草稿） | 分析任务固定 video/session/athlete/tenant/site、input_type/ref/revision、pipeline、pose/metrics/diagnostics/report schema 与 model 版本；severity 与 confidence 分离；低置信度进入复核 | 版本清单与诊断字段直接继承；athlete 等业务字段在业务模型未定前不进核心必填 |
 | Notion「Personal Upload & Analysis Workbench」（已批准） | 双入口同下游；`venue_capture` / `personal_upload` 为概念命名；禁止伪造 Tenant/Site/Session/Camera；多视频不得自动视为多机位；Mock 结果必须标记 | 来源用判别联合；个人来源归属用不透明引用并标注待审批；多媒体显式配对与同步状态；结果携带来源标记 |
 | `configs/public_pose_baseline.json` | RTMO-l / COCO-17 / Body7 为已确认的公开姿态默认，未接入产品 | 只作为版本清单中 `pose_schema` 的一个可登记取值示例，不写成首版必选 |

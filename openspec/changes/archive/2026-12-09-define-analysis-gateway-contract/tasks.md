@@ -28,7 +28,7 @@
 
 ## 5. 文档
 
-- [x] 5.1 编写 `docs/contracts/analysis-gateway-v1.md`：逻辑操作表、对象说明、状态图、错误码、版本与兼容规则、安全边界、消费者（ES-05、PU-2、PU-3）映射、与 [云边同步 v1 权威表](../../../docs/architecture/cloud-edge-sync-v1.md#authority) 的关系（v1 不扩展同步事件白名单）。
+- [x] 5.1 编写 `docs/contracts/analysis-gateway-v1.md`：逻辑操作表、对象说明、状态图、错误码、版本与兼容规则、安全边界、消费者（ES-05、PU-2、PU-3）映射、与 [云边同步 v1 权威表](../../../../docs/architecture/cloud-edge-sync-v1.md#authority) 的关系（v1 不扩展同步事件白名单）。
 - [x] 5.2 编写 ADR 0005 草案（状态：待批准），记录 D1–D11 与 Q1–Q6 的实际选择，明确未决事项。
 - [x] 5.3 在 `docs/engineering/monorepo.md` 的 CI 扩展表补充“契约一致性测试在 Cloud `test` Job 中运行”，并列出本契约的提供者/消费者；不改动其他段落。
 - [x] 5.4 在契约文档中加入“Mock 与占位”章节：标记约定、登记表位置、新增/替换流程、Notion 跟进卡链接，并提醒 Edge/Workbench 的 Mock 使用同一标记。

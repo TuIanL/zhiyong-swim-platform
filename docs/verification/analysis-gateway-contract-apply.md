@@ -14,7 +14,7 @@
 | [合法样例](../contracts/analysis-gateway/v1/examples/valid/) | 19 份，含 3 份输入快照、1 份提交、7 份任务、7 份事件及 1 份结果 |
 | [非法样例](../contracts/analysis-gateway/v1/examples/invalid/) | 17 份，含 8 份输入快照、2 份提交、6 份结果及 1 份任务，文件名注明失败原因 |
 | [契约一致性测试](../../services/cloud/tests/test_analysis_gateway_contract.py)、[pyproject.toml](../../pyproject.toml)、[requirements-dev.lock](../../requirements-dev.lock) | 离线校验、语义与 Mock 门禁，固定 dev 依赖 |
-| [OpenSpec 任务](../../openspec/changes/define-analysis-gateway-contract/tasks.md)、本报告 | Apply 任务与验证证据 |
+| [OpenSpec 任务](../../openspec/changes/archive/2026-12-09-define-analysis-gateway-contract/tasks.md)、本报告 | Apply 任务与验证证据 |
 
 ## 实现要点
 
@@ -48,7 +48,7 @@
 
 ## Verify 修复
 
-本轮以 `d16a753f111c6bbfdf1b09cd912ff5d6e4035db6` 为基线，完成 W1–W5，任务清单共 25/25。修复范围为契约 Schema 和样例、契约文档、根 pytest、任务清单及本报告。[独立 Verify 报告](../../openspec/changes/define-analysis-gateway-contract/verification.md) · [原始探针](../../openspec/changes/define-analysis-gateway-contract/verification-evidence/probes/)
+本轮以 `d16a753f111c6bbfdf1b09cd912ff5d6e4035db6` 为基线，完成 W1–W5，任务清单共 25/25。修复范围为契约 Schema 和样例、契约文档、根 pytest、任务清单及本报告。[独立 Verify 报告](../../openspec/changes/archive/2026-12-09-define-analysis-gateway-contract/verification.md) · [原始探针](../../openspec/changes/archive/2026-12-09-define-analysis-gateway-contract/verification-evidence/probes/)
 
 ### 修复与回归覆盖
 
@@ -99,7 +99,7 @@
 
 ## 第二轮 Verify 修复
 
-以 `73ec7c6342fc56ace817c2c5575f9237c8ed4be9` 为基线完成 N1、N2。OpenSpec 任务 27/27。[第二轮 Verify 报告](../../openspec/changes/define-analysis-gateway-contract/verification-round-2.md)
+以 `73ec7c6342fc56ace817c2c5575f9237c8ed4be9` 为基线完成 N1、N2。OpenSpec 任务 27/27。[第二轮 Verify 报告](../../openspec/changes/archive/2026-12-09-define-analysis-gateway-contract/verification-round-2.md)
 
 | 项目 | 改动与覆盖 |
 | --- | --- |
