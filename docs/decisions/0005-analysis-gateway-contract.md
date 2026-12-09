@@ -1,6 +1,6 @@
 # ADR 0005｜AnalysisGateway v1 统一分析契约
 
-状态 **待批准**
+状态 **已批准**（负责人 TuIan，2026-12-09，项目对话决策卡）
 
 Venue Capture 与 Personal Upload 需要共享可校验的任务与结果信封。首版业务范围仍待冻结。负责人已记录本次交付方案，详见 [Q1–Q6 签批](../../openspec/changes/define-analysis-gateway-contract/design.md#decision-signoff)。
 
