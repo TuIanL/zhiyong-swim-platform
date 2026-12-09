@@ -195,6 +195,13 @@ accepted ──> queued ──> running ──> succeeded
 | Q5 | 一致性测试运行位置 | A 现有 Cloud `test` Job；B 新增独立 Job（需改 Ruleset 必需检查） | **A** |
 | Q6 | 任务状态是否需要 `partially_succeeded` | A 不需要，用指标 `availability` 表达；B 增加状态 | **A** |
 
+2026-12-09（Asia/Shanghai）追加：负责人在项目对话的决策卡中选择以下两项。
+
+| 编号 | 问题 | 选项 | 已批准选择 |
+| --- | --- | --- | --- |
+| Q7 | 指标 `unit` 写法（第二轮 Verify N2） | A UCUM 风格 token（`m.s-1`、`{stroke}.min-1`、`%`）；B 放宽允许 `m/s`；C 暂不定并登记占位 | **A** |
+| Q8 | 对接方评审（Mike）两处意见 | A 改 Schema 与 CI：成功任务必带运行摘要、运行事件带 `analysis_run_id` 与 `attempt`、登记表增加 `retained_test_paths`；B 只写约定；C 先商量 | **A** |
+
 ### D11 Mock 与占位项必须登记、标记并可追踪（负责人追加要求）
 
 <a name="d11"></a>

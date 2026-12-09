@@ -17,6 +17,8 @@ Venue Capture 与 Personal Upload 需要共享可校验的任务与结果信封�
 | D9 | 约定可登记的错误码、脱敏消息和重试提示 |
 | D10 | DTO 只载必要元数据和引用；授权由传输层负责。沿用 Cloud 与执行方权威边界。同步扩展与结果接纳服务身份分别评审。 `MOCK(AG-M06)` `MOCK(AG-M07)` |
 | D11 | 登记、标记、清理可追踪的 Mock 与占位，根 pytest 约束登记一致性，消费者展示 Mock 来源与登记 ID |
+| D12 / Q7=A（2026-12-09） | 指标 `unit` 采用 UCUM 风格 token（如 `m.s-1`、`{stroke}.min-1`、`%`），禁止 `/`、`:` 与空白。只规定写法，首版单位清单仍待冻结 |
+| D13 / Q8=A（2026-12-09） | 成功任务必须带 `latest_run`；运行事件携带 `analysis_run_id` 与 `attempt`，每次重试生成新运行 ID 且 `attempt` 加 1，消费者以 `get_task` 的 `latest_run` 为准。已替换 Mock 的标记只可保留在登记的 `retained_test_paths` 测试目录 |
 
 待定项包括首版泳姿、机位、指标、诊断和报告结构，个人资源归属与隐私政策，业务档案模型，分析执行位置，分析下发及结果上行协议版本，服务身份、HTTP 绑定和 Cloud 持久化授权。 `MOCK(AG-M01)` `MOCK(AG-M02)` `MOCK(AG-M05)` `MOCK(AG-M06)` `MOCK(AG-M07)` `MOCK(AG-M08)` `MOCK(AG-M09)`
 
