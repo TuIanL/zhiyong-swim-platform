@@ -167,8 +167,12 @@ AnalysisGateway v1 SHALL 以 `docs/contracts/analysis-gateway/v1/` 下的 JSON S
 - **THEN** 契约一致性测试 MUST 失败
 
 #### Scenario: 已替换条目仍残留标记
-- **WHEN** 条目状态为 `replaced`，但仓库中仍出现该 ID 的 `MOCK(...)` 标记
+- **WHEN** 条目状态为 `replaced`，但该 ID 的 `MOCK(...)` 标记出现在该条目 `retained_test_paths` 登记的测试目录、OpenSpec Change 历史和登记说明之外
 - **THEN** 契约一致性测试 MUST 失败
+
+#### Scenario: 已替换条目的测试夹具保留
+- **WHEN** 条目状态为 `replaced`，且该 ID 的标记只出现在其 `retained_test_paths` 登记的、含 `tests/` 路径段的目录中
+- **THEN** 契约一致性测试 MUST 通过，且登记表 MUST 保留该条目的历史状态
 
 #### Scenario: Mock 结果展示
 - **WHEN** 任一消费者展示 `provenance.kind = mock` 的结果
