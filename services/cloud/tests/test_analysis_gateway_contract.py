@@ -40,6 +40,8 @@ EXPECTED_SCHEMA_ERRORS = {
     "value-windows-path": (("metrics", 0, "value"), "not", "C:"),
     "unit-url": (("metrics", 0, "unit"), "pattern", "https://"),
     "extension-path": (("extensions", "zhiyong.debug", "facts", 0, "path"), "not", "/var/example"),
+    "extension-key-path": (("extensions", "zhiyong.debug"), "not", "/var/example/evidence"),
+    "extension-key-url": (("extensions", "zhiyong.debug", "observations", 0), "not", "https://example.invalid/evidence"),
     "error-message-path": (("error", "message"), "not", "/var/example/"),
     "run-error-message-windows-path": (("latest_run", "error", "message"), "not", "C:"),
     "personal-extension-venue-id": (("extensions", "zhiyong.context", "nested", 0, "refs"), "not", "'site_id'"),
@@ -133,6 +135,36 @@ def test_schemas_and_enum_registries(schemas, profiles):
     assert set(registry["media_ref_kinds"]) == set(media_kind["enum"])
     for error_schema in (schemas["common"], schemas["common"]["$defs"]["error"]):
         assert set(registry["error_codes"]) == set(error_schema["properties"]["code"]["enum"])
+
+
+@pytest.mark.parametrize("unit", [
+    "s", "ms", "m", "m.s-1", "%", "1", "{stroke}.min-1", "{frame}", "deg",
+    "m2", "s+2", "m2{surface}", pytest.param("m." * 31 + "ms", id="64-characters"),
+])
+def test_ucum_style_unit_codes(unit, schemas):
+    validator(schemas["common"]["$defs"]["unit_code"]).validate(unit)
+
+
+@pytest.mark.parametrize(("unit", "rule"), [
+    ("m/s", "pattern"),
+    ("strokes/min", "pattern"),
+    ("file://x", "pattern"),
+    ("/var/x", "pattern"),
+    (r"C:\x", "pattern"),
+    ("m s", "pattern"),
+    ("m//s", "pattern"),
+    ("m:s", "pattern"),
+    ("s\n", "pattern"),
+    ("m..s", "pattern"),
+    ("m.%", "pattern"),
+    ("{stroke", "pattern"),
+    ("", "pattern"),
+    pytest.param("m." * 31 + "mss", "maxLength", id="65-characters"),
+])
+def test_ucum_style_unit_code_rejections(unit, rule, schemas):
+    with pytest.raises(ValidationError) as failure:
+        validator(schemas["common"]["$defs"]["unit_code"]).validate(unit)
+    assert failure.value.validator == rule
 
 
 @pytest.mark.parametrize("path", VALID, ids=lambda path: path.stem)

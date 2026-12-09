@@ -23,6 +23,12 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
     },
+    "unit_code": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(?:%|1|(?:[A-Za-z]+(?:[+-]?[0-9]+)?(?:\\{[A-Za-z][A-Za-z0-9_-]*\\})?|\\{[A-Za-z][A-Za-z0-9_-]*\\}(?:[+-]?[0-9]+)?)(?:\\.(?:[A-Za-z]+(?:[+-]?[0-9]+)?(?:\\{[A-Za-z][A-Za-z0-9_-]*\\})?|\\{[A-Za-z][A-Za-z0-9_-]*\\}(?:[+-]?[0-9]+)?))*)(?![\\s\\S])",
+      "description": "区分大小写的 UCUM 风格单位写法，除法用负指数表示。"
+    },
     "namespace": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$"
@@ -277,6 +283,9 @@
       },
       "additionalProperties": {
         "$ref": "#/$defs/extension_value"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/dto_text"
       }
     }
   },

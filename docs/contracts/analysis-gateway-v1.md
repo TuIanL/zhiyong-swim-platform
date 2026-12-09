@@ -44,10 +44,25 @@ accepted ──> queued ──> running ──> succeeded
 | 字段 | 约束 |
 | --- | --- |
 | `quality_gate` | `passed`、`degraded` 或 `blocked`，附检查项。阻断时任务失败并返回 `quality_gate_blocked`，不得返回成功结果。降级允许成功，受影响指标标为 `unavailable` 或 `blocked` |
-| `metrics` | `metric_key` 由 Profile 登记，使用命名空间。 `available` 必须带 `value`。 `unavailable` 或 `blocked` 必须带 `reason_code`，禁止带值。 `unit` 使用由字母、数字、下划线、点和连字符构成的 token |
+| `metrics` | `metric_key` 由 Profile 登记，使用命名空间。 `available` 必须带 `value`。 `unavailable` 或 `blocked` 必须带 `reason_code`，禁止带值。 `unit` 采用下述 UCUM 风格写法 |
 | `diagnostics` | 分开记录 `severity`、`confidence`、规则版本和 `review_state`。低于 Profile 阈值的诊断须以 `needs_review` 保留 |
 | `evidence` | 使用媒体 ID、帧时间、时间范围或带 SHA-256 的产物 ID。时间范围使用毫秒；结束时间不得早于开始时间 |
 | `report_data_ref` | 可选，含产物 ID、SHA-256 和报告 Schema 版本。报告内容结构、渲染与发布规则待后续定义。 `MOCK(AG-M08)` |
+
+### 指标单位
+
+`metrics[].unit` 使用区分大小写的 UCUM 风格代码，最多 64 个字符。单位符号使用字母，因子用 `.` 连乘，可以带整数指数。除法用负指数表示，例如 `m.s-1`。支持形如 `{stroke}` 或 `{frame}` 的花括号注释，也支持单独的百分号 `%` 和无量纲 `1`。禁止斜杠、冒号和空白。
+
+| 指标类型 | 单位写法 |
+| --- | --- |
+| 速度 | `m.s-1` |
+| 划频 | `{stroke}.min-1` |
+| 时间 | `s` 或 `ms` |
+| 百分比 | `%` |
+| 角度 | `deg` |
+| 计数 | `1` 或 `{stroke}` |
+
+首版指标与单位清单仍未冻结，本约定只规定写法。
 
 [VersionManifest](analysis-gateway/v1/common.schema.json) 是每个运行和结果的必填项，包括 Pipeline ID 和版本、模型列表及 SHA-256、姿态和指标 Schema 版本、诊断规则版本、报告 Schema 版本、`engine_build` 和 `provenance.kind`。Schema 允许未启用的姿态、诊断、报告版本使用 `null`；字段仍须保留。Mock Profile 必须登记 `engine_build_prefix`，`provenance.kind = mock` 的运行和结果必须采用相应前缀。合成 Profile 的前缀为 `mock-`，与真实引擎的前缀区分。 `MOCK(AG-M01)`
 
@@ -72,7 +87,7 @@ accepted ──> queued ──> running ──> succeeded
 
 ## 安全、权威与消费者
 
-DTO 仅传可授权的资源引用与必要元数据，禁止本地路径、URL、对象键、凭据、姓名、人脸图像、原始帧和其他个人信息。这一限制同样适用于错误消息、扩展和 Profile 参数。Schema 对指标字符串值、错误消息和任意深度的扩展字符串拒绝含 `://` 的文本及常见的本地绝对路径，包括嵌在文本中的 POSIX 路径、Windows 盘符路径和 UNC 路径。提供者仍须校验授权与脱敏。鉴权由传输层身份决定。
+DTO 仅传可授权的资源引用与必要元数据，禁止本地路径、URL、对象键、凭据、姓名、人脸图像、原始帧和其他个人信息。这一限制同样适用于错误消息、扩展和 Profile 参数。Schema 对指标字符串值、错误消息及任意深度的扩展对象键名与字符串值应用同一文本规则，拒绝含 `://` 的文本及常见的本地绝对路径，包括嵌在文本中的 POSIX 路径、Windows 盘符路径和 UNC 路径。提供者仍须校验授权与脱敏。鉴权由传输层身份决定。
 
 Cloud 持有分析任务分派和结果接纳、发布版本与读权限的权威，执行方持有运行事实。任务下发及结果上行待后续同步协议版本，沿用 M4 v1 事件白名单。结果接纳服务身份单独评审。HTTP 绑定、持久化及路由由 Cloud 实施 Change 定义。 `MOCK(AG-M05)` `MOCK(AG-M06)` `MOCK(AG-M07)` [云边同步 v1 权威表](../architecture/cloud-edge-sync-v1.md#authority)
 

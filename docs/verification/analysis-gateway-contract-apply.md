@@ -97,6 +97,31 @@
 
 修复提交和对应 CI 见 [Draft PR #12 的 Verify 修复](https://github.com/TuIanL/zhiyong-swim-platform/pull/12)。第二轮独立 Verify 待另一会话执行。
 
+## 第二轮 Verify 修复
+
+以 `73ec7c6342fc56ace817c2c5575f9237c8ed4be9` 为基线完成 N1、N2。OpenSpec 任务 27/27。[第二轮 Verify 报告](../../openspec/changes/define-analysis-gateway-contract/verification-round-2.md)
+
+| 项目 | 改动与覆盖 |
+| --- | --- |
+| N1 | `common.schema.json` 的 `extension_value.propertyNames` 引用值使用的同一 `dto_text` 规则。通过对象和数组的既有递归应用于任意深度。新增 `result--extension-key-path.json` 与 `result--extension-key-url.json`，分别断言直接子对象的路径键和数组内对象的 URL 键被拒绝 |
+| N2 | `metrics[].unit` 改用独立的 `unit_code`，限制大小写敏感的 UCUM 风格写法与 64 字符上限。现有成功结果样例使用 `{frame}`。新增 13 个合法和 14 个非法单位参数用例，覆盖乘积、指数、注释、百分号、无量纲、路径型字符串、空白及长度边界。契约文档列出常见游泳指标的单位写法，首版指标与单位清单仍待冻结 |
+
+两份新增的 Mock 结果反例已登记至 AG-M01 和 AG-M08 的 `example_files`。52 份 JSON 样例均有登记，9 个登记项保持 `open`。
+
+### 验证结果
+
+| 命令 | 实际输出与结果 |
+| --- | --- |
+| `OPENSPEC_TELEMETRY=0 openspec validate define-analysis-gateway-contract --strict` | `Change 'define-analysis-gateway-contract' is valid`，1 通过、0 跳过 |
+| `OPENSPEC_TELEMETRY=0 openspec validate --specs --strict` | `Totals: 7 passed, 0 failed (7 items)`，0 跳过 |
+| `python -m pytest services/cloud/tests/test_analysis_gateway_contract.py -q` | 进度达 `[100%]`，退出码 0。JUnit 记录 109 通过、0 失败、0 跳过 |
+| `python -m pytest` | `319 passed, 92 skipped, 203 warnings in 30.27s`，退出码 0 |
+| `git diff --check` 和 `git diff --cached --check` | 无输出，退出码 0 |
+
+全量跳过 76 项 PostgreSQL 专属和 16 项隔离 RustFS 场景。另用修复前后的结果 Schema 重检两种扩展键，均由接受转为拒绝。单位 `%`、`{stroke}.min-1` 由拒绝转为接受，`m.s-1` 仍通过，`m/s` 仍拒绝。ECMAScript 正则抽查通过，包含划频注释及尾随换行两个边界。
+
+修复 head 和 CI 见 [Draft PR #12 的第二轮 Verify 修复](https://github.com/TuIanL/zhiyong-swim-platform/pull/12)。独立复核待另一会话执行。
+
 ## 仍为 Mock/占位的清单
 
 以下九项均为 `open`。[机器登记表和关联文件](../contracts/analysis-gateway/v1/placeholders.json) · [Notion 跟进卡](https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde)

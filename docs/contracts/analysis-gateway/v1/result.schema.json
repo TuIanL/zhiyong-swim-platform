@@ -99,7 +99,7 @@
             ]
           },
           "unit": {
-            "$ref": "common.schema.json#/$defs/token"
+            "$ref": "common.schema.json#/$defs/unit_code"
           },
           "confidence": {
             "type": "number",

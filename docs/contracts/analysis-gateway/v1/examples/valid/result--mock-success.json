@@ -40,7 +40,7 @@
       "metric_key": "mock.frames_analyzed",
       "availability": "available",
       "value": 300,
-      "unit": "frames",
+      "unit": "{frame}",
       "confidence": 0.9,
       "evidence_refs": [
         "00000000-0000-0000-0000-000000000046"

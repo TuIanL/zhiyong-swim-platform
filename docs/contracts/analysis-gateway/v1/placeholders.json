@@ -17,6 +17,8 @@
       "example_files": [
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--available-without-value.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--blocked-without-reason.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result--extension-key-path.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result--extension-key-url.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--extension-path.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--missing-manifest.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--unavailable-with-value.json",
@@ -159,6 +161,8 @@
       "example_files": [
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--available-without-value.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--blocked-without-reason.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result--extension-key-path.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result--extension-key-url.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--extension-path.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--missing-manifest.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--unavailable-with-value.json",
