@@ -29,3 +29,35 @@ Apply 基于 `claude/project-thread-j4m642` 的 `db6c77924886f8c18e17de09ccf51f0
 1. **运行状态与重放的判定顺序。** 首次接纳会将运行推进为 `succeeded`。规格同时要求非 `running` 返回 `stale_run`、已接纳的同摘要重放返回原收据，以及同运行异摘要返回 `result_conflict`。AG-M05 需要明确同一已接纳运行落入多条规则时的优先级，以及终态拒绝与过期运行同时成立时的错误选择。
 2. **跨端摘要计算。** 规格尚未约定 JSON 规范化的精确字节规则，也未定义摘要与请求结果不一致时的响应。样例采用排序键、紧凑分隔符的 UTF-8 JSON 生成可复算摘要。该样例约定供本轮测试使用。AG-M05 / AG-M06 仍需定稿跨端计算与 Cloud 核验规则。
 3. **未细化的错误映射。** 规格要求核对 `input_id`、`attempt` 和版本绑定，但未为这些字段的冲突单独指定错误码。新增八项仅登记于 `profiles.json`，现有通用错误 Schema 仍只接受既有枚举。AG-M05 定义 HTTP 绑定时需明确这些冲突与新错误码的响应信封。
+
+## 第一轮 Verify 修复
+
+修复基线为 `906ba1f20e8d7b4c08e127c9f621fb69da3bf64f`。按负责人批准的 Q5–Q7 实施第 7 节，处理 [第一轮独立复审](../../openspec/changes/define-analysis-result-ingest-identity/verification.md) 的 B01、B02、W01、W02、W03、S01。
+
+### 改动
+
+- **B01** · 结果接纳矩阵按九步排列。已接纳记录先于终态与过期运行判断。Mock 夹具校验成功任务、运行、提交和版本化收据的对应关系。AG-M05 的鉴权矩阵须覆盖成功后同摘要、成功后异摘要及终态与过期重叠。
+- **B02** · 独立收据要求 `contract: "analysis-gateway"` 与整数 `contract_version: 1`。更新有效收据与已发布状态反例。新增缺少版本的反例并登记到 AG-M01。单独复算确认两个收据反例各仅触发声明的一条 Schema 错误。另有内存用例检查缺少契约名。
+- **W01** · 守卫递归处理挂载子应用，以完整路径检查叶子路由。两组进程内用例通过 APIRouter 注册写路由，分别覆盖子路由与挂载前缀包含关键词。
+- **W02** · ADR 0005 的两个 AG-M07 机器标记改为历史引用，测试移除特例。活动文件扫描通过。
+- **W03** · 结果接纳章节明确八个新码的逻辑层含义。AG-M05 退出条件包括传输错误信封及兼容策略、`input_id`、`attempt` 与版本清单不匹配的错误映射、404 隐藏行为。通用错误 Schema 继续使用现有枚举。
+- **S01** · AG-M05 退出条件包括规范化摘要字节、Cloud 重算、摘要不符的响应与跨端测试向量。AG-M06 验收引用同一规则和向量。
+
+### 重跑命令与实际结果
+
+Pytest 在 `git archive 906ba1f` 加本轮改动的隔离副本运行。使用 Python 3.13.13，按锁文件安装依赖，随后以可编辑模式安装同一副本。定向测试使用 `PYTEST_ADDOPTS='-o addopts= -p no:cacheprovider'` 显示计数。全量使用 `PYTEST_ADDOPTS='-p no:cacheprovider -rs'` 显示跳过原因。
+
+| 命令 | 实际输出摘要 |
+| --- | --- |
+| `OPENSPEC_TELEMETRY=0 openspec validate define-analysis-result-ingest-identity --strict` | `Change 'define-analysis-result-ingest-identity' is valid`，1 个 Change 通过，0 跳过 |
+| `OPENSPEC_TELEMETRY=0 openspec validate --specs --strict` | `Totals: 8 passed, 0 failed (8 items)`，0 跳过 |
+| `python -m pytest services/cloud/tests/test_analysis_gateway_contract.py services/cloud/tests/test_analysis_result_ingest_guard.py -q` | `161 passed, 1 warning in 0.61s`，0 跳过 |
+| `python -m pytest` | `371 passed, 92 skipped, 203 warnings in 36.40s`。跳过 76 个 PostgreSQL 和 16 个隔离 RustFS 用例 |
+| `git diff --check` 与 `git diff --cached --check` | 无输出，退出码 0 |
+
+改动处的仓库相对链接通过核对。复核时 GitHub 显示 PR #14 仍为 Draft，现有评审请求包含 `Tr-Div`。[PR #14](https://github.com/TuIanL/zhiyong-swim-platform/pull/14)
+
+### 待负责人决定
+
+- 修订后的规格已明确跨步骤的先后次序。第 ④ 步中 Schema、Mock 配置、来源限制同时不符时分别对应不同的 422 逻辑码，第 ⑤ 步中 revision 与 Profile 同时不符时也有两个逻辑码。步骤内部的错误选择仍需由 AG-M05 绑定规格明确。
+- 第 ⑤ 步明列 revision 与 Profile。其余绑定字段的错误映射及判定顺序，包括 `input_id`、`attempt` 和版本清单，与摘要规范化和传输错误信封一起纳入 AG-M05 退出验收。AG-M06 复用同一摘要规则和测试向量。

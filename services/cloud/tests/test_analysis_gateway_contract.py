@@ -36,6 +36,7 @@ EXPECTED_SCHEMA_ERRORS = {
     "missing-manifest": ((), "required", "version_manifest"),
     "missing-analysis-run-id": ((), "required", "analysis_run_id"),
     "missing-input-revision": ((), "required", "input_revision"),
+    "missing-contract-version": ((), "required", "contract_version"),
     "bad-digest": (("result_digest",), "pattern", ""),
     "published-review-state": (("review_state",), "const", ""),
     "nested-missing-manifest": (("result",), "required", "version_manifest"),
@@ -214,15 +215,28 @@ def test_mock_result_submission_and_receipt():
         assert submission[field] == result[field] == task[field]
     for field in ("input_id", "input_revision"):
         assert submission[field] == result["input"][field] == task["input"][field]
+    assert task["state"] == task["latest_run"]["state"] == "succeeded"
     for field in ("analysis_run_id", "attempt"):
         assert submission[field] == task["latest_run"][field]
-    for field in ("analysis_task_id", "analysis_run_id", "attempt", "result_digest"):
+    for field in (
+        "contract", "contract_version", "analysis_task_id", "analysis_run_id", "attempt", "result_digest",
+    ):
         assert receipt[field] == submission[field]
+    assert receipt["accepted_at"] == task["latest_run"]["finished_at"]
     assert receipt["provenance_kind"] == result["version_manifest"]["provenance"]["kind"]
 
     # 仅固定此样例的摘要输入字节，跨端规范化规则由 AG-M05 定稿。
     sample_bytes = json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     assert submission["result_digest"] == sha256(sample_bytes).hexdigest()
+
+
+def test_result_receipt_requires_contract(validators):
+    # MOCK(AG-M01): 版本有效的合成收据仍必须声明契约名。
+    receipt = read_json(CONTRACT / "examples/valid/result-receipt--mock.json")
+    del receipt["contract"]
+    with pytest.raises(ValidationError, match="'contract' is a required property") as failure:
+        validators["result-receipt"].validate(receipt)
+    assert failure.value.validator == "required"
 
 
 @pytest.mark.parametrize("kind", ["result-submission", "result-receipt"])
@@ -565,9 +579,7 @@ def check_mock_tracking(root, document, registry_validator):
         for marker in sorted(markers):
             assert marker in by_id, f"未登记 ID {marker}: {path}"
             entry = by_id[marker]
-            # ADR 0005 的签批记录保留被 ADR 0006 接续的服务身份决策原文。
-            prior_decision = marker == "AG-M07" and path == Path("docs/decisions/0005-analysis-gateway-contract.md")
-            historical = path.parts[:2] == ("openspec", "changes") or path == REGISTER_GUIDE or prior_decision
+            historical = path.parts[:2] == ("openspec", "changes") or path == REGISTER_GUIDE
             if entry["status"] == "replaced" and not historical:
                 assert any(path.is_relative_to(prefix) for prefix in entry.get("retained_test_paths", [])), (
                     f"已替换 ID {marker} 残留: {path}"

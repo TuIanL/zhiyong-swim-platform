@@ -4,7 +4,7 @@
 
 | ID | Apply 状态 | 说明 |
 | --- | --- | --- |
-| AG-M01 | `open` | `example_files` 登记 Mock 结果提交、对应收据与六个基于同一合成结果的反例 |
+| AG-M01 | `open` | `example_files` 登记 Mock 结果提交、对应收据与七个基于同一合成结果的反例 |
 | AG-M05 | `open` | 退出条件要求 Cloud 实施满足结果接纳规格，并以鉴权矩阵测试替换当前的路由守卫 |
 | AG-M07 | `replaced` | 由 [结果接纳规格](specs/analysis-result-ingest/spec.md) 替换 |
 

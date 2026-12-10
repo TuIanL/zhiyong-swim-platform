@@ -1,4 +1,6 @@
 {
+  "contract": "analysis-gateway",
+  "contract_version": 1,
   "analysis_task_id": "00000000-0000-0000-0000-000000000033",
   "analysis_run_id": "00000000-0000-0000-0000-00000000003f",
   "attempt": 2,

@@ -4,6 +4,13 @@
   "title": "AnalysisResultReceipt",
   "type": "object",
   "properties": {
+    "contract": {
+      "const": "analysis-gateway"
+    },
+    "contract_version": {
+      "type": "integer",
+      "const": 1
+    },
     "analysis_task_id": {
       "$ref": "common.schema.json#/$defs/id"
     },
@@ -31,6 +38,8 @@
     }
   },
   "required": [
+    "contract",
+    "contract_version",
     "analysis_task_id",
     "analysis_run_id",
     "attempt",

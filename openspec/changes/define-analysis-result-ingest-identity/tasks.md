@@ -46,10 +46,10 @@
 
 本节额外允许修改：`docs/decisions/0005-analysis-gateway-contract.md`（仅把两处 `MOCK(AG-M07)` 改为普通引用），以及 `docs/verification/analysis-result-ingest-identity-apply.md`（追加修复记录）。不得修改 `verification.md`。
 
-- [ ] 7.1 B01：按 Spec“拒绝条件按固定顺序判定”更新契约“结果接纳”节的拒绝矩阵与顺序说明；补样例或测试能表达的部分（顺序本身由 AG-M05 实施测试覆盖，在 AG-M05 退出条件中写明须覆盖成功后重放、成功后异摘要、终态与过期重叠三种场景）。
-- [ ] 7.2 B02：`result-receipt.schema.json` 增加必填 `contract: "analysis-gateway"` 与 `contract_version: 1`；更新有效样例；新增反例 `result-receipt--missing-contract-version.json`；登记到 AG-M01 `example_files`。
-- [ ] 7.3 W01：守卫测试递归遍历 `Mount`/子应用与 `APIRouter` 包含的路由，用拼接后的完整路径判断；补一个进程内挂载子应用的负向用例，断言守卫能抓到。
-- [ ] 7.4 W02：ADR 0005 两处 `MOCK(AG-M07)` 改为“AG-M07（已由 ADR 0006 替换）”，删除一致性测试中对 ADR 0005 的特例分支。
-- [ ] 7.5 W03：契约“结果接纳”节写明八个新错误码是逻辑拒绝结果，传输错误信封由 AG-M05 定义；`common.schema.json` 的错误枚举不在本 Change 扩展。AG-M05 `exit_criteria` 追加：错误信封与兼容策略、`input_id`/`attempt`/清单绑定失败的错误映射、404 隐藏行为。
-- [ ] 7.6 S01：AG-M05 `exit_criteria` 追加摘要规范化字节规则、Cloud 重算校验与摘要不符的响应及跨端测试向量；AG-M06 `exit_criteria` 追加引用同一规则与向量。
-- [ ] 7.7 重跑第 6 节全部命令，在 Apply 报告追加“第一轮 Verify 修复”一节（改动、命令与实际结果）。
+- [x] 7.1 B01：按 Spec“拒绝条件按固定顺序判定”更新契约“结果接纳”节的拒绝矩阵与顺序说明；补样例或测试能表达的部分（顺序本身由 AG-M05 实施测试覆盖，在 AG-M05 退出条件中写明须覆盖成功后重放、成功后异摘要、终态与过期重叠三种场景）。
+- [x] 7.2 B02：`result-receipt.schema.json` 增加必填 `contract: "analysis-gateway"` 与 `contract_version: 1`；更新有效样例；新增反例 `result-receipt--missing-contract-version.json`；登记到 AG-M01 `example_files`。
+- [x] 7.3 W01：守卫测试递归遍历 `Mount`/子应用与 `APIRouter` 包含的路由，用拼接后的完整路径判断；补一个进程内挂载子应用的负向用例，断言守卫能抓到。
+- [x] 7.4 W02：ADR 0005 两处 `MOCK(AG-M07)` 改为“AG-M07（已由 ADR 0006 替换）”，删除一致性测试中对 ADR 0005 的特例分支。
+- [x] 7.5 W03：契约“结果接纳”节写明八个新错误码是逻辑拒绝结果，传输错误信封由 AG-M05 定义；`common.schema.json` 的错误枚举不在本 Change 扩展。AG-M05 `exit_criteria` 追加：错误信封与兼容策略、`input_id`/`attempt`/清单绑定失败的错误映射、404 隐藏行为。
+- [x] 7.6 S01：AG-M05 `exit_criteria` 追加摘要规范化字节规则、Cloud 重算校验与摘要不符的响应及跨端测试向量；AG-M06 `exit_criteria` 追加引用同一规则与向量。
+- [x] 7.7 重跑第 6 节全部命令，在 Apply 报告追加“第一轮 Verify 修复”一节（改动、命令与实际结果）。

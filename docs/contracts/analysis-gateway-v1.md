@@ -80,38 +80,41 @@ accepted ──> queued ──> running ──> succeeded
 
 `submit_result` 是场馆执行方上行候选结果的唯一逻辑操作。它与传输绑定无关。Cloud 仅接纳分派记录中固定的执行节点提交的结果，禁止通用回调、Webhook、匿名和 User 会话写入。Cloud 在实施该操作前禁止暴露分析结果写入路由。规则见 [结果接纳规格](../../openspec/changes/define-analysis-result-ingest-identity/specs/analysis-result-ingest/spec.md)。
 
-### 执行身份与拒绝规则
+### 执行身份与提交绑定
 
 场馆执行方经 TLS 使用现有 `EdgeCredential` Bearer 凭据。Cloud 检查到期时间、撤销状态、当前凭据代次和节点启用状态，以凭据绑定的 Tenant、Site、EdgeNode 核对 Cloud 分派记录。
 
-| 条件 | 响应 | 持久化影响 |
-| --- | --- | --- |
-| 无凭据、使用 User 会话或其他非 Edge 凭据 | 401 `edge_unauthorized` | 无 |
-| 节点凭据过期、撤销、代次过旧或节点停用 | 401 `edge_unauthorized` | 无 |
-| 任务不存在，或超出凭据绑定的 Tenant / Site | 404，隐藏任务存在性 | 无 |
-| 任务在凭据范围内，分派给其他节点 | 403 `executor_mismatch` | 无 |
-
-### 提交绑定、重放与收据
-
 [提交 Schema](analysis-gateway/v1/result-submission.schema.json) 要求 `analysis_task_id`、`analysis_run_id`、`attempt`、`input_id`、`input_revision`、`analysis_profile`、`result_digest` 和完整 `AnalysisResult`。Cloud 以自己的分派记录为准，逐项校验声明、结果中的绑定信息及必填的 `VersionManifest`。摘要为规范化 `AnalysisResult` 的 SHA-256，表示为 64 位小写十六进制字符。
 
-| 条件 | 响应 | 持久化影响 |
-| --- | --- | --- |
-| 运行并非本任务的最新运行，或已不处于 `running` | 409 `stale_run` | 原结果和任务状态保持原状 |
-| 输入 revision 与分派固定值不同 | 409 `input_revision_mismatch` | 无 |
-| Profile 与分派固定值不同 | 409 `profile_mismatch` | 无 |
-| 相同身份、相同运行、相同摘要再次提交 | 200，返回原收据 | 无新写入 |
-| 同一运行提交不同摘要 | 409 `result_conflict` | 保留原结果 |
-| 任务已 `cancelled` 或 `failed` | 409 `invalid_state_transition` | 无 |
-| 结果信封不合法或缺少 `VersionManifest` | 422 `validation_failed` | 无 |
+### 判定顺序与接纳结果
 
-首次接纳时，Cloud 在同一事务内保存结果、[收据](analysis-gateway/v1/result-receipt.schema.json)和审计记录，并将运行及任务推进到 `succeeded`。已接纳结果不可改写，重新分析须创建新任务。
+Cloud 按编号依次判定。命中返回条件时立即返回，后续步骤不再评估。同一编号下的规则属于同一步。
+
+| 步骤 | 返回条件 | 响应 | 持久化影响 |
+| --- | --- | --- | --- |
+| 1 | 缺少有效 Edge 凭据，包括 User 会话、凭据过期、撤销、代次过旧或节点停用 | 401 `edge_unauthorized` | 无 |
+| 2 | 任务不存在，或超出凭据绑定的 Tenant / Site | 404，隐藏任务存在性 | 无 |
+| 3 | 任务在凭据范围内，分派给其他节点 | 403 `executor_mismatch` | 无 |
+| 4 | 提交或结果不符合 Schema，包括缺少 `VersionManifest` | 422 `validation_failed` | 无 |
+| 4 | 提交 Mock 结果且 Cloud 未显式开启测试配置 | 422 `mock_result_rejected` | 无 |
+| 4 | 输入来源为 `personal_upload` | 422 `source_not_ingestible` | 无 |
+| 5 | 输入 revision 与分派固定值不同 | 409 `input_revision_mismatch` | 无 |
+| 5 | Profile 与分派固定值不同 | 409 `profile_mismatch` | 无 |
+| 6 | 该运行已有已接纳结果，执行方、绑定和摘要一致 | 200，返回原收据，包括运行与任务已为 `succeeded` 的情况 | 无新写入 |
+| 6 | 该运行已有已接纳结果，提交摘要与原摘要不同 | 409 `result_conflict` | 保留原结果 |
+| 7 | 该运行尚无已接纳结果，且任务已 `cancelled` 或 `failed` | 409 `invalid_state_transition`，包括同时满足过期运行条件的情况 | 无 |
+| 8 | 该运行尚无已接纳结果，且它并非本任务的最新运行或已不处于 `running` | 409 `stale_run` | 原结果和任务状态保持原状 |
+| 9 | 首次接纳，前八步均未返回 | 保存结果与收据 | 原子写入结果、收据与审计记录，运行和任务推进到 `succeeded` |
+
+已接纳结果不可改写，重新分析须创建新任务。[收据](analysis-gateway/v1/result-receipt.schema.json) 是独立的 AnalysisGateway v1 顶层文档，必须携带 `contract: "analysis-gateway"` 与整数 `contract_version: 1`。
+
+[登记表](analysis-gateway/v1/profiles.json) 为结果接纳新增的八个错误码表示逻辑拒绝结果。AG-M05 定义对应的传输错误信封及兼容策略。[通用错误 Schema](analysis-gateway/v1/common.schema.json) 继续使用既有错误枚举。
 
 ### 复核、Mock 与来源
 
 - v1 收据的 `review_state` 固定为 `pending_review`。发布由独立授权的教练复核等操作完成。结果接纳保留既有读取权限，禁止生成公开链接或派生媒体。
-- `provenance.kind = mock` 或使用 `mock.synthetic` Profile 的结果只在 Cloud 显式开启测试配置时接纳，须保留 Mock 标识且永久禁止发布。测试配置关闭时返回 422 `mock_result_rejected`。
-- `source.kind = personal_upload` 在 v1 返回 422 `source_not_ingestible`。个人工作台保留本地结果，上行边界由 AG-M02 / PU-5 定稿。
+- `provenance.kind = mock` 或使用 `mock.synthetic` Profile 的结果只在 Cloud 显式开启测试配置时接纳，须保留 Mock 标识且永久禁止发布。
+- 个人工作台保留本地结果，上行边界由 AG-M02 / PU-5 定稿。
 
 AG-M05 负责 HTTP 绑定、Cloud 持久化与授权实现，并以鉴权矩阵测试替换路由守卫。AG-M06 负责分析任务下发与结果上行的同步扩展。两者均须满足结果接纳规格。
 
