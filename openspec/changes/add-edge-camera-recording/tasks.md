@@ -22,9 +22,10 @@
 ## 4. 集成实测与交付
 
 - [x] 4.1 在干净 Debian 检出中完成 RTSP 正常录制、超限和主动断流恢复验收。保存实际时间、片段摘要、账本记录及异常证据，并核对停止后无残留录制进程。
-- [ ] 4.2 使用 SRT 重跑同样的场景及证据核对。运行 Edge 模块回归、受影响 Change 和主规格的 OpenSpec strict 校验，记录固定提交、实际命令、结果和跳过项，并在独立 PR 回链证据。
+- [x] 4.2 使用 SRT 重跑同样的场景及证据核对。运行 Edge 模块回归、受影响 Change 和主规格的 OpenSpec strict 校验，记录固定提交、实际命令、结果和跳过项，并在独立 PR 回链证据。
 
 ## Workflow follow-up
 
+- [Debian 集成验收与回归](verification.md) · [ES-02 独立 PR #15](https://github.com/TuIanL/zhiyong-swim-platform/pull/15)
 - Apply 交付后执行独立 Verify，经项目负责人确认后同步规格并归档。
 - [Notion · ES-02](https://app.notion.com/p/P1-RTSP-SRT-410f602574aa81fb9900e59b23d832fc?pvs=23) 记录合成流证据和真实摄像设备后续联调。

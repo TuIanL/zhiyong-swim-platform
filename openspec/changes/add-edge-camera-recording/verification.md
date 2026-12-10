@@ -47,3 +47,7 @@ python -m pytest -q -ra -p no:cacheprovider \
 ```
 
 两条 OpenSpec 严格校验命令通过，验证了 1 个进行中的变更和 8 份主规格。
+
+## 交付
+
+双协议验收证据已加入独立 draft PR，目标分支为 `main`。[PR #15](https://github.com/TuIanL/zhiyong-swim-platform/pull/15)
