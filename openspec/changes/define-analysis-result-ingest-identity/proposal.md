@@ -1,6 +1,6 @@
 # Proposal
 
-**分析结果入口的服务身份约束 · Propose · 待负责人批准 Q1–Q4（见 [design.md](design.md#decision-signoff)）**
+**分析结果入口的服务身份约束 · Propose · 负责人已于 2026-12-10 批准 Q1–Q4 均为 A（见 [design.md](design.md#decision-signoff)）**
 
 ## Why
 

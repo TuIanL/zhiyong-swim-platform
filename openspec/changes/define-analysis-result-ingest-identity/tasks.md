@@ -1,6 +1,6 @@
 # Tasks
 
-**状态：Propose，待负责人批准 Q1–Q4。** 以下按建议选项（Q1–Q4 均为 A）编写，批准前全部未实施；若负责人选择其他选项，先修订本清单。
+**状态：Propose 已批准（2026-12-10，Q1–Q4 均为 A），Apply 待负责人单独授权。** 未勾选项均未实施。
 
 实施方：Codex（模型 6.2 sol high），在负责人授权 Apply 后执行。Verify 由另一会话独立复审。
 
@@ -10,7 +10,7 @@
 
 ## 1. 负责人决策记录
 
-- [ ] 1.1 在 [design.md](design.md#decision-signoff) 记录负责人对 Q1–Q4 的实际选择与日期，按选择修订 Proposal、Spec 与本清单。
+- [x] 1.1 在 [design.md](design.md#decision-signoff) 记录负责人对 Q1–Q4 的实际选择（均为 A，2026-12-10）；所选即提案建议，Spec 无需修订。
 
 ## 2. Schema 与登记
 
