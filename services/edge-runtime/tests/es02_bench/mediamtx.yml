@@ -1,0 +1,14 @@
+logLevel: info
+rtsp: true
+rtspAddress: 127.0.0.1:18554
+rtspTransports: [tcp]
+srt: true
+srtAddress: 127.0.0.1:18890
+rtmp: false
+hls: false
+webrtc: false
+moq: false
+
+paths:
+  es02:
+    source: publisher

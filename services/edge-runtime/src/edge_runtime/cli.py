@@ -12,6 +12,8 @@ from .adapters import FakeNetwork, MockCloudAdapter, SystemClock, stamp
 from .binding import IsolatedBindingRegistry
 from .db import LedgerError, initialize, upgrade
 from .protocol import uuid_value
+from .recording import (DEFAULT_MAX_PENDING_SEGMENTS, DEFAULT_MAX_SCRATCH_BYTES, RecordingError, record_assignment,
+                        record_segments, replay_assignment_segment)
 from .runtime import Runtime
 
 
@@ -97,10 +99,50 @@ def main():
     start = commands.add_parser("serve")
     start.add_argument("--port", type=int, default=8765)
     commands.add_parser("verify-files")
+    record = commands.add_parser("record", help="record an isolated RTSP or SRT source from EDGE_RECORD_SOURCE")
+    record.add_argument("--scratch-dir", required=True)
+    record.add_argument("--seconds", type=int, help="stop after this many seconds of input video")
+    record.add_argument("--single-attempt", action="store_true", help="exit after the first recording attempt")
+    record.add_argument("--max-pending", type=int, default=DEFAULT_MAX_PENDING_SEGMENTS,
+                        help="maximum number of recording or pending segments")
+    record.add_argument("--max-scratch-bytes", type=int, default=DEFAULT_MAX_SCRATCH_BYTES,
+                        help="stop capture when the session's temporary media reaches this many bytes")
+    record.add_argument("--assignment-id", help="publish against this authorized Assignment")
+    record.add_argument("--run-id", help="current run of the Assignment")
+    record.add_argument("--device-id", help="device identity for the capture facts")
+    replay = commands.add_parser("retry-segment", help="retry publication of a previously reserved recording segment")
+    replay.add_argument("--assignment-id", required=True)
+    replay.add_argument("--segment-id", required=True)
+    replay.add_argument("--file", required=True, help="path to the sealed local MP4")
     args = parser.parse_args()
     try:
+        if args.command == "record":
+            if os.environ.get("EDGE_PROFILE") != "isolated":
+                raise RecordingError("isolated_profile_required")
+            source = os.environ.get("EDGE_RECORD_SOURCE", "")
+            options = {"reconnect": not args.single_attempt, "max_pending": args.max_pending,
+                       "max_scratch_bytes": args.max_scratch_bytes}
+
+            def report(event):
+                print(json.dumps(event), flush=True)
+
+            ids = (args.assignment_id, args.run_id, args.device_id)
+            if any(value is not None for value in ids):
+                if None in ids:
+                    raise RecordingError("recording_binding_required")
+                root, binding = config()
+                with Runtime(root, binding, MockCloudAdapter(binding, FakeNetwork(False))) as runtime:
+                    record_assignment(runtime, source, args.scratch_dir, args.seconds, report,
+                                      assignment_id=args.assignment_id, run_id=args.run_id, device_id=args.device_id,
+                                      **options)
+            else:
+                record_segments(source, args.scratch_dir, args.seconds, report, **options)
+            return 0
         root, binding = config()
-        if args.command == "init":
+        if args.command == "retry-segment":
+            with Runtime(root, binding, MockCloudAdapter(binding, FakeNetwork(False))) as runtime:
+                print(json.dumps(replay_assignment_segment(runtime, args.assignment_id, args.segment_id, args.file)))
+        elif args.command == "init":
             registry_path = os.environ.get("EDGE_ISOLATED_BINDING_REGISTRY")
             registry = IsolatedBindingRegistry(registry_path) if registry_path else None
             initialize(root, binding, stamp(SystemClock()), binding_registry=registry)
@@ -113,7 +155,7 @@ def main():
                          recover_files=False) as runtime:
                 print(json.dumps(runtime.files.scan(False, exhaustive=True, recover=False)))
         return 0
-    except LedgerError as exc:
+    except (LedgerError, RecordingError) as exc:
         print(f"Edge Runtime: {exc}", file=sys.stderr)
     except (KeyError, OSError, sqlite3.Error, ValueError) as exc:
         print(f"Edge Runtime: {type(exc).__name__}", file=sys.stderr)
