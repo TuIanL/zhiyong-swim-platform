@@ -1,0 +1,312 @@
+{
+  "commit": "21abdbfa7b347c93244d8982a5b167a84e6cffdd",
+  "baseline": "47c2e9f394e25d7da0044279b9e968b310eb2073",
+  "platform": "Debian 13.8 amd64",
+  "protocol": "srt",
+  "observed_utc": {
+    "started": "2026-12-10T13:45:51Z",
+    "finished": "2026-12-10T13:47:32Z"
+  },
+  "normal": [
+    {
+      "event": "case_started",
+      "case": "normal",
+      "utc": "2026-12-10T13:45:51Z"
+    },
+    {
+      "event": "segment_sealed",
+      "name": "segment-000000.mp4",
+      "duration_seconds": 10.0,
+      "frame_rate": "25",
+      "bytes": 2324025,
+      "sha256": "ff2e8008ce0b9fa3e7a1cc83d84ee960a045873f4b11ea7dfe390f3a349b4c99",
+      "segment_id": "631f6aa7-1cd2-5eb3-a92e-3e4e60047663",
+      "file_id": "0708f2a3-9400-4761-9f94-5d70dfb50998",
+      "capture_id": "d0c590cd-0ff3-5b49-be1c-826e3cd9a05f",
+      "event_id": "203693dd-bb2c-4126-8585-4bec0a9bc546",
+      "sequence": 2,
+      "protocol": "srt",
+      "source_ref": "db334eec2eeb",
+      "attempt": 1,
+      "file_state": "available"
+    },
+    {
+      "event": "segment_sealed",
+      "name": "segment-000001.mp4",
+      "duration_seconds": 4.0,
+      "frame_rate": "25",
+      "bytes": 941198,
+      "sha256": "b79cffaa57de57e6630ac410e15163a80a6faa8441c4a55766649f1eaffe0636",
+      "segment_id": "cea0e2d0-0f27-576f-ba3a-cca5afc7c8b1",
+      "file_id": "0162205d-0fd7-47c0-a3ae-a641bed38b50",
+      "capture_id": "96e6f171-1be8-5383-b4f3-209259221d29",
+      "event_id": "31592a8f-4a3a-47a1-b86b-ddf5af178a19",
+      "sequence": 3,
+      "protocol": "srt",
+      "source_ref": "db334eec2eeb",
+      "attempt": 1,
+      "file_state": "available"
+    },
+    {
+      "event": "publication_verified",
+      "protocol": "srt",
+      "files": 2,
+      "same_directory_blocked": true,
+      "revoked_recording_refused": true,
+      "reaped": true
+    },
+    {
+      "event": "case_passed",
+      "case": "normal",
+      "utc": "2026-12-10T13:46:21Z"
+    }
+  ],
+  "recovery": [
+    {
+      "event": "case_started",
+      "case": "recovery",
+      "utc": "2026-12-10T13:46:21Z"
+    },
+    {
+      "event": "source_paused",
+      "utc": "2026-12-10T21:46:42.197957+08:00",
+      "protocol": "srt"
+    },
+    {
+      "event": "recording_retry_wait",
+      "reason": "recording_stream_timeout",
+      "base_seconds": 1,
+      "delay_seconds": 0.5932873960826079,
+      "protocol": "srt",
+      "source_ref": "db334eec2eeb",
+      "attempt": 1,
+      "utc": "2026-12-10T21:46:50.297743+08:00"
+    },
+    {
+      "event": "source_resumed",
+      "utc": "2026-12-10T21:46:50.29849+08:00",
+      "protocol": "srt"
+    },
+    {
+      "event": "segment_sealed",
+      "name": "segment-000000.mp4",
+      "duration_seconds": 10.0,
+      "frame_rate": "25",
+      "bytes": 2291426,
+      "sha256": "1e73b8be949be56307689c6f24a276e6402be047151c548f8baafb30bdaca860",
+      "segment_id": "3a25f3b5-2f10-5ac4-b00a-fd698808b6e3",
+      "file_id": "dd5eba8d-8dd3-4bfd-9087-1f308b864388",
+      "capture_id": "ffd10638-030a-5772-8267-2e8bc6ccbea8",
+      "event_id": "7debe304-7dbb-45d1-affd-7854aa729295",
+      "sequence": 2,
+      "protocol": "srt",
+      "source_ref": "db334eec2eeb",
+      "attempt": 1
+    },
+    {
+      "event": "segment_sealed",
+      "name": "segment-000000.mp4",
+      "duration_seconds": 10.0,
+      "frame_rate": "25",
+      "bytes": 2327133,
+      "sha256": "0c0b3564edea88217ddb526c51a45bf9d674d0b9648107c44f91feac4eb673f1",
+      "segment_id": "91e7bc5e-86e5-5aa7-9997-c16f7edc88fe",
+      "file_id": "e2e56891-604d-4635-94cf-55ba6810ea68",
+      "capture_id": "f8de6c69-6bbc-5837-8673-925a067b488a",
+      "event_id": "d494e5f8-7126-42b1-bc4d-f726b818285b",
+      "sequence": 3,
+      "protocol": "srt",
+      "source_ref": "db334eec2eeb",
+      "attempt": 2
+    },
+    {
+      "event": "segment_replayed",
+      "segment_id": "3a25f3b5-2f10-5ac4-b00a-fd698808b6e3",
+      "capture_id": "ffd10638-030a-5772-8267-2e8bc6ccbea8",
+      "file_id": "dd5eba8d-8dd3-4bfd-9087-1f308b864388",
+      "event_id": "7debe304-7dbb-45d1-affd-7854aa729295",
+      "sequence": 2,
+      "sha256": "1e73b8be949be56307689c6f24a276e6402be047151c548f8baafb30bdaca860",
+      "bytes": 2291426,
+      "protocol": "srt"
+    },
+    {
+      "event": "segment_identity_verified",
+      "protocol": "srt",
+      "retry_reused": true,
+      "reconnect_used_new_identity": true,
+      "ledger_unchanged_after_retry": true,
+      "first_sequence": 2,
+      "resumed_sequence": 3
+    },
+    {
+      "event": "case_passed",
+      "case": "recovery",
+      "utc": "2026-12-10T13:47:15Z"
+    }
+  ],
+  "oversize": [
+    {
+      "event": "case_started",
+      "case": "oversize",
+      "utc": "2026-12-10T13:47:21Z"
+    },
+    {
+      "event": "recording_started",
+      "recorder_pid": 2380,
+      "protocol": "srt",
+      "source_ref": "db334eec2eeb",
+      "attempt": 1
+    },
+    {
+      "event": "oversize_verified",
+      "protocol": "srt",
+      "reason": "segment_too_large",
+      "bytes": 16777216,
+      "ledger_unchanged": true,
+      "retained_available": 3,
+      "reaped": true
+    },
+    {
+      "event": "case_passed",
+      "case": "oversize",
+      "utc": "2026-12-10T13:47:32Z"
+    }
+  ],
+  "oversize_diagnostic": "Edge Runtime: segment_too_large",
+  "oversize_source": {
+    "duration": "2.000000",
+    "bit_rate": "52535216"
+  },
+  "normal_ledger": {
+    "sha256": "253b5ae2b39436504ed6a987acdd389fe7f3a765fe64db6909599a08edc17c08",
+    "files": [
+      {
+        "file_id": "0708f2a3-9400-4761-9f94-5d70dfb50998",
+        "capture_id": "d0c590cd-0ff3-5b49-be1c-826e3cd9a05f",
+        "expected_size": 2324025,
+        "expected_hash": "ff2e8008ce0b9fa3e7a1cc83d84ee960a045873f4b11ea7dfe390f3a349b4c99",
+        "state": "available",
+        "occurred_at": "2026-12-10T13:46:11.713103Z"
+      },
+      {
+        "file_id": "0162205d-0fd7-47c0-a3ae-a641bed38b50",
+        "capture_id": "96e6f171-1be8-5383-b4f3-209259221d29",
+        "expected_size": 941198,
+        "expected_hash": "b79cffaa57de57e6630ac410e15163a80a6faa8441c4a55766649f1eaffe0636",
+        "state": "available",
+        "occurred_at": "2026-12-10T13:46:15.555995Z"
+      }
+    ],
+    "captures": [
+      {
+        "file_id": "0708f2a3-9400-4761-9f94-5d70dfb50998",
+        "capture_id": "d0c590cd-0ff3-5b49-be1c-826e3cd9a05f",
+        "event_id": "203693dd-bb2c-4126-8585-4bec0a9bc546",
+        "assignment_id": "00000000-0000-0000-0000-000000000001"
+      },
+      {
+        "file_id": "0162205d-0fd7-47c0-a3ae-a641bed38b50",
+        "capture_id": "96e6f171-1be8-5383-b4f3-209259221d29",
+        "event_id": "31592a8f-4a3a-47a1-b86b-ddf5af178a19",
+        "assignment_id": "00000000-0000-0000-0000-000000000001"
+      }
+    ],
+    "outbox": [
+      {
+        "event_id": "203693dd-bb2c-4126-8585-4bec0a9bc546",
+        "sequence": 2,
+        "kind": "capture.recorded",
+        "digest": "c34eb78cd9d8338fc1b2502d444bd4cb868971bc9cf89134916649ed2c66679c"
+      },
+      {
+        "event_id": "31592a8f-4a3a-47a1-b86b-ddf5af178a19",
+        "sequence": 3,
+        "kind": "capture.recorded",
+        "digest": "7bd8b67346cf997e9dc4fc81fa27d11ab350e7b52139224e697a2202f459acf3"
+      }
+    ],
+    "assignments": [
+      {
+        "assignment_id": "00000000-0000-0000-0000-000000000001",
+        "next_sequence": 4
+      }
+    ]
+  },
+  "recovery_ledger": {
+    "sha256": "f5f59405d86b61052d029f873ff1dc4a86326c4823898315c65a4ca2dda02934",
+    "files": [
+      {
+        "file_id": "dd5eba8d-8dd3-4bfd-9087-1f308b864388",
+        "capture_id": "ffd10638-030a-5772-8267-2e8bc6ccbea8",
+        "expected_size": 2291426,
+        "expected_hash": "1e73b8be949be56307689c6f24a276e6402be047151c548f8baafb30bdaca860",
+        "state": "available",
+        "occurred_at": "2026-12-10T13:46:41.880544Z"
+      },
+      {
+        "file_id": "e2e56891-604d-4635-94cf-55ba6810ea68",
+        "capture_id": "f8de6c69-6bbc-5837-8673-925a067b488a",
+        "expected_size": 2327133,
+        "expected_hash": "0c0b3564edea88217ddb526c51a45bf9d674d0b9648107c44f91feac4eb673f1",
+        "state": "available",
+        "occurred_at": "2026-12-10T13:47:03.80833Z"
+      },
+      {
+        "file_id": "2929d934-3573-48be-928b-e2fb9382b5fc",
+        "capture_id": "6a02618e-87ac-555e-af1a-ac14c522455f",
+        "expected_size": 1313300,
+        "expected_hash": "ff6eb17f2c060001a457612aae3ad049d2b27e36966a53ab9e94ea284f072335",
+        "state": "available",
+        "occurred_at": "2026-12-10T13:47:09.588138Z"
+      }
+    ],
+    "captures": [
+      {
+        "file_id": "dd5eba8d-8dd3-4bfd-9087-1f308b864388",
+        "capture_id": "ffd10638-030a-5772-8267-2e8bc6ccbea8",
+        "event_id": "7debe304-7dbb-45d1-affd-7854aa729295",
+        "assignment_id": "00000000-0000-0000-0000-000000000001"
+      },
+      {
+        "file_id": "e2e56891-604d-4635-94cf-55ba6810ea68",
+        "capture_id": "f8de6c69-6bbc-5837-8673-925a067b488a",
+        "event_id": "d494e5f8-7126-42b1-bc4d-f726b818285b",
+        "assignment_id": "00000000-0000-0000-0000-000000000001"
+      },
+      {
+        "file_id": "2929d934-3573-48be-928b-e2fb9382b5fc",
+        "capture_id": "6a02618e-87ac-555e-af1a-ac14c522455f",
+        "event_id": "52d2cdd2-9f19-4966-8d30-57f9717db2c2",
+        "assignment_id": "00000000-0000-0000-0000-000000000001"
+      }
+    ],
+    "outbox": [
+      {
+        "event_id": "7debe304-7dbb-45d1-affd-7854aa729295",
+        "sequence": 2,
+        "kind": "capture.recorded",
+        "digest": "1b4e148bdc6bb9fd69938366568f92a3062f3b84b35f6cb57625945aeaaeab60"
+      },
+      {
+        "event_id": "d494e5f8-7126-42b1-bc4d-f726b818285b",
+        "sequence": 3,
+        "kind": "capture.recorded",
+        "digest": "d9575ea8afb8254e3d025253241741bad0e575c383bfa339b730197173b59510"
+      },
+      {
+        "event_id": "52d2cdd2-9f19-4966-8d30-57f9717db2c2",
+        "sequence": 4,
+        "kind": "capture.recorded",
+        "digest": "b240a63f82baeb2ce8c9d429b2270de69eca0829ae47ed7f857808cc7e1e99af"
+      }
+    ],
+    "assignments": [
+      {
+        "assignment_id": "00000000-0000-0000-0000-000000000001",
+        "next_sequence": 5
+      }
+    ]
+  },
+  "oversize_ledger_sha256": "f5f59405d86b61052d029f873ff1dc4a86326c4823898315c65a4ca2dda02934"
+}

@@ -229,6 +229,8 @@ bash services/edge-runtime/tests/es02_bench/bench.sh record-acceptance rtsp
 
 验收核对了各录制子进程的回收与台架端口释放。同一干净检出及安装包的录制测试 29 项通过，执行后 Git 工作区仍干净。本地 `var/es02-bench/task41-rtsp.log` 记录提交、环境及执行时间，`var/es02-bench/task41-rtsp-evidence/` 保留 JSONL、账本导出、异常输出及台架日志。
 
+4.2 在最新 `main` 基线上的固定实现重新验收了 SRT 与 RTSP。两种协议的正常录制、断流恢复和 16 MiB 上限均通过。未筛选的 Edge 回归 167 项全部通过，0 跳过。[双协议验收、账本证据与回归结论](../../openspec/changes/add-edge-camera-recording/verification.md)
+
 ## 账本与恢复
 
 - 数据根目录由当前用户独占，初始化、升级、启动和巡检都锁定目录对象。运行中遇到账本或目录对象替换会停止普通运行并给出脱敏诊断。隔离环境要求运行账号独占本地持久卷，具有同账号写权限或挂载权限的管理员应先停机再移动文件。SQLite 使用独立 schema、WAL、FULL 同步和外键。相同 Tenant/Site/Node 可继续使用原目录，凭据轮换不改变绑定。身份不匹配时使用正确配置恢复，保留原数据目录。
