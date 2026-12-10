@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.zhiyong.invalid/analysis-gateway/v1/result-receipt.schema.json",
+  "title": "AnalysisResultReceipt",
+  "type": "object",
+  "properties": {
+    "analysis_task_id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "analysis_run_id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "result_digest": {
+      "$ref": "result-submission.schema.json#/$defs/result_digest"
+    },
+    "review_state": {
+      "const": "pending_review"
+    },
+    "accepted_at": {
+      "$ref": "common.schema.json#/$defs/utc_timestamp"
+    },
+    "provenance_kind": {
+      "enum": [
+        "engine",
+        "mock"
+      ]
+    }
+  },
+  "required": [
+    "analysis_task_id",
+    "analysis_run_id",
+    "attempt",
+    "result_digest",
+    "review_state",
+    "accepted_at",
+    "provenance_kind"
+  ],
+  "additionalProperties": false
+}

@@ -1,10 +1,11 @@
 # Mock 与占位登记（本 Change）
 
-权威登记表为 `docs/contracts/analysis-gateway/v1/placeholders.json`。本 Change 不新增 AG-M 条目，只调整以下两项（Apply 时落地）：
+[placeholders.json](../../../docs/contracts/analysis-gateway/v1/placeholders.json) 是权威登记表。本 Change 沿用已有的 AG-M 条目。
 
-| ID | 现状 | 本 Change 后 | 说明 |
-| --- | --- | --- | --- |
-| AG-M07 | `open`：结果接纳的服务身份未定义 | `replaced` | 由 `analysis-result-ingest` 规格替换；`follow_up.notion_url` 改指 P0 卡 |
-| AG-M05 | `open`：无 HTTP 绑定与 Cloud 持久化 | 仍 `open`，退出条件追加本规格 | 新增守卫测试带 `MOCK(AG-M05)` 标记，Cloud 实施时替换为鉴权矩阵测试 |
+| ID | Apply 状态 | 说明 |
+| --- | --- | --- |
+| AG-M01 | `open` | `example_files` 登记 Mock 结果提交、对应收据与六个基于同一合成结果的反例 |
+| AG-M05 | `open` | 退出条件要求 Cloud 实施满足结果接纳规格，并以鉴权矩阵测试替换当前的路由守卫 |
+| AG-M07 | `replaced` | 由 [结果接纳规格](specs/analysis-result-ingest/spec.md) 替换 |
 
-Notion 跟进：[替换 AnalysisGateway Mock 与占位项（AG-M 登记表）](https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde) 将同步上述变化。
+[AG-M07 对应的 P0 跟进卡](https://app.notion.com/p/410f602574aa81c99de4d2415349917c) · [AnalysisGateway Mock 与占位跟进卡](https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde)

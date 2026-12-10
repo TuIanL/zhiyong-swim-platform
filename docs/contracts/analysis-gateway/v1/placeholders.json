@@ -33,6 +33,12 @@
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--value-windows-path.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--with-path.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--with-url.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result-receipt--published-review-state.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result-submission--bad-digest.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result-submission--missing-analysis-run-id.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result-submission--missing-input-revision.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result-submission--nested-missing-manifest.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result-submission--unknown-field.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/submit-request--bad-parameters.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/submit-request--unknown-profile.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/task--cancelled-with-error.json",
@@ -56,6 +62,8 @@
         "docs/contracts/analysis-gateway/v1/examples/valid/event--08-run-finished.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/event--09-state-changed.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/result--mock-success.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/result-receipt--mock.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/result-submission--mock.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/submit-request--mock.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/task--accepted.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/task--cancelled.json",
@@ -123,7 +131,7 @@
       "summary": "契约无 HTTP 绑定，Cloud 无 AnalysisTask 表/路由",
       "reason": "本 Change 只定数据契约",
       "replacement": "Cloud AnalysisTask 实施 Change（路由、持久化、权限）",
-      "exit_criteria": "实施 Change 合并并通过本契约一致性测试",
+      "exit_criteria": "实施 Change 合并并通过本契约一致性测试，且 Cloud 实施满足 `analysis-result-ingest` 规格并以鉴权矩阵测试替换守卫测试",
       "owner": "项目负责人（Cloud）",
       "follow_up": {
         "task": "Cloud AnalysisTask 实施 Change",
@@ -155,9 +163,9 @@
       "owner": "项目负责人（安全）",
       "follow_up": {
         "task": "P0｜建立新版分析结果入口的服务身份约束",
-        "notion_url": "https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde"
+        "notion_url": "https://app.notion.com/p/410f602574aa81c99de4d2415349917c"
       },
-      "status": "open",
+      "status": "replaced",
       "example_files": []
     },
     {
