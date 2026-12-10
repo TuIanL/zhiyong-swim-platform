@@ -10,6 +10,16 @@ from .paths import publish_noreplace
 from .protocol import capture_payload, parse, uuid_value
 
 
+def stored_file_capture(raw):
+    """Decode local file intent metadata separately from the capture contract."""
+    value = parse(raw)
+    if "recording_run_id" in value:
+        segment = value.get("recording_segment_id")
+        return (capture_payload(value["capture"]), uuid_value(value["recording_run_id"]),
+                value.get("recording_denied", False), uuid_value(segment) if segment is not None else None)
+    return value, None, False, None
+
+
 class FileStore:
     def __init__(self, runtime):
         self.runtime = runtime
@@ -60,28 +70,44 @@ class FileStore:
                 raise LedgerError("file_stage_conflict")
         self.db.write(apply)
 
-    def stage(self, assignment_id, payload, content):
+    def stage(self, assignment_id, payload, content, *, recording_run_id=None, recording_segment_id=None):
         self.runtime._ready()
         payload = capture_payload(payload)
         if not isinstance(content, bytes):
             raise TypeError("content_must_be_bytes")
         file_id = str(uuid4())
         expected = hashlib.sha256(content).hexdigest()
-        serialized = canonical(payload)
+        intent_payload = payload
+        if recording_run_id is not None:
+            recording_run_id = uuid_value(recording_run_id)
+            intent_payload = {"capture": payload, "recording_run_id": recording_run_id}
+        if recording_segment_id is not None:
+            if recording_run_id is None:
+                raise LedgerError("recording_run_required")
+            recording_segment_id = uuid_value(recording_segment_id)
+            intent_payload["recording_segment_id"] = recording_segment_id
+        serialized = canonical(intent_payload)
         def intent(conn):
             previous = conn.execute("SELECT * FROM file_record WHERE assignment_id=? AND capture_id=?",
                                     (assignment_id, payload["capture_id"])).fetchone()
             if previous:
-                if previous["payload"] != serialized or previous["expected_hash"] != expected:
+                previous_payload, previous_run, denied, previous_segment = stored_file_capture(previous["payload"])
+                if ((previous_payload, previous_run, previous_segment) != (payload, recording_run_id, recording_segment_id)
+                        or previous["expected_hash"] != expected):
+                    if recording_segment_id is not None:
+                        raise LedgerError("recording_segment_conflict")
                     self.runtime._diagnose(conn, "assignment", assignment_id, "capture_conflict")
                     return None
-                return previous["file_id"], False
+                return None if denied else (previous["file_id"], False)
             if conn.execute("SELECT 1 FROM capture WHERE assignment_id=? AND capture_id=?",
                             (assignment_id, payload["capture_id"])).fetchone():
                 self.runtime._diagnose(conn, "assignment", assignment_id, "capture_conflict")
                 return None
             a = self.runtime._assignment(conn, assignment_id)
-            if not a or a["phase"] != "running" or not self.runtime._execution_allowed(conn, a):
+            if recording_run_id is not None:
+                if not self.runtime._recording_allowed(conn, a, recording_run_id):
+                    return None
+            elif not a or a["phase"] != "running" or not self.runtime._execution_allowed(conn, a):
                 return None
             conn.execute("""INSERT INTO file_record(file_id,assignment_id,capture_id,payload,occurred_at,
                          task_version,expected_size,expected_hash,state) VALUES(?,?,?,?,?,?,?,?,'staging_intent')""",
@@ -181,7 +207,16 @@ class FileStore:
             raise LedgerError("file_publish_identity_mismatch")
         def commit(conn):
             current = conn.execute("SELECT * FROM file_record WHERE file_id=?", (row["file_id"],)).fetchone()
-            fact = self.runtime._capture(conn, current["assignment_id"], parse(current["payload"]),
+            payload, recording_run_id, denied, _ = stored_file_capture(current["payload"])
+            if denied:
+                return None
+            if recording_run_id is not None and current["state"] != "available":
+                assignment = self.runtime._assignment(conn, current["assignment_id"])
+                if not self.runtime._recording_allowed(conn, assignment, recording_run_id):
+                    intent = {**parse(current["payload"]), "recording_denied": True}
+                    conn.execute("UPDATE file_record SET payload=? WHERE file_id=?", (canonical(intent), current["file_id"]))
+                    return None
+            fact = self.runtime._capture(conn, current["assignment_id"], payload,
                                          file_id=current["file_id"], occurred=current["occurred_at"],
                                          version=current["task_version"])
             if not fact:
@@ -232,6 +267,20 @@ class FileStore:
         except (OSError, LedgerError):
             self._problem(row["assignment_id"], "file_unavailable")
             return None
+
+    def replay_recording(self, assignment_id, capture_id, segment_id, evidence):
+        self.runtime._ready()
+        with self.db.read() as conn:
+            row = conn.execute("SELECT * FROM file_record WHERE assignment_id=? AND capture_id=?",
+                               (assignment_id, capture_id)).fetchone()
+        if row is None or stored_file_capture(row["payload"])[3] != segment_id:
+            raise LedgerError("recording_segment_unknown")
+        if row["expected_hash"] != evidence["sha256"] or row["expected_size"] != evidence["bytes"]:
+            raise LedgerError("recording_segment_conflict")
+        result = self.publish(row["file_id"])
+        if result is None:
+            raise LedgerError("recording_publish_refused")
+        return row["file_id"], result
 
     def _file_exists(self, directory, name):
         try:

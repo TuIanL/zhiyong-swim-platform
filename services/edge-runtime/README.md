@@ -39,6 +39,196 @@ python -m pytest -q -o junit_family=xunit1 --junitxml=/tmp/m42-junit.xml
 
 测试在临时目录初始化独立账本。HTTP 和进程锁用例需要本机回环权限。测试函数名中的 T 编号对应 [验收矩阵](../../openspec/changes/archive/2026-12-08-add-edge-runtime-persistence/tasks.md#隔离测试编号)。额外用例覆盖隔离时序和媒体边界。
 
+## ES-02 合成流台架
+
+在 Debian 13 amd64 来宾的仓库根目录运行以下命令。台架使用同一个合成 H.264 视频，通过 MediaMTX 提供回环 RTSP 和 SRT。FFmpeg 和 ffprobe 随 Debian 的 `ffmpeg=7:7.1.6-0+deb13u1` 安装。MediaMTX 固定为 v1.22.1，脚本在解包前核对官方发布资产的 SHA-256。 [Debian FFmpeg 包](https://packages.debian.org/trixie/amd64/ffmpeg) · [MediaMTX 发布页](https://github.com/bluenviron/mediamtx/releases/tag/v1.22.1)
+
+```sh
+bench=services/edge-runtime/tests/es02_bench/bench.sh
+bash "$bench" prepare
+bash "$bench" smoke
+```
+
+`prepare` 核对 RTSP 输入、SRT 协议、MP4 封装、H.264 解码与编码能力。`smoke` 生成 640×360、25 fps 的循环合成源，分别拉取 RTSP 和 SRT，封装为 MP4 并完整解码。它在中途停止并重新启动推流，核对两种协议都能再拉取。`var/es02-bench/run.*` 保留探测 JSON 和服务日志，实测码率、关键帧间隔和 SHA-256 输出到终端。设置 `ES02_BENCH_DIR` 可使用另一独立目录。
+
+需要手动模拟断流时，在三个终端分别运行以下命令，三者使用相同的工作目录。先启动转发服务，再启动合成源，最后拉取。按 `Ctrl+C` 停止第二个终端的推流命令，再执行同一命令恢复。每次拉取指定新的输出文件名。
+
+```sh
+# 终端 1
+bash services/edge-runtime/tests/es02_bench/bench.sh serve
+
+# 终端 2
+bash services/edge-runtime/tests/es02_bench/bench.sh fixture var/es02-bench/manual-source.mp4
+bash services/edge-runtime/tests/es02_bench/bench.sh publish var/es02-bench/manual-source.mp4
+
+# 终端 3
+bash services/edge-runtime/tests/es02_bench/bench.sh capture rtsp var/es02-bench/manual-rtsp.mp4
+bash services/edge-runtime/tests/es02_bench/bench.sh capture srt var/es02-bench/manual-srt.mp4
+```
+
+手动测试的输入地址为 `rtsp://127.0.0.1:18554/es02` 和 `srt://127.0.0.1:18890?streamid=read:es02&latency=120000`。
+
+Debian 13.8 amd64 来宾上，`bash -n`、`prepare` 和 `smoke` 均退出 `0`。RTSP 和 SRT 在停止前和恢复后各生成一份可完整解码的单路 H.264 MP4，四份样本的最大关键帧间隔均为 2.000 秒。停止推流期间，RTSP 拉取失败，恢复后两种协议均重新收流。
+
+| 拉取协议与阶段 | 时长（秒） | 大小（字节） | 码率（bit/s） |
+| --- | ---: | ---: | ---: |
+| RTSP 停止前 | 6.000 | 1,429,281 | 1,905,708 |
+| SRT 停止前 | 6.000 | 1,380,413 | 1,840,550 |
+| RTSP 恢复后 | 5.640 | 1,299,470 | 1,843,219 |
+| SRT 恢复后 | 6.000 | 1,386,768 | 1,849,024 |
+
+这组数据来自回环合成流。后续录制分段、超时策略和重连退避按相应任务另行验证。
+
+### ES-02 分段录制
+
+在 Debian 13 上激活已安装 Edge 模块的虚拟环境。用上面的 `serve` 和 `publish` 命令启动台架，再在另一个终端从仓库根目录执行以下命令。SRT 测试时将 `EDGE_RECORD_SOURCE` 替换为上面的 SRT 地址。
+
+```sh
+install -d -m 0700 var/es02-recordings
+export EDGE_PROFILE=isolated
+export EDGE_RECORD_SOURCE='rtsp://127.0.0.1:18554/es02'
+edge-runtime record --scratch-dir var/es02-recordings --seconds 26
+```
+
+省略 `--seconds` 可持续录制，使用 `Ctrl+C` 或向录制入口发送 `SIGTERM` 停止。每次录制使用新的 `0700` 工作目录，输出文件权限为 `0600`。分段目标为 10 秒，在关键帧切开。结束时封口的尾段可能更短。每个 `segment_sealed` JSON 行记录独立解码通过的分段及其时长、帧率、字节数和 SHA-256。可在启动命令末尾重定向标准输出至 JSONL 文件以保留证据。
+
+录制子进程通过 Debian 的 `prlimit` 设置 16 MiB 单文件写入上限。封口校验只处理 FFmpeg 报告已完成的文件，并在探测、解码前检查文件大小与类型。恰好 16 MiB 的完整 MP4 可通过。触发写入上限时录制结束，未完成文件保留在私有目录供诊断。 [FFmpeg 分段封装器](https://ffmpeg.org/ffmpeg-formats.html#segment_002c-stream_005fsegment_002c-ssegment) · [prlimit](https://man7.org/linux/man-pages/man1/prlimit.1.html)
+
+完成 `prepare` 后，可用以下命令重跑两种协议的分段验证。命令会自行启停合成源，保存 `rtsp-segments.jsonl` 与 `srt-segments.jsonl` 到台架的本次运行目录。
+
+```sh
+bash services/edge-runtime/tests/es02_bench/bench.sh record-smoke
+```
+
+Debian 13.8 台架实测的六个分段均以 25 fps 独立解码通过。逐段字节数与 SHA-256 见运行 JSONL。
+
+| 协议 | 分段时长（秒） | 最大分段大小（字节） |
+| --- | --- | ---: |
+| RTSP | 10.00、10.00、5.20 | 2,325,675 |
+| SRT | 10.00、10.00、6.00 | 2,327,133 |
+
+另用约 52.5 Mbit/s 的合成源验证硬上限。两种协议的未封口文件均停在 16,777,216 字节，录制入口报 `segment_too_large`。大小恰好为 16,777,216 字节的完整 MP4 通过校验，增加 1 字节即被拒绝。
+
+Edge 模块在同一来宾运行 `python -m pytest -q -ra --basetemp var/pytest tests`，结果为 139 项通过、2 项失败。新增录制测试 3 项均通过。两项账本复验 `test_REVERIFY_W10_audits_both_known_objects_under_recovery` 在原始提交 `2a3d1e1` 上也出现同样的摘要计数差异。
+
+### ES-02 登记前校验与临时积压
+
+录制入口收到 FFmpeg 的封口通知后，以单段原始文件大小为读取上限，再读最多 1 字节检测增长。校验会检查读取和解码期间的文件身份、大小及变更时间。通过校验的不可变 `bytes` 逐段交给同步处理回调，回调返回后才处理下一段。
+
+每次录制默认允许最多 **3 个在写、待校验或待交接的片段**，本次私有目录累计媒体文件的停止阈值为 **64 MiB**。可通过 `--max-pending` 和 `--max-scratch-bytes` 调整，后者以字节为单位。独立监控每 100 毫秒核对一次。待交接片段数量超过限制时诊断为 `recording_pending_limit`，临时文件总量达到阈值时诊断为 `recording_scratch_limit`。达到任一条件即停止本次采集，已完成片段和证据保留在原目录。目录阈值按采样触发，停止前仍可能有少量在途写入。单段继续受 16 MiB 写盘硬上限约束。
+
+下列台架命令对 RTSP 和 SRT 分别验证积压和目录阈值，逐段核对交接内容及保留文件的 SHA-256。测试用例另覆盖恰好 16 MiB、超出 1 字节、读取中增长、缺少封口通知及拥有 MP4 元数据但不能解码的文件。
+
+```sh
+bash services/edge-runtime/tests/es02_bench/bench.sh record-backlog-smoke
+```
+
+Debian 13.8 实测中，将待处理限制设为 1、目录停止阈值单独设为 3 MiB。两种协议均在各自的两轮测试中停止，四轮都保留首段 10 秒录像，其 SHA-256 与登记前交接的字节一致。目录预算触发后，RTSP 和 SRT 目录的实测文件总量分别为 3,364,836 和 3,366,294 字节。
+
+2.2 的录制测试 8 项全部通过。Edge 回归执行 `python -m pytest -q -ra --basetemp var/pytest-edge tests -k 'not test_REVERIFY_W10_audits_both_known_objects_under_recovery'`，144 项通过，上述两项基线失败本轮排除。
+
+### ES-02 首帧与断流监督
+
+录制入口独立读取 FFmpeg 的封口通知和约每秒一组的结构化进度。帧数或视频时间必须超过各自已见最大值才刷新单调时钟。启动后 **10 秒**无首次推进报 `recording_first_frame_timeout`，有进度后 **5 秒**无推进报 `recording_stream_timeout`。进程提前异常退出时报告实际故障类别。超时后先发送 `SIGTERM`，**2 秒**后仍在运行则发送 `SIGKILL`，随后回收子进程。超时前已收到封口通知的片段仍按原流程校验，超时后发出的尾段通知不进入交接。 [FFmpeg 结构化进度](https://ffmpeg.org/ffmpeg.html#toc-Advanced-options)
+
+同一服务用户在同一 Linux 网络命名空间内按配置来源互斥。RTSP 使用协议、主机、端口和路径。SRT 使用协议、主机、端口和 `streamid`。另一次启动即使用不同临时目录也会收到 `recording_source_in_use`。互斥句柄由录制子进程继承，子进程结束后才释放。 [Linux 抽象 Unix 域套接字](https://man7.org/linux/man-pages/man7/unix.7.html)
+
+以下命令在两种协议中暂挂合成源，检查首帧和断流诊断、同源互斥、已封口片段摘要及进程回收。SRT 另暂挂录制子进程，测量 `SIGTERM` 挂起后到强制回收的实际间隔。
+
+```sh
+bash services/edge-runtime/tests/es02_bench/bench.sh record-watchdog-smoke
+```
+
+Debian 13.8 台架的实测用时包括退出与回收。首帧列从入口报告启动计时，断流列从台架暂挂输入计时。两种协议均拒绝了同源并发启动，并在断流后保留首段录像，复核 SHA-256 一致。
+
+| 协议 | 首帧超时退出（秒） | 断流退出（秒） |
+| --- | ---: | ---: |
+| RTSP | 10.345 | 7.767 |
+| SRT | 10.408 | 6.699 |
+
+SRT 强制退出测试从观察到 `SIGTERM` 挂起到进程回收实测为 2.269 秒，含进度监督的采样、信号与回收开销。可控时钟测试核对了 10 秒、5 秒及 2 秒的精确触发边界，也覆盖了重复进度、人工停止和进程提前异常退出。
+
+2.3 的录制测试 12 项全部通过。`record-smoke` 和 `record-backlog-smoke` 在两种协议上复验通过。Edge 回归沿用 2.2 的筛选命令，148 项通过，两项已确认的基线失败本轮排除。
+
+### ES-02 退避重连
+
+`edge-runtime record` 默认在首帧超时、断流和可识别的临时连接故障后重连。每轮等待在 **1、2、4、8、16、30 秒**基准的 **50%–100%** 区间抽取，达到 30 秒基准后沿用该上限。连续收到有效视频满 **30 秒**后，下一次故障从第一轮开始。诊断用的 `--single-attempt` 会在本次尝试结束后直接返回。
+
+`recording_retry_wait` 记录来源摘要、尝试序号、脱敏原因、基准和实际安排的等待时长。`recording_backoff_reset` 记录稳定收流后的退避重置。源拒绝授权、本地存储和积压故障各有固定诊断，并结束本次采集。重连时上一录制进程已回收，新的尝试使用独立目录。保留的媒体继续计入本轮 64 MiB 临时预算，`--seconds` 也沿用累计视频时长。
+
+退避时约每 100 毫秒检查停止请求和 Assignment 资格。`Ctrl+C` 或 `SIGTERM` 会取消本次会话的后续尝试。持锁 Runtime 的 `recording_allowed` 可供录制入口检查当前运行身份、取消命令、挂起和恢复阻塞状态。本阶段通过隔离账本验证该入口，FileStore 和 Outbox 接入对应 3.1。
+
+下列台架命令在 RTSP 和 SRT 上分别验证断流重连、连续失败后递增、恢复后录像摘要、稳定重置及退避中停止。
+
+```sh
+bash services/edge-runtime/tests/es02_bench/bench.sh record-reconnect-smoke
+```
+
+Debian 13.8 台架中，两种协议的退避基准均按 1、2、1 秒变化。RTSP 安排的等待为 0.826、1.413、0.836 秒，SRT 为 0.839、1.087、0.918 秒。两者均在第三次尝试恢复，每次在新目录生成四段 10 秒录像，重连前的录像摘要保持一致。稳定收流后再次断流，退避回到首轮。在该轮等待期间发送 `SIGTERM` 后，两个会话均结束，所有旧录制进程均已回收。
+
+录制测试 21 项通过，覆盖持续失败的 30 秒基准上限、抖动上下界、稳定收流 29 秒与 30 秒的差异，以及操作者和隔离账本的 Assignment 取消。隔离账本用例通过现有命令入口取消 Assignment，验证等待中的下一次尝试被取消。两种协议的限时录制复验通过。Edge 回归沿用 2.2 的筛选命令，157 项通过，两项已确认的基线失败本轮排除。
+
+### ES-02 本地发布
+
+使用 [隔离 Runtime 配置](#从干净检出验证) 和已认领的合成 Assignment，设置 `ASSIGNMENT_ID`、`RUN_ID`、`DEVICE_ID` 与 `EDGE_RECORD_SOURCE`，再从仓库根目录启动带发布的录制。入口会在整个会话持有 `EDGE_DATA_DIR` 的 Runtime 独占锁。
+
+```sh
+install -d -m 0700 var/es02-recordings
+edge-runtime record --scratch-dir var/es02-recordings --seconds 14 \
+  --assignment-id "$ASSIGNMENT_ID" --run-id "$RUN_ID" --device-id "$DEVICE_ID"
+```
+
+已封口且通过媒体校验的字节由同一 Runtime 串行送入 FileStore。暂存时及提交可用状态时都检查当前 Run 和 Assignment 资格。已失去资格的在途文件留作诊断，其拒绝状态会随账本恢复保留。成功提交后，`segment_sealed` 事件带有 `file_id`、`capture_id`、`event_id` 和 `sequence`，可核对 FileRecord、CaptureFact 与 Outbox 的关系。
+
+账本的 FileRecord 载荷以本地封装保存摄像录制的 Run 约束、片段标识和发布拒绝标记，CaptureFact 与 Outbox 从该封装内取出既有契约载荷。带摄像暂存记录的账本使用支持该封装的 Edge Runtime 恢复。
+
+下面的验证命令用两套合成账本跑两种协议，检查同目录互斥、发布后读取与独立解码，以及取消后拒绝新录制。它在本次台架运行目录保存逐段 JSONL 证据。
+
+```sh
+bash services/edge-runtime/tests/es02_bench/bench.sh record-publication-smoke
+```
+
+Debian 13.8 实测中，RTSP 发布 10.00 秒与 3.08 秒两段，SRT 发布 10.00 秒与 4.00 秒两段。四个文件均可通过 FileStore 引用并独立解码。文件 SHA-256 与录制证据一致，每段对应一条 CaptureFact 和一条 `capture.recorded` Outbox 事件，两个账本的录像事件序号均为 2、3。两种协议第二个同目录录制入口均被拒绝，取消合成 Assignment 后未新增文件或采集事件。
+
+录制与发布测试 26 项通过。测试另在对象文件完成移动后、采集事实提交前触发取消和安全挂起，验证该片段无法引用，Runtime 重启后也无法重新发布。原已发布文件继续可读。Edge 回归沿用 2.2 的筛选命令，162 项通过，两项已确认的基线失败本轮排除。
+
+### ES-02 片段身份与发布重试
+
+每次录制尝试使用新 UUID 并将其保存在私有目录名中。片段的 `segment_id` 由该 UUID 和片段文件名生成。`capture_id` 由 Assignment 与 `segment_id` 固定派生，FileRecord 暂存事务同时保存这两个标识。断流后即使再次生成 `segment-000000.mp4`，它也会获得新的片段和采集标识。
+
+使用录制日志中的 `segment_id` 和本地封口文件重试既有片段。`retry-segment` 使用同一数据目录的 Runtime 独占锁，并校验 MP4、字节数与 SHA-256。匹配时返回原来的 `capture_id`、`file_id`、`event_id` 和序号。未知片段或同一 ID 对应的媒体摘要不符时，入口报告诊断并保留已经发布的结果。引入 `segment_id` 前发布的片段继续使用已有的 FileStore 引用。
+
+```sh
+edge-runtime retry-segment --assignment-id "$ASSIGNMENT_ID" \
+  --segment-id "$SEGMENT_ID" --file "$SEALED_MP4"
+```
+
+台架命令模拟断流后恢复，再用独立进程重试恢复前的片段，逐项核对发布前后的 FileRecord、CaptureFact、Outbox 和 Assignment 序号。
+
+```sh
+bash services/edge-runtime/tests/es02_bench/bench.sh record-identity-smoke
+```
+
+Debian 13.8 实测中，RTSP 和 SRT 的断流前首段序号均为 2，重连后的第一个 `segment-000000.mp4` 使用新标识，序号均为 3。独立进程重试旧段后，两个账本的 FileRecord、CaptureFact、Outbox 和 Assignment 记录逐项相同，已发布文件的 SHA-256 与原证据一致。
+
+录制与发布测试 29 项通过，覆盖同一片段重复提交、相同字节的新片段、不同 Assignment、同标识的不同字节，以及对象文件移动后、采集事实提交前的中断恢复。Edge 回归沿用 2.2 的筛选命令，165 项通过，两项已确认的基线失败本轮排除。
+
+### ES-02 RTSP 集成验收
+
+2026-12-10 21:36:05 至 21:37:40（北京时间），在 Debian 13.8 amd64 来宾从本地验收快照 `dc9dc7f0800da17cc23dd4a4a194f2a2785b5987` 干净检出。离线安装该提交的 Edge 包，并核对锁定的 Python 依赖。运行入口如下。
+
+```sh
+bash services/edge-runtime/tests/es02_bench/bench.sh record-acceptance rtsp
+```
+
+| 场景 | 实测结果 |
+| --- | --- |
+| 正常录制 | 发布 10.00 秒与 2.80 秒两段，均通过 FileStore 读回及独立解码。采集事件序号为 2、3。 |
+| 主动断流恢复 | 停流后 7.80 秒观察到断流与退避记录。恢复首段使用新标识和序号 3，独立进程重试原片段仍复用序号 2。 |
+| 高码率超限 | 52,535,216 bit/s 合成源触发 `segment_too_large`，未封口文件停在 16,777,216 字节。账本保留原有 3 段及对应采集事实和 Outbox，读取摘要一致。 |
+
+验收核对了各录制子进程的回收与台架端口释放。同一干净检出及安装包的录制测试 29 项通过，执行后 Git 工作区仍干净。本地 `var/es02-bench/task41-rtsp.log` 记录提交、环境及执行时间，`var/es02-bench/task41-rtsp-evidence/` 保留 JSONL、账本导出、异常输出及台架日志。
+
 ## 账本与恢复
 
 - 数据根目录由当前用户独占，初始化、升级、启动和巡检都锁定目录对象。运行中遇到账本或目录对象替换会停止普通运行并给出脱敏诊断。隔离环境要求运行账号独占本地持久卷，具有同账号写权限或挂载权限的管理员应先停机再移动文件。SQLite 使用独立 schema、WAL、FULL 同步和外键。相同 Tenant/Site/Node 可继续使用原目录，凭据轮换不改变绑定。身份不匹配时使用正确配置恢复，保留原数据目录。
