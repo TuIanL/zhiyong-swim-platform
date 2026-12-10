@@ -25,7 +25,7 @@
 python3.13 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-dev.lock
-python -m pip install . --no-deps
+python -m pip install -e . --no-deps
 sh scripts/dev-cloud.sh init-db
 sh scripts/dev-cloud.sh serve
 ```
