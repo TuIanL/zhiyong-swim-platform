@@ -133,6 +133,8 @@ Debian 13.8 实测中，将待处理限制设为 1、目录停止阈值单独设
 
 同一服务用户在同一 Linux 网络命名空间内按配置来源互斥。RTSP 使用协议、主机、端口和路径。SRT 使用协议、主机、端口和 `streamid`。另一次启动即使用不同临时目录也会收到 `recording_source_in_use`。互斥句柄由录制子进程继承，子进程结束后才释放。 [Linux 抽象 Unix 域套接字](https://man7.org/linux/man-pages/man7/unix.7.html)
 
+推流端提前结束时，即使 FFmpeg 正常退出，Edge 也会识别输入 EOF 并以 `recording_source_eof` 进入退避重连。指定录制时长时，重连继续使用剩余的视频时长预算。
+
 以下命令在两种协议中暂挂合成源，检查首帧和断流诊断、同源互斥、已封口片段摘要及进程回收。SRT 另暂挂录制子进程，测量 `SIGTERM` 挂起后到强制回收的实际间隔。
 
 ```sh
@@ -229,7 +231,7 @@ bash services/edge-runtime/tests/es02_bench/bench.sh record-acceptance rtsp
 
 验收核对了各录制子进程的回收与台架端口释放。同一干净检出及安装包的录制测试 29 项通过，执行后 Git 工作区仍干净。本地 `var/es02-bench/task41-rtsp.log` 记录提交、环境及执行时间，`var/es02-bench/task41-rtsp-evidence/` 保留 JSONL、账本导出、异常输出及台架日志。
 
-4.2 在最新 `main` 基线上的固定实现重新验收了 SRT 与 RTSP。两种协议的正常录制、断流恢复和 16 MiB 上限均通过。未筛选的 Edge 回归 167 项全部通过，0 跳过。[双协议验收、账本证据与回归结论](../../openspec/changes/add-edge-camera-recording/verification.md)
+4.2 的验收覆盖 SRT 与 RTSP 的正常录制、断流恢复和 16 MiB 上限，并实际结束、重启 RTSP 推流进程。恢复后逐段核对已发布 MP4 的时长、帧率、摘要及账本关联。[双协议验收、账本证据与回归结论](../../openspec/changes/add-edge-camera-recording/verification.md)
 
 ## 账本与恢复
 
