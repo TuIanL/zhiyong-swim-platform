@@ -38,6 +38,14 @@
 | Q3 | 本 Change 的 Apply 范围 | A 约束 + Schema + 样例 + 一致性/守卫测试，AG-M07 改 `replaced`，实现并入 AG-M05；B 同时实现 Cloud 结果写入路由与持久化 | **A** | **A**（已批准） |
 | Q4 | Mock 结果能否进入 Cloud | A 仅显式测试配置下可接纳，永不可发布；B 任何环境都拒绝，Mock 只在 Edge / Workbench 本地闭环 | **A** | **A**（已批准） |
 
+2026-12-10（Asia/Shanghai）第一轮 Verify 后追加，负责人在决策卡中选择：
+
+| 编号 | 问题 | 选项 | 已批准选择 |
+| --- | --- | --- | --- |
+| Q5 | B01 重复提交的判定顺序 | A 先查该运行已接纳记录，再查终态与过期；B 先查运行状态 | **A** |
+| Q6 | B02 结果收据是否为独立顶层文档 | A 是，补 `contract` 与 `contract_version: 1`；B 否，作为内层 DTO | **A** |
+| Q7 | W02 ADR 0005 中旧 `MOCK(AG-M07)` 标记 | A 改为普通引用并去掉测试特例；B 允许已批 ADR 保留历史标记 | **A** |
+
 ## Decisions
 
 ### D1 入口形态（Q1）
@@ -69,6 +77,8 @@
 | 同一运行、不同 `result_digest` | 409 `result_conflict` | 原结果不变 |
 | 任务已 `cancelled` / `failed` | 409 `invalid_state_transition` | 不写结果 |
 | 结果 Schema 不合法或缺 `VersionManifest` | 422 `validation_failed` | 无 |
+
+判定顺序（Verify B01，负责人 2026-12-10 选择“先查已接纳记录”）：凭据 → 范围 → 分派节点 → Schema/Mock/来源 → 输入 revision 与 Profile 绑定 → 该运行已接纳记录（同摘要 200 原收据，异摘要 409 `result_conflict`）→ 任务终态 → 过期运行 → 接纳。命中第一条即返回。这样 Edge 在收到收据前断线重投时，总能拿回原收据，与云边同步 v1 的重放规则一致。
 
 成功接纳时，同一事务内写入结果、把运行与任务推进到 `succeeded`、记录收据与审计。结果一旦接纳不可修改；重新分析只能新建任务（沿用 v1 重跑规则）。
 

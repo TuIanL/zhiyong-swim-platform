@@ -37,7 +37,7 @@ Cloud SHALL 只通过逻辑操作 `submit_result` 接纳分析结果，调用方
 每次提交 SHALL 携带 `analysis_task_id`、`analysis_run_id`、`attempt`、`input_id`、`input_revision`、`analysis_profile`、`result_digest` 与完整 `AnalysisResult`。Cloud MUST 以分派记录为准校验这些值。
 
 #### Scenario: 过期运行
-- **WHEN** 提交的运行不是该任务的最新运行，或该运行已不在 `running`
+- **WHEN** 该运行尚无已接纳结果，且它不是该任务的最新运行或已不在 `running`
 - **THEN** Cloud MUST 返回 409 `stale_run`，原结果与任务状态不变
 
 #### Scenario: 输入版本不符
@@ -57,24 +57,44 @@ Cloud SHALL 只通过逻辑操作 `submit_result` 接纳分析结果，调用方
 同一运行的结果 SHALL 以 `result_digest`（规范化 `AnalysisResult` 的 SHA-256）判定是否为重放。接纳后的结果 MUST NOT 被修改或替换；重新分析 MUST 创建新任务。
 
 #### Scenario: 相同内容重放
-- **WHEN** 执行方以相同身份、相同运行和相同 `result_digest` 再次提交
-- **THEN** Cloud MUST 返回 200 与原收据，不产生新写入
+- **WHEN** 该运行已有已接纳结果，执行方以相同身份、相同绑定和相同 `result_digest` 再次提交
+- **THEN** Cloud MUST 返回 200 与原收据，不产生新写入，即使运行与任务此时已为 `succeeded`
 
 #### Scenario: 同一运行不同内容
-- **WHEN** 同一运行以不同 `result_digest` 提交
+- **WHEN** 该运行已有已接纳结果，提交的 `result_digest` 与之不同
 - **THEN** Cloud MUST 返回 409 `result_conflict`，原结果保持不变
 
 #### Scenario: 终态任务
-- **WHEN** 任务已为 `cancelled` 或 `failed`
+- **WHEN** 该运行尚无已接纳结果，且任务已为 `cancelled` 或 `failed`
 - **THEN** Cloud MUST 返回 409 `invalid_state_transition`，不写入结果
 
 #### Scenario: 原子接纳
 - **WHEN** 结果首次通过全部校验
 - **THEN** Cloud MUST 在同一事务内写入结果、把运行与任务推进到 `succeeded` 并保存收据
 
+### Requirement: 拒绝条件按固定顺序判定
+
+Cloud SHALL 按以下顺序判定，命中第一条即返回，后续条件不再评估：① 凭据有效性（401 `edge_unauthorized`）；② 任务在凭据 Tenant/Site 范围内（404）；③ 分派节点一致（403 `executor_mismatch`）；④ 提交与结果 Schema、Mock 配置与来源限制（422）；⑤ 输入 revision 与 Profile 绑定（409 `input_revision_mismatch` / `profile_mismatch`）；⑥ 该运行是否已有已接纳结果：同摘要返回 200 原收据，异摘要返回 409 `result_conflict`；⑦ 任务终态（409 `invalid_state_transition`）；⑧ 运行是否为最新且 `running`（409 `stale_run`）；⑨ 原子接纳。
+
+#### Scenario: 成功后重放优先于运行状态
+- **WHEN** 运行已因首次接纳进入 `succeeded`，执行方以相同摘要重投
+- **THEN** Cloud MUST 按第 ⑥ 步返回 200 与原收据，MUST NOT 返回 `stale_run`
+
+#### Scenario: 成功后异摘要
+- **WHEN** 运行已因首次接纳进入 `succeeded`，执行方以不同摘要提交
+- **THEN** Cloud MUST 返回 409 `result_conflict`，MUST NOT 返回 `stale_run`
+
+#### Scenario: 终态与过期同时成立
+- **WHEN** 运行尚无已接纳结果，任务已 `cancelled` 且该运行也不是最新运行
+- **THEN** Cloud MUST 返回 409 `invalid_state_transition`
+
 ### Requirement: 接纳的结果只是待复核候选
 
-被接纳的结果 SHALL 处于 `pending_review`。`submit_result` MUST NOT 发布结果、授予读权限、生成公开链接或创建派生媒体；发布须经独立授权的复核操作。
+被接纳的结果 SHALL 处于 `pending_review`。结果收据 SHALL 是 AnalysisGateway v1 顶层文档，携带 `contract: "analysis-gateway"` 与 `contract_version: 1`。`submit_result` MUST NOT 发布结果、授予读权限、生成公开链接或创建派生媒体；发布须经独立授权的复核操作。
+
+#### Scenario: 收据携带契约版本
+- **WHEN** Cloud 返回结果收据
+- **THEN** 收据 MUST 携带 `contract` 与 `contract_version: 1`，缺失时校验 MUST 失败
 
 #### Scenario: 接纳后读取权限不变
 - **WHEN** 结果被接纳
