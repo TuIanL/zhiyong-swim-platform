@@ -30,7 +30,8 @@ STREAM_IDLE_SECONDS = 5
 EXIT_GRACE_SECONDS = 2
 STABLE_STREAM_SECONDS = 30
 RETRY_BASE_SECONDS = (1, 2, 4, 8, 16, 30)
-RETRYABLE_REASONS = {"recording_first_frame_timeout", "recording_stream_timeout", "recording_source_unavailable"}
+RETRYABLE_REASONS = {"recording_first_frame_timeout", "recording_stream_timeout", "recording_source_unavailable",
+                     "recording_source_eof"}
 
 
 class RecordingError(Exception):
@@ -167,14 +168,23 @@ class _Watchdog:
         self.kill_at = None
         self.reason = None
         self.input_failure = None
+        self.source_eof = False
 
     def progress(self, line):
         # FFmpeg shares stderr between structured progress and error diagnostics.
         # Classify known failures without retaining or logging FFmpeg's text.
         message = line.lower()
-        if any(hint in message for hint in (b"no space left on device", b"disk quota exceeded", b"read-only file system")):
+        context, _, diagnostic = message.partition(b"] ")
+        if not context.startswith(b"[") or b" @ " not in context:
+            diagnostic = message
+        if context.startswith(b"[in#0/") and diagnostic == b"[verbose] eof while reading input":
+            self.source_eof = True
+        error_log = diagnostic.startswith((b"[error] ", b"[fatal] "))
+        if error_log and any(hint in message for hint in (
+            b"no space left on device", b"disk quota exceeded", b"read-only file system",
+        )):
             self.input_failure = "recording_storage_failed"
-        elif self.input_failure != "recording_storage_failed":
+        elif error_log and self.input_failure != "recording_storage_failed":
             if b"401 unauthorized" in message or b"403 forbidden" in message:
                 self.input_failure = "recording_source_rejected"
             elif self.input_failure != "recording_source_rejected" and (
@@ -312,6 +322,8 @@ def _record_attempt(command, directory, claim, watchdog, cancelled, report, acce
         raise RecordingError("recording_process_failed")
     if reason := budget():
         raise RecordingError(reason)
+    if watchdog.source_eof and not cancelled():
+        raise RecordingError("recording_source_eof")
 
 
 def _wait_retry(delay, cancelled, clock, sleep):
@@ -342,7 +354,9 @@ def record_segments(source, scratch_dir, duration, report, *, accept=None, eligi
     transport = ["-rtsp_transport", "tcp"] if url.scheme == "rtsp" else []
     command = [
         "prlimit", f"--fsize={MAX_SEGMENT_BYTES}:{MAX_SEGMENT_BYTES}", "--core=0:0", "--",
-        "ffmpeg", "-nostdin", "-v", "error", "-nostats", "-stats_period", "1", "-progress", "pipe:2",
+        # The Debian FFmpeg demuxer reports upstream EOF at verbose level, even when it exits 0.
+        "ffmpeg", "-nostdin", "-hide_banner", "-v", "level+verbose", "-nostats",
+        "-stats_period", "1", "-progress", "pipe:2",
         "-xerror", *transport, "-i", source, "-map", "0:v:0", "-c:v", "copy",
     ]
     segment_options = ["-f", "segment", "-segment_format", "mp4", "-segment_time", str(SEGMENT_SECONDS),

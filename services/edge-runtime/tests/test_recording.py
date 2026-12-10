@@ -320,15 +320,43 @@ def test_wait_is_cancelled_by_operator_or_runtime_assignment(root, tmp_path, mon
 
 
 @pytest.mark.parametrize("message, reason", [
-    (b"[rtsp @ address] method DESCRIBE failed: 404 Not Found", "recording_source_unavailable"),
-    (b"[srt @ address] Connection to srt://user:secret@host failed: Input/output error", "recording_source_unavailable"),
-    (b"method DESCRIBE failed: 401 Unauthorized", "recording_source_rejected"),
-    (b"No space left on device", "recording_storage_failed"),
+    (b"[rtsp @ address] [error] method DESCRIBE failed: 404 Not Found", "recording_source_unavailable"),
+    (b"[srt @ address] [error] Connection failed: Input/output error", "recording_source_unavailable"),
+    (b"[error] method DESCRIBE failed: 401 Unauthorized", "recording_source_rejected"),
+    (b"[fatal] No space left on device", "recording_storage_failed"),
+    (b"[in#0/rtsp @ address] [verbose] input title: [error] 404 Not Found", None),
 ])
 def test_ffmpeg_failures_are_classified_without_raw_details(message, reason):
     watchdog = recording._Watchdog(MonotonicClock())
     watchdog.progress(message)
     assert watchdog.input_failure == reason
+
+
+@pytest.mark.parametrize("duration", [None, 8])
+def test_clean_demux_eof_reconnects_with_remaining_media_budget(tmp_path, monkeypatch, duration):
+    clock = MonotonicClock()
+    popen = subprocess.Popen
+    limits = []
+    events = []
+
+    def start(command, **options):
+        stderr = "out_time_us=4000000\nprogress=end\n"
+        if not limits:
+            stderr += "[in#0/rtsp @ address] [verbose] EOF while reading input\n"
+        limits.append(command[command.index("-t") + 1] if "-t" in command else None)
+        return popen([sys.executable, "-c", f"import sys; sys.stderr.write({stderr!r})"], **options)
+
+    monkeypatch.setattr(recording.subprocess, "Popen", start)
+    record_segments("rtsp://127.0.0.1/fixture", tmp_path, duration, events.append,
+                    reconnect=True, clock=clock, sleep=clock.sleep)
+
+    first, retry, second = events
+    assert first["event"] == second["event"] == "recording_started"
+    assert retry["event"] == "recording_retry_wait" and retry["reason"] == "recording_source_eof"
+    assert (first["attempt"], second["attempt"]) == (1, 2)
+    assert first["directory"] != second["directory"]
+    assert not any(Path(f"/proc/{item['recorder_pid']}").exists() for item in (first, second))
+    assert limits == ([None, None] if duration is None else ["8000000us", "4000000us"])
 
 
 def test_reconnect_respects_shared_scratch_and_media_limits(tmp_path, monkeypatch):

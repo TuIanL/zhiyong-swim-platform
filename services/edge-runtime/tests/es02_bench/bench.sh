@@ -285,6 +285,9 @@ smoke() (
         kill "$source_pid"
         wait "$source_pid" || true
         source_pid=''
+        if [[ $protocol == rtsp ]]; then
+            acceptance_case "$protocol" "$run" eof-recovery identity_smoke.py "$protocol" "$url" "$run" --restart-publisher
+        fi
         ffmpeg -nostdin -v error -f lavfi -i 'nullsrc=size=640x360:rate=25,noise=alls=100:allf=t+u' \
             -t 2 -an -c:v libx264 -preset ultrafast -tune zerolatency -qp 12 -g 50 -sc_threshold 0 "$run/oversize-source.mp4"
         ffprobe -v error -show_entries format=duration,bit_rate -of json "$run/oversize-source.mp4" \
