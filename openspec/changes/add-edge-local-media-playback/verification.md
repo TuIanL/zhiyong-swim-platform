@@ -166,3 +166,30 @@ FFmpeg 携带临时认证头，直接从回环 HTTP 内容地址读取并解码�
 | SHA-256 不符 | 409 file_digest_mismatch | 404 not_found |
 
 三个夹具均保留存储介质，故障后就绪检查仍返回 `200`。使用 SQLite 只读事务逐行比较验收前后的 FileRecord、CaptureFact 与 Outbox。原账本的 2 条 FileRecord、2 条 CaptureFact 和 4 条 Outbox 记录完全一致，其中两条 `capture.recorded` 保持原有事件 ID、序号和信封内容。三个夹具的对应账本记录也完全一致。原账本证据 SHA-256 为 `43b50b5187501bd2f6c5e447e69a7231c82543f29f9eff5dbe84048d6a90520d`。
+
+## 任务 3.3
+
+### 3.1 与 3.2 脱敏验收
+
+| 任务 | 结论 |
+| --- | --- |
+| 3.1 目录与重启 | ES-02 通过合成 RTSP 源发布两段 MP4。停止录制后，ES-04 在同一个隔离账本中核对 FileRecord、CaptureFact 与 Outbox 的对应关系，两次启动返回相同的文件标识。 |
+| 3.2 核验与播放 | 两段分别为 10.00 秒、2,325,675 字节和 2.56 秒、574,568 字节。HTTP 核验与 `ffprobe`、`wc -c`、`sha256sum` 独立复核一致，两段均通过 `200` 完整解码、`206` 区间逐字节比较和 `416` 越界拒绝。文件丢失、恢复阻断和摘要错误均拒绝回放，发送的媒体字节为 0。原有 2 条 FileRecord、2 条 CaptureFact 和 4 条 Outbox 记录逐行一致。 |
+
+### Debian 13 全量回归与 OpenSpec 校验
+
+北京时间 2026-12-12 01:19:40–01:21:19，在启用 WHPX 的 QEMU Debian 13.8 amd64 干净检出中执行。远端 `main` 基线为 `2d1dfa39e7dfd6bab004594a5ff767c2d27a6d8b`，实测提交为 `2b03678710406f78186abd641d8e0cc0df2c5784`，实测树为 `4e9bae43091bffe0fb83b883330ccdae8acfe42f`。其 Edge 产品源码树 `9713358cacdd8e237e6830f6898f99c4e694cea6` 与 3.1、3.2 的实测版本一致。核对锁定依赖，离线构建并安装实测提交的 Edge 包，运行前后均核对 Git 工作区干净。
+
+工具版本为 Python 3.13.5、pytest 8.4.2、FFmpeg/ffprobe `7.1.6-0+deb13u1` 和 OpenSpec 2.1.1。Debian 上的 OpenSpec 二进制使用官方 Linux amd64 发布资产，已核对 SHA-256。 [OpenSpec 2.1.1 发布页](https://github.com/Fission-AI/OpenSpec/releases/tag/v2.1.1)
+
+```sh
+python -m pip check
+python -m pytest -v -ra -p no:cacheprovider -o junit_family=xunit1 -o console_output_style=progress \
+  --basetemp "$work/pytest-temp" --junitxml "$work/edge-junit.xml" services/edge-runtime/tests
+openspec validate --changes --strict
+openspec validate --specs --strict
+```
+
+早先的回归未完整跑完。JUnit 及定向复现确认，无效凭据的三个参数化用例均触及 6 秒的测试子进程超时。将这三个用例的等待上限调整至 30 秒后，从最新 `main` 基线重新运行全部用例。三个用例仍核对退出码 `1`、空标准输出和完整的脱敏错误。软件模拟台架的完整运行中有 195 项通过、3 项失败，失败均为既有锁用例的 `init` 子进程触及 5 秒或 8 秒的测试超时。最终在同一来宾启用 WHPX 并重新检出，保留这些锁用例的原有超时和断言。
+
+最终 Edge 全量回归 198 项通过，0 失败、0 跳过、0 排除。OpenSpec 严格校验通过 2 个变更和 9 份主规格。
