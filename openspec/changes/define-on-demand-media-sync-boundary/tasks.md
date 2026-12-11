@@ -21,8 +21,8 @@
 
 ## 3. M3 分片、整对象验证与并发
 
-- [ ] 3.1 将同一请求的当前准入约束贯穿 Edge 准备、补签、确认和 Complete。验证补签和 Complete 在读取持久声明后，因 SHA-256 或大小与已锁定值不符而被拒绝。继续验证 24 小时请求截止、已签分片 TTL 上界、已确认分片对账和断点续传，沿用 M3 请求体、布局及 provider 回执的隔离存储测试。
-- [ ] 3.2 使用隔离 RustFS 和合成 MP4 核对 M3 的 202、完整 MP4/SHA-256/大小验证、`completed/ready/fulfilled` 原子提交与失败安全清理。用 PostgreSQL 17 双连接覆盖撤回、过期及 Session 取消与最终提交的两种顺序，断言合法先提交者保留终态、没有死锁或遗留 pending Asset。
+- [x] 3.1 将同一请求的当前准入约束贯穿 Edge 准备、补签、确认和 Complete。验证补签和 Complete 在读取持久声明后，因 SHA-256 或大小与已锁定值不符而被拒绝。继续验证 24 小时请求截止、已签分片 TTL 上界、已确认分片对账和断点续传，沿用 M3 请求体、布局及 provider 回执的隔离存储测试。
+- [x] 3.2 使用隔离 RustFS 和合成 MP4 核对 M3 的 202、完整 MP4/SHA-256/大小验证、`completed/ready/fulfilled` 原子提交与失败安全清理。用 PostgreSQL 17 双连接覆盖撤回、过期及 Session 取消与最终提交的两种顺序，断言合法先提交者保留终态、没有死锁或遗留 pending Asset。
 
 ## 4. Notion 卡验收矩阵
 

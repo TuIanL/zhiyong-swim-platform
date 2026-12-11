@@ -33,14 +33,25 @@
 
 ## 三、tasks 状态
 
-已完成：1.2、1.3、1.5、2.2、2.3、2.5、5.2。
+已完成：1.2、1.3、1.5、2.2、2.3、2.5、3.1、3.2、5.2。
 
 未完成：
 - 1.4 待 Mike 确认 Q5 切换时间与历史未终结意图收口（负责人 TuIan 处理），2.6 依赖 1.4。
 - 1.1 云边负责人评审结论未记录。
 - 2.1 迁移保留历史数据的断言未逐项补齐。
-- 2.4 PostgreSQL 17 双连接并发锁定指纹测试未写。
-- 3.1 补签/Complete 与已锁定指纹不符的拒绝测试未写。
+- 2.4 并发锁定指纹已在 PG 17 实测（`test_postgresql_media_sync.py`），但「事务中途失败回滚不可见」的专项断言未补，故仍未勾选。
 - 迁移 0005 的降级守卫只在 SQLite 有测试（`@pytest.mark.sqlite`），PostgreSQL 上未单独验证。
-- 3.2 PostgreSQL 撤回/过期/取消与最终提交的竞态测试未写。
 - 4.1、4.2、5.1 验收矩阵第 2–5 项仅部分覆盖，详见 Change 内 `verification.md`。
+
+## 四、独立 Verify 后的补充（2026-12-11）
+
+独立复核报告：`/mnt/project-files/verify/on-demand-media-sync-apply-verify.md`（项目文件，未入库）。按其 B2、M1–M4 处理：
+
+- B2：新增 `services/cloud/tests/test_postgresql_media_sync.py`，含 2.4 并发锁定指纹（两种模式）、3.2 撤回/取消与最终提交双连接两种顺序（4 组）、请求截止与最终提交两种先后（顺序执行）。
+- M1：`cloud-capture-media.md` §9 写明存量 Edge 意图的当前收口实现，标为待 1.4 确认。
+- M2：Notion「AG-M 登记表」卡补 AG-M10，Outbox/Inbox 卡注明承接与退出条件。
+- M3：`verification.md` 矩阵第 6、7 项改为实际 CI 结果，第 2–5 项写明下一步位置与负责方。
+- M4：3.1 异指纹拒绝测试（SQLite/PG 共享的补签用例，RustFS 的 Complete 用例）。
+- S6：`default_sync_request` 补使用注意。
+- 提交 c8a07a2 的 CI：test、PostgreSQL 17 validation、Isolated media transfer (RustFS) 三项 success。
+- 合并前仍卡：B1（tasks 1.4 由 TuIan 与 Mike 确认切换和存量意图收口）。S1–S5 建议项未处理。
