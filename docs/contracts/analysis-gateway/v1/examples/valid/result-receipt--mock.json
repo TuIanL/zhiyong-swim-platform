@@ -1,0 +1,11 @@
+{
+  "contract": "analysis-gateway",
+  "contract_version": 1,
+  "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+  "analysis_run_id": "00000000-0000-0000-0000-00000000003f",
+  "attempt": 2,
+  "result_digest": "f4bcff7485cfbd32c860de1f2f888a11a3b52b361014b6a9bc7b05fd5b8695f0",
+  "review_state": "pending_review",
+  "accepted_at": "2026-12-08T10:00:00Z",
+  "provenance_kind": "mock"
+}
