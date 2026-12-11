@@ -57,7 +57,11 @@ def sync_request(client, owner_headers, base, session_id, node_id, device_id, *,
 
 
 def default_sync_request(client, token, session_id, device_id):
-    """同一 Session/设备在一个测试内复用同一请求，模拟一次已批准的采集同步。"""
+    """同一 Session/设备在一个测试内复用同一请求，模拟一次已批准的采集同步。
+
+    注意：同一测试里「换键新建另一采集意图」的用例须显式传 sync=sync_request(...)，
+    否则会复用这里的请求而命中已锁定指纹或单采集限制。
+    """
     cache_key = (token, session_id, device_id)
     if cache_key not in _SYNC_REQUESTS:
         owner_headers, base, node_id = _NODE_SCOPES[token]

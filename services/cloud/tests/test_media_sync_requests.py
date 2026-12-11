@@ -318,3 +318,27 @@ def test_cancelled_session_rejects_new_sync_intent(client, app, seeded_account):
     assert count(app, UploadSession) == 0
     refused = client.post(requests_url(org, session), headers=org["oh"], json=body(node, device))
     assert refused.status_code == 409
+
+
+@pytest.mark.parametrize("field", ["expected_sha256", "expected_size_bytes"])
+def test_resign_refuses_when_locked_fingerprint_drifts(client, app, seeded_account, field):
+    """3.1：补签读取持久声明后，若与请求已锁定的指纹不符则拒绝，且不签发、不改上传状态。"""
+    org, node, token, device, session = scope(client, seeded_account)
+    request = sync_request(client, org["oh"], org["base"], session["id"], node["id"], device["id"])
+    created = edge_intent(client, token, session["id"], device["id"], key=f"edge-drift-{field}", sync=request)
+    assert created.status_code == 201, created.text
+    upload_id = created.json()["upload_session"]["id"]
+    with app.state.sessions() as db:
+        stored = db.get(MediaSyncRequest, request["id"])
+        if field == "expected_sha256":
+            stored.expected_sha256 = "b" * 64
+        else:
+            stored.expected_size_bytes = stored.expected_size_bytes + 1
+        db.commit()
+    refused = client.post(f"/api/v1/edge/upload-sessions/{upload_id}/part-urls",
+                          headers={"Authorization": f"Bearer {token}"}, json={"part_numbers": [1]})
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "sync_request_mismatch"
+    with app.state.sessions() as db:
+        assert db.get(UploadSession, upload_id).status == "uploading"
+        assert db.get(MediaSyncRequest, request["id"]).status == "requested"

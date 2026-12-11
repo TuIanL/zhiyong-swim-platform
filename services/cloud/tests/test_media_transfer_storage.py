@@ -1154,3 +1154,61 @@ def test_sync_request_reuses_ready_edge_asset(client, app, seeded_account, confi
     ranged = urllib.request.Request(played.json()["url"], headers={"Range": "bytes=0-63"})
     with urllib.request.urlopen(ranged, timeout=20) as response:
         assert response.status == 206 and len(response.read()) == 64
+
+
+@pytest.mark.storage
+@pytest.mark.parametrize("field", ["expected_sha256", "expected_size_bytes"])
+def test_sync_complete_refuses_when_locked_fingerprint_drifts(
+    client, app, seeded_account, configured_media_app, field
+):
+    """3.1：已确认分片后，Complete 读取持久声明与请求锁定指纹不符时拒绝，不创建完成作业。"""
+    from swimplatform.models import MediaSyncRequest
+
+    content = FIXTURE.read_bytes()
+    digest = hashlib.sha256(content).hexdigest()
+    org = build_edge_org(client, seeded_account)
+    node, token = activate_node(client, org["oh"], org["base"], key=f"edge-drift-node-{field}")
+    device = make_device(client, org["oh"], org["base"], node["id"], key=f"edge-drift-device-{field}")
+    session = new_edge_session(client, org, key=f"edge-drift-session-{field}")
+    request_row = sync_request(client, org["oh"], org["base"], session["id"], node["id"], device["id"])
+    created = edge_intent(
+        client, token, session["id"], device["id"], key=f"edge-drift-intent-{field}", sync=request_row,
+        expected_size_bytes=len(content), expected_sha256=digest,
+    )
+    assert created.status_code == 201, created.text
+    upload = created.json()["upload_session"]
+    headers = {"Authorization": f"Bearer {token}"}
+    base = f"/api/v1/edge/upload-sessions/{upload['id']}"
+    assert client.post(base + "/part-urls", headers=headers, json={"part_numbers": [1]}).status_code == 202
+    drain_worker(app)
+    signed = client.post(base + "/part-urls", headers=headers, json={"part_numbers": [1]})
+    assert signed.status_code == 200, signed.text
+    put = urllib.request.Request(signed.json()["items"][0]["url"], data=content, method="PUT")
+    with urllib.request.urlopen(put, timeout=20) as response:
+        etag = response.headers.get("ETag")
+    assert etag
+    confirm = client.put(base + "/parts/1", headers=headers, json={"etag": etag, "size_bytes": len(content)})
+    assert confirm.status_code == 200, confirm.text
+
+    with app.state.sessions() as db:
+        stored = db.get(MediaSyncRequest, request_row["id"])
+        if field == "expected_sha256":
+            stored.expected_sha256 = "b" * 64
+        else:
+            stored.expected_size_bytes = stored.expected_size_bytes + 1
+        db.commit()
+
+    refused = client.post(
+        base + "/complete", headers={**headers, "Idempotency-Key": f"edge-drift-complete-{field}"},
+        json={"parts": [{"part_number": 1, "etag": etag}]},
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "sync_request_mismatch"
+    resign = client.post(base + "/part-urls", headers=headers, json={"part_numbers": [1]})
+    assert resign.status_code == 409 and resign.json()["detail"]["code"] == "sync_request_mismatch"
+    with app.state.sessions() as db:
+        assert db.get(UploadSession, upload["id"]).status == "uploading"
+        assert db.scalars(select(MediaJob).where(
+            MediaJob.asset_id == created.json()["asset"]["id"], MediaJob.kind == "complete"
+        )).first() is None
+        assert db.get(MediaSyncRequest, request_row["id"]).status == "requested"
