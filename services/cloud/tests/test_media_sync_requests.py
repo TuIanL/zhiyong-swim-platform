@@ -289,3 +289,32 @@ def test_media_storage_is_not_mounted_as_public_static_route(app):
         assert not isinstance(getattr(route, "app", None), StaticFiles), getattr(route, "path", route)
         path = getattr(route, "path", "")
         assert not any(part in path for part in ("/media/", "/static", "/var/", "/objects/")), path
+
+
+def test_failed_attempt_allows_new_request_for_same_capture(client, app, seeded_account):
+    org, node, token, device, session = scope(client, seeded_account)
+    capture = str(uuid4())
+    first = sync_request(client, org["oh"], org["base"], session["id"], node["id"], device["id"], capture_id=capture)
+    opened = edge_intent(client, token, session["id"], device["id"], key="edge-retry-1", sync=first)
+    assert opened.status_code == 201, opened.text
+    assert client.post(requests_url(org, session) + f"/{first['id']}/revoke", headers=org["oh"]).status_code == 200
+    second = sync_request(client, org["oh"], org["base"], session["id"], node["id"], device["id"], capture_id=capture)
+    retried = edge_intent(client, token, session["id"], device["id"], key="edge-retry-2", sync=second)
+    assert retried.status_code == 201, retried.text
+    assert retried.json()["asset"]["id"] != opened.json()["asset"]["id"]
+    # 旧绑定与终态保持不变。
+    old = client.get(requests_url(org, session) + f"/{first['id']}", headers=org["oh"]).json()
+    assert old["status"] == "revoked" and old["upload_session_id"] == opened.json()["upload_session"]["id"]
+
+
+def test_cancelled_session_rejects_new_sync_intent(client, app, seeded_account):
+    org, node, token, device, session = scope(client, seeded_account)
+    request = sync_request(client, org["oh"], org["base"], session["id"], node["id"], device["id"])
+    cancelled = client.patch(org["base"] + f"/training-sessions/{session['id']}", headers=org["oh"],
+                             json={"status": "cancelled"})
+    assert cancelled.status_code == 200, cancelled.text
+    blocked = edge_intent(client, token, session["id"], device["id"], key="edge-cancelled-1", sync=request)
+    assert blocked.status_code == 409
+    assert count(app, UploadSession) == 0
+    refused = client.post(requests_url(org, session), headers=org["oh"], json=body(node, device))
+    assert refused.status_code == 409

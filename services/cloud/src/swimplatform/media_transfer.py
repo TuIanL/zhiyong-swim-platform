@@ -1710,7 +1710,10 @@ def _finalize_ready(session_factory, provider: StorageProvider, snapshot: dict,
         if not _worker_sync_valid(db, upload, asset, obj, now):
             db.commit()
             return
-        if (size, sha256) != (upload.expected_size_bytes, upload.expected_sha256):
+        # 仅对 Edge 按需同步上传复核锁定指纹；用户直传沿用 M3 校验作业的比对结果。
+        if upload.initiator_edge_node_id is not None and (size, sha256) != (
+            upload.expected_size_bytes, upload.expected_sha256
+        ):
             _terminalize_locked(db, upload, asset, obj, "validation_failed", now)
             db.commit()
             return

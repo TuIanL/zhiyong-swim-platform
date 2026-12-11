@@ -392,7 +392,10 @@ def test_identical_bytes_from_two_devices_verify_as_distinct_assets(
     device_b = make_device(client, org["oh"], org["base"], node_b["id"], name="CAM-B", key="same-byte-device-b")
     session = new_edge_session(client, org, key="same-byte-session")
 
+    nodes = {token_a: node_a, token_b: node_b}
+
     def upload_from(token, device, key, raw_capture_time):
+        sync = sync_request(client, org["oh"], org["base"], session["id"], nodes[token]["id"], device["id"])
         headers = {"Authorization": f"Bearer {token}", "Idempotency-Key": key}
         metadata = {
             "device_time_basis": "unknown", "video_timebase_kind": "relative",
@@ -402,7 +405,8 @@ def test_identical_bytes_from_two_devices_verify_as_distinct_assets(
             f"/api/v1/edge/sessions/{session['id']}/upload-sessions", headers=headers,
             json={"device_id": device["id"], "expected_size_bytes": len(content),
                   "expected_sha256": digest, "media_type": "video/mp4",
-                  "capture_metadata": metadata},
+                  "capture_metadata": metadata, "media_sync_request_id": sync["id"],
+                  "capture_id": sync["capture_id"]},
         )
         assert created.status_code == 201, created.text
         upload, asset = created.json()["upload_session"], created.json()["asset"]

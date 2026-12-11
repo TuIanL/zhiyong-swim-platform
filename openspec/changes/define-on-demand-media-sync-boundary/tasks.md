@@ -5,18 +5,18 @@
 ## 1. 确认决策与契约
 
 - [ ] 1.1 按已批准的 Q1–Q6、V1、V2 复核 Cloud 与 Edge 消费者契约、兼容性和验收条件，记录云边模块负责人评审结论。G4 可用性投影保留为开放问题。
-- [ ] 1.2 定义 Cloud 创建、撤回和查询请求的 API 与 Edge 创建意图新增字段。Apply 时同步 `docs/contracts/cloud-capture-media.md` 并生成 `docs/contracts/openapi.json`。验证 User 请求 DTO 无 SHA-256/大小字段、Edge 首次意图继续声明这两个字段，以及 User/Edge 身份、作用域、错误响应和旧调用方兼容性。
-- [ ] 1.3 将本 Change [设计的「云边交接边界」](design.md#云边交接边界)交给 Outbox/Inbox 工作项。对照 `docs/contracts/cloud-edge-sync-v1.md` 的 [D2 v1 信封、流与负载](../../../docs/contracts/cloud-edge-sync-v1.md#event-envelope)、[D3 事务、传输与 ACK](../../../docs/contracts/cloud-edge-sync-v1.md#delivery)及 [Q5 B 人工批准的上传路径](../../../docs/contracts/cloud-edge-sync-v1.md#approved-media)。沿用现有章节作为引用，验收白名单、ACK 与上传权限分离及交接字段。实际投递与回报由 M4.3/M4.4 工作项实施。
+- [x] 1.2 定义 Cloud 创建、撤回和查询请求的 API 与 Edge 创建意图新增字段。Apply 时同步 `docs/contracts/cloud-capture-media.md` 并生成 `docs/contracts/openapi.json`。验证 User 请求 DTO 无 SHA-256/大小字段、Edge 首次意图继续声明这两个字段，以及 User/Edge 身份、作用域、错误响应和旧调用方兼容性。
+- [x] 1.3 将本 Change [设计的「云边交接边界」](design.md#云边交接边界)交给 Outbox/Inbox 工作项。对照 `docs/contracts/cloud-edge-sync-v1.md` 的 [D2 v1 信封、流与负载](../../../docs/contracts/cloud-edge-sync-v1.md#event-envelope)、[D3 事务、传输与 ACK](../../../docs/contracts/cloud-edge-sync-v1.md#delivery)及 [Q5 B 人工批准的上传路径](../../../docs/contracts/cloud-edge-sync-v1.md#approved-media)。沿用现有章节作为引用，验收白名单、ACK 与上传权限分离及交接字段。实际投递与回报由 M4.3/M4.4 工作项实施。
 - [ ] 1.4 与 Edge Runtime 负责人 Mike 确认 Q5 切换时间和历史未终结意图的收口方式，记录切换条件、旧意图处理及兼容测试结果。切换后开发、测试与生产均拒绝无请求的 Edge 上传意图。
-- [ ] 1.5 Apply 时按 [Mock 与占位规则](../../../docs/contracts/analysis-gateway-v1.md#mock-与占位)为「请求时核对采集事实存在」分配下一个未用 `AG-Mnn`，在 [`docs/contracts/analysis-gateway/v1/placeholders.json`](../../../docs/contracts/analysis-gateway/v1/placeholders.json)登记并在实施处加同 ID 的 MOCK 标记。原因是 Cloud Inbox 尚未接收采集事实。替换目标为 M4.3 Cloud Inbox 接纳的 `capture.recorded`，归属 TuIan，跟进为 [Notion｜P1 建立云边 Outbox/Inbox 事件同步](https://app.notion.com/p/410f602574aa8181a19ae87e25b62b4d)。退出条件为同域、同 Session、同 Node/Device、同采集标识的正常接纳事实成为创建校验依据，缺失、越域、错来源和冲突收据均不能通过，契约测试通过后移除活动标记并将登记标为 `replaced`。本项在 Apply 的完成条件为登记、标记与登记校验通过，替换由跟进项完成。
+- [x] 1.5 Apply 时按 [Mock 与占位规则](../../../docs/contracts/analysis-gateway-v1.md#mock-与占位)为「请求时核对采集事实存在」分配下一个未用 `AG-Mnn`，在 [`docs/contracts/analysis-gateway/v1/placeholders.json`](../../../docs/contracts/analysis-gateway/v1/placeholders.json)登记并在实施处加同 ID 的 MOCK 标记。原因是 Cloud Inbox 尚未接收采集事实。替换目标为 M4.3 Cloud Inbox 接纳的 `capture.recorded`，归属 TuIan，跟进为 [Notion｜P1 建立云边 Outbox/Inbox 事件同步](https://app.notion.com/p/410f602574aa8181a19ae87e25b62b4d)。退出条件为同域、同 Session、同 Node/Device、同采集标识的正常接纳事实成为创建校验依据，缺失、越域、错来源和冲突收据均不能通过，契约测试通过后移除活动标记并将登记标为 `replaced`。本项在 Apply 的完成条件为登记、标记与登记校验通过，替换由跟进项完成。
 
 ## 2. 请求持久化与 Edge 上传门槛
 
 - [ ] 2.1 为请求、终态、原始发起者、用途与复合归属增加持久化约束。验证未绑定上传的请求允许指纹为空，首次锁定后两项指纹字段成对且不可改。迁移测试断言历史 Asset、UploadSession、grant、验证元数据和对象版本保留，无法确认绑定的历史 `source_capture_id` 为空。
-- [ ] 2.2 验证 Cloud 用户创建、撤回和查询时的授权、合法用途与服务端 24 小时截止。覆盖匿名、节点凭据、仅 read-grant、跨机构/场馆、非有效目标 Node/Device、设备与目标节点不符、非法用途、到期边界和重复撤回。验证无需用户提交指纹，也无需已接纳的采集事实即可创建，创建请求本身不产生上传。
-- [ ] 2.3 为 Edge 意图强制校验请求引用、`capture_id`、当前目标节点/设备、父 Session、有效期和声明指纹。覆盖请求缺失/不存在/越域/过期/撤回、同场馆非目标节点、错设备/采集、首次非法 SHA-256 或大小、重放异指纹以及已取消 Session。验证拒绝后没有新增 Asset、UploadSession、provider 写入或新签名。
+- [x] 2.2 验证 Cloud 用户创建、撤回和查询时的授权、合法用途与服务端 24 小时截止。覆盖匿名、节点凭据、仅 read-grant、跨机构/场馆、非有效目标 Node/Device、设备与目标节点不符、非法用途、到期边界和重复撤回。验证无需用户提交指纹，也无需已接纳的采集事实即可创建，创建请求本身不产生上传。
+- [x] 2.3 为 Edge 意图强制校验请求引用、`capture_id`、当前目标节点/设备、父 Session、有效期和声明指纹。覆盖请求缺失/不存在/越域/过期/撤回、同场馆非目标节点、错设备/采集、首次非法 SHA-256 或大小、重放异指纹以及已取消 Session。验证拒绝后没有新增 Asset、UploadSession、provider 写入或新签名。
 - [ ] 2.4 同事务锁定首个意图声明的 SHA-256 与大小，并写入请求绑定、Asset 来源、UploadSession 及幂等记录。在 PostgreSQL 17 与 SQLite 验证同键同参、同键异参、换键并发同值/异值、撤回后重投及事务中途失败。断言最多一对 ID 和一组已锁定指纹，事务回滚时均不可见。独立采集即使 SHA-256 相同仍各有身份，AnalysisGateway 快照引用变化须新 revision。
-- [ ] 2.5 验收同采集、同来源 Node/Device、同作用域的请求直接复用 ready Asset，以该 Asset 的已验证 SHA-256 与大小履约，无需用户提供指纹。覆盖错来源或错作用域不复用、两个并发批准最多一个未终结传输、失败或过期允许发新请求，并核对原传输授权与历史记录无变化。
+- [x] 2.5 验收同采集、同来源 Node/Device、同作用域的请求直接复用 ready Asset，以该 Asset 的已验证 SHA-256 与大小履约，无需用户提供指纹。覆盖错来源或错作用域不复用、两个并发批准最多一个未终结传输、失败或过期允许发新请求，并核对原传输授权与历史记录无变化。
 - [ ] 2.6 按任务 1.4 确认的方案收口历史未终结 Edge 上传。验证切换后无请求的 Edge POST 及凭旧键的重投均拒绝，正常签发和续传使用有效请求。复跑 User 直传与 S-manage 验证，确认 Edge 凭据不能走 User 入口。
 
 ## 3. M3 分片、整对象验证与并发
@@ -46,4 +46,4 @@
 ## 5. 集成与验收
 
 - [ ] 5.1 跑 Cloud SQLite、PostgreSQL 17、隔离存储及受影响的消费者契约回归。记录本地原件、同采集关联、M3 读权三项端到端观察，验证过程使用合成媒体。将实际环境、命令、结果和未验范围写入 `verification.md`。
-- [ ] 5.2 执行本 Change 与主规格的 strict 校验及 `git diff --check`，在 `verification.md` 记录输出和提交基线供独立复核。
+- [x] 5.2 执行本 Change 与主规格的 strict 校验及 `git diff --check`，在 `verification.md` 记录输出和提交基线供独立复核。
