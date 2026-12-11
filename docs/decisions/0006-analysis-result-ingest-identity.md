@@ -1,6 +1,6 @@
 # ADR 0006｜分析结果接纳的服务身份
 
-状态 **待批准**
+状态 **已批准**（负责人 TuIan，2026-12-11，项目对话决策卡）
 
 Cloud 持有任务分派、结果接纳、发布版本及读取授权的权威。场馆执行节点持有运行事实。负责人已批准 [设计中的 Q1–Q4 均为 A](../../openspec/changes/archive/2026-12-10-define-analysis-result-ingest-identity/design.md#decision-signoff)。本 ADR 记录已选方案，行为以 [结果接纳规格](../../openspec/specs/analysis-result-ingest/spec.md) 为准。
 
