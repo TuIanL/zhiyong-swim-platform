@@ -128,6 +128,15 @@ def _completing_edge_upload(application, org, token, device, session, request, k
     return upload_id, asset_id, snapshot, object_snapshot
 
 
+class SyncRace(ControlledRace):
+    """撤回在同一事务内会再次锁父 Session（收口绑定上传）；同一 backend 的重入锁不算第二方。"""
+
+    def _before(self, connection, cursor, statement, parameters, context, executemany):
+        if self.armed and self.pids.get("first") == self._pid(connection):
+            return
+        super()._before(connection, cursor, statement, parameters, context, executemany)
+
+
 class HeadOnlyProvider:
     def __init__(self, key):
         self.key = key
@@ -152,7 +161,7 @@ def test_sync_finalize_races_preserve_serial_terminal_state(
     """3.2：撤回/Session 取消与最终提交在两个 backend 上按两种顺序对撞，先提交者的合法终态保留。"""
     database = pg_databases()
     application, engine = _pooled_app(database)
-    race = ControlledRace(application, SESSION_LOCK, pg_environment, database.name)
+    race = SyncRace(application, SESSION_LOCK, pg_environment, database.name)
     try:
         with TestClient(application) as client:
             org, node, token, device, session, request = edge_scope(client, seeded_account, application)
