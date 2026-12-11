@@ -33,6 +33,13 @@
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--value-windows-path.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--with-path.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/result--with-url.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result-receipt--missing-contract-version.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result-receipt--published-review-state.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result-submission--bad-digest.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result-submission--missing-analysis-run-id.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result-submission--missing-input-revision.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result-submission--nested-missing-manifest.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/result-submission--unknown-field.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/submit-request--bad-parameters.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/submit-request--unknown-profile.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/task--cancelled-with-error.json",
@@ -56,6 +63,8 @@
         "docs/contracts/analysis-gateway/v1/examples/valid/event--08-run-finished.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/event--09-state-changed.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/result--mock-success.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/result-receipt--mock.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/result-submission--mock.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/submit-request--mock.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/task--accepted.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/task--cancelled.json",
@@ -123,7 +132,7 @@
       "summary": "契约无 HTTP 绑定，Cloud 无 AnalysisTask 表/路由",
       "reason": "本 Change 只定数据契约",
       "replacement": "Cloud AnalysisTask 实施 Change（路由、持久化、权限）",
-      "exit_criteria": "实施 Change 合并并通过本契约一致性测试",
+      "exit_criteria": "实施 Change 合并并通过本契约一致性测试，且 Cloud 实施满足 `analysis-result-ingest` 规格并以鉴权矩阵测试替换守卫测试。鉴权矩阵须覆盖成功后同摘要重放、成功后异摘要、终态与过期重叠。验收须覆盖传输错误信封及兼容策略、`input_id`、`attempt` 与版本清单绑定失败的错误映射，以及 404 隐藏任务存在性。须定义规范化摘要的精确字节规则、Cloud 重算校验和摘要不符的响应，并提供跨端测试向量。鉴权矩阵须验证第 ④ 步多种拒绝同时成立时的唯一响应，以及第 ⑤ 步 revision 与 Profile 同时不符时的唯一响应。已接纳运行携带原摘要但 `input_id`、`attempt` 或版本清单不符时，须拒绝且无新增写入",
       "owner": "项目负责人（Cloud）",
       "follow_up": {
         "task": "Cloud AnalysisTask 实施 Change",
@@ -137,7 +146,7 @@
       "summary": "AnalysisTask 下发与结果上行未接入云边同步",
       "reason": "M4 v1 白名单不含分析事件",
       "replacement": "云边同步协议的分析扩展（新版本）",
-      "exit_criteria": "同步协议扩展经 OpenSpec 批准并实现",
+      "exit_criteria": "同步协议扩展经 OpenSpec 批准并实现，且同步协议规格及验收引用 AG-M05 的同一摘要规范化规则和跨端测试向量",
       "owner": "项目负责人（云边同步）",
       "follow_up": {
         "task": "云边同步协议的分析扩展 Change",
@@ -155,9 +164,9 @@
       "owner": "项目负责人（安全）",
       "follow_up": {
         "task": "P0｜建立新版分析结果入口的服务身份约束",
-        "notion_url": "https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde"
+        "notion_url": "https://app.notion.com/p/410f602574aa81c99de4d2415349917c"
       },
-      "status": "open",
+      "status": "replaced",
       "example_files": []
     },
     {

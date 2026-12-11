@@ -4,6 +4,7 @@ import json
 import os
 import re
 from collections import defaultdict
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,12 @@ EXPECTED_SCHEMA_ERRORS = {
     "unavailable-with-value": (("metrics", 1), "not", "value"),
     "blocked-without-reason": (("metrics", 2), "required", "reason_code"),
     "missing-manifest": ((), "required", "version_manifest"),
+    "missing-analysis-run-id": ((), "required", "analysis_run_id"),
+    "missing-input-revision": ((), "required", "input_revision"),
+    "missing-contract-version": ((), "required", "contract_version"),
+    "bad-digest": (("result_digest",), "pattern", ""),
+    "published-review-state": (("review_state",), "const", ""),
+    "nested-missing-manifest": (("result",), "required", "version_manifest"),
     "with-url": (("evidence", 0), "additionalProperties", "url"),
     "with-path": (("report_data_ref",), "additionalProperties", "path"),
     "failed-without-error": ((), "required", "error"),
@@ -59,6 +66,16 @@ EXPECTED_SCHEMA_ERRORS = {
     "run-finished-without-attempt": (("payload",), "required", "attempt"),
     "run-finished-without-terminal-state": (("payload",), "required", "state"),
 }
+RESULT_INGEST_ERROR_CODES = [
+    "edge_unauthorized",
+    "executor_mismatch",
+    "stale_run",
+    "input_revision_mismatch",
+    "profile_mismatch",
+    "result_conflict",
+    "mock_result_rejected",
+    "source_not_ingestible",
+]
 PROFILE_ERRORS = {"unknown-profile", "bad-parameters"}
 EVENT_HISTORY_ERRORS = {
     "attempt-regression": "运行 attempt 必须从 1 开始逐次加 1",
@@ -145,7 +162,7 @@ def test_schemas_and_enum_registries(schemas, profiles):
     media_kind = schemas["input-snapshot"]["properties"]["media"]["items"]["properties"]["media_ref_kind"]
     assert set(registry["media_ref_kinds"]) == set(media_kind["enum"])
     for error_schema in (schemas["common"], schemas["common"]["$defs"]["error"]):
-        assert set(registry["error_codes"]) == set(error_schema["properties"]["code"]["enum"])
+        assert registry["error_codes"] == error_schema["properties"]["code"]["enum"] + RESULT_INGEST_ERROR_CODES
 
 
 @pytest.mark.parametrize("unit", [
@@ -185,6 +202,52 @@ def test_valid_example(path, validators, profiles):
     validators[kind].validate(document)
     if "analysis_profile" in document:
         assert not profile_errors(document, profiles)
+
+
+def test_mock_result_submission_and_receipt():
+    # MOCK(AG-M01): 同一合成任务的结果、提交与收据必须相互对应。
+    submission = read_json(CONTRACT / "examples/valid/result-submission--mock.json")
+    receipt = read_json(CONTRACT / "examples/valid/result-receipt--mock.json")
+    task = read_json(CONTRACT / "examples/valid/task--succeeded.json")
+    result = submission["result"]
+    assert result == read_json(CONTRACT / "examples/valid/result--mock-success.json")
+    for field in ("analysis_task_id", "analysis_profile"):
+        assert submission[field] == result[field] == task[field]
+    for field in ("input_id", "input_revision"):
+        assert submission[field] == result["input"][field] == task["input"][field]
+    assert task["state"] == task["latest_run"]["state"] == "succeeded"
+    for field in ("analysis_run_id", "attempt"):
+        assert submission[field] == task["latest_run"][field]
+    for field in (
+        "contract", "contract_version", "analysis_task_id", "analysis_run_id", "attempt", "result_digest",
+    ):
+        assert receipt[field] == submission[field]
+    assert receipt["accepted_at"] == task["latest_run"]["finished_at"]
+    assert receipt["provenance_kind"] == result["version_manifest"]["provenance"]["kind"]
+
+    # 仅固定此样例的摘要输入字节，跨端规范化规则由 AG-M05 定稿。
+    sample_bytes = json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    assert submission["result_digest"] == sha256(sample_bytes).hexdigest()
+
+
+def test_result_receipt_requires_contract(validators):
+    # MOCK(AG-M01): 版本有效的合成收据仍必须声明契约名。
+    receipt = read_json(CONTRACT / "examples/valid/result-receipt--mock.json")
+    del receipt["contract"]
+    with pytest.raises(ValidationError, match="'contract' is a required property") as failure:
+        validators["result-receipt"].validate(receipt)
+    assert failure.value.validator == "required"
+
+
+@pytest.mark.parametrize("kind", ["result-submission", "result-receipt"])
+@pytest.mark.parametrize("digest", ["A" * 64, "a" * 63, "a" * 65, "a" * 64 + "\n"])
+def test_result_ingest_digest_requires_64_lowercase_hex(kind, digest, validators):
+    # MOCK(AG-M01): 在合成样例中单独破坏摘要格式。
+    example = read_json(CONTRACT / f"examples/valid/{kind}--mock.json")
+    example["result_digest"] = digest
+    with pytest.raises(ValidationError) as failure:
+        validators[kind].validate(example)
+    assert tuple(failure.value.absolute_path) == ("result_digest",)
 
 
 def test_invalid_example_coverage():

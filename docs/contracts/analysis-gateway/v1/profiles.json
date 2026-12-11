@@ -35,7 +35,15 @@
     "quality_gate_blocked",
     "engine_error",
     "timeout",
-    "cancelled"
+    "cancelled",
+    "edge_unauthorized",
+    "executor_mismatch",
+    "stale_run",
+    "input_revision_mismatch",
+    "profile_mismatch",
+    "result_conflict",
+    "mock_result_rejected",
+    "source_not_ingestible"
   ],
   "source_kinds": [
     "venue_capture",
