@@ -1,25 +1,27 @@
 # 任务
 
-以下为后续 Apply 的任务。Q1–Q6 未签认，相关验收条件按 [设计推荐](design.md#待负责人决定) 起草。基线测试定位取自 `main@2d1dfa3`。
+以下为后续 Apply 的任务，依据 [2026-12-11 TuIan 批准的决定](design.md#decision-signoff) 与 V1、V2 修订。基线测试定位取自 `main@2d1dfa3`。
 
 ## 1. 确认决策与契约
 
-- [ ] 1.1 记录负责人对 Q1–Q6 的逐项选择，按签认校对设计、Delta、消费者兼容性和下列验收条件。完成条件为各依赖项可追溯至签认，且共享契约已由 Cloud 与受影响模块负责人评审。G4 可用性投影保留为开放问题。
-- [ ] 1.2 定义 Cloud 创建、撤回和查询请求的 API 与 Edge 创建意图新增字段。在获准的 Apply 中同步媒体契约和生成 OpenAPI 快照。检查 User/Edge 身份边界、作用域与错误响应、DTO、消费者兼容性和旧调用方迁移说明（依赖 Q1、Q2、Q4、Q5、Q6）。
-- [ ] 1.3 把请求和采集的最小交接字段、校验及结果约束交给 Outbox/Inbox 工作项，并补契约用例确认 v1 白名单与 ACK 无上传副作用。验收只检查接口约束和隔离夹具，实际命令投递与回报由 M4.3/M4.4 工作项实现。
+- [ ] 1.1 按已批准的 Q1–Q6、V1、V2 复核 Cloud 与 Edge 消费者契约、兼容性和验收条件，记录云边模块负责人评审结论。G4 可用性投影保留为开放问题。
+- [ ] 1.2 定义 Cloud 创建、撤回和查询请求的 API 与 Edge 创建意图新增字段。Apply 时同步 `docs/contracts/cloud-capture-media.md` 并生成 `docs/contracts/openapi.json`。验证 User 请求 DTO 无 SHA-256/大小字段、Edge 首次意图继续声明这两个字段，以及 User/Edge 身份、作用域、错误响应和旧调用方兼容性。
+- [ ] 1.3 将本 Change [设计的「云边交接边界」](design.md#云边交接边界)交给 Outbox/Inbox 工作项。对照 `docs/contracts/cloud-edge-sync-v1.md` 的 [D2 v1 信封、流与负载](../../../docs/contracts/cloud-edge-sync-v1.md#event-envelope)、[D3 事务、传输与 ACK](../../../docs/contracts/cloud-edge-sync-v1.md#delivery)及 [Q5 B 人工批准的上传路径](../../../docs/contracts/cloud-edge-sync-v1.md#approved-media)。沿用现有章节作为引用，验收白名单、ACK 与上传权限分离及交接字段。实际投递与回报由 M4.3/M4.4 工作项实施。
+- [ ] 1.4 与 Edge Runtime 负责人 Mike 确认 Q5 切换时间和历史未终结意图的收口方式，记录切换条件、旧意图处理及兼容测试结果。切换后开发、测试与生产均拒绝无请求的 Edge 上传意图。
+- [ ] 1.5 Apply 时按 [Mock 与占位规则](../../../docs/contracts/analysis-gateway-v1.md#mock-与占位)为「请求时核对采集事实存在」分配下一个未用 `AG-Mnn`，在 [`docs/contracts/analysis-gateway/v1/placeholders.json`](../../../docs/contracts/analysis-gateway/v1/placeholders.json)登记并在实施处加同 ID 的 MOCK 标记。原因是 Cloud Inbox 尚未接收采集事实。替换目标为 M4.3 Cloud Inbox 接纳的 `capture.recorded`，归属 TuIan，跟进为 [Notion｜P1 建立云边 Outbox/Inbox 事件同步](https://app.notion.com/p/410f602574aa8181a19ae87e25b62b4d)。退出条件为同域、同 Session、同 Node/Device、同采集标识的正常接纳事实成为创建校验依据，缺失、越域、错来源和冲突收据均不能通过，契约测试通过后移除活动标记并将登记标为 `replaced`。本项在 Apply 的完成条件为登记、标记与登记校验通过，替换由跟进项完成。
 
 ## 2. 请求持久化与 Edge 上传门槛
 
-- [ ] 2.1 为请求、终态、原始发起者、用途与复合归属增加持久化约束。迁移测试断言历史 Asset、UploadSession、grant、验证元数据和对象版本保留，缺可信来源时 `source_capture_id` 为空。
-- [ ] 2.2 验证 Cloud 用户创建、撤回和查询时的授权、同域可信采集、声明指纹、用途与服务端截止。覆盖匿名、节点凭据、仅 read-grant、跨机构/场馆、无可信采集、用途非法、到期边界和重复撤回（依赖 Q1、Q2、Q6）。
-- [ ] 2.3 为 Edge 意图强制校验请求引用、`capture_id`、节点/设备、父 Session、指纹、大小及有效期。覆盖请求缺失/不存在/越域/过期/撤回、同场馆其他节点、错设备/采集/哈希/大小、已取消 Session；验证拒绝后没有新增 Asset、UploadSession、provider 写入或新签名（旧客户端切换依赖 Q5）。
-- [ ] 2.4 原子持久化请求绑定和 Asset 来源，复测同键同参、同键异参、有效请求换键并发重试、撤回后的重投及受控事务回滚。PostgreSQL 17 与 SQLite 均检查同一请求只绑定一对 ID，独立采集即使 SHA-256 相同仍保留各自身份；AnalysisGateway 快照引用变化须新 revision。
-- [ ] 2.5 同采集新请求按已签认策略履约。若采纳 Q3 推荐，验收匹配 ready 对象直接复用、两个并发批准最多一个未终结传输、无跨采集/不匹配复用、失败或过期可发新请求，并检查原传输授权与历史记录无变化（依赖 Q3）。
-- [ ] 2.6 按签认收口历史未终结 Edge 上传并验证新旧调用兼容。若采纳 Q4 推荐，复跑 User 直传及其 S-manage 验证，并确认 Edge 凭据不能走 User 入口。若 Q5 批准隔离开关，验证默认关闭和生产不能启用，先按 `placeholders.json` 登记 Mock 原因、标记、归属、跟进任务、替换目标与退出条件，再编写相关测试（依赖 Q4、Q5）。
+- [ ] 2.1 为请求、终态、原始发起者、用途与复合归属增加持久化约束。验证未绑定上传的请求允许指纹为空，首次锁定后两项指纹字段成对且不可改。迁移测试断言历史 Asset、UploadSession、grant、验证元数据和对象版本保留，无法确认绑定的历史 `source_capture_id` 为空。
+- [ ] 2.2 验证 Cloud 用户创建、撤回和查询时的授权、合法用途与服务端 24 小时截止。覆盖匿名、节点凭据、仅 read-grant、跨机构/场馆、非有效目标 Node/Device、设备与目标节点不符、非法用途、到期边界和重复撤回。验证无需用户提交指纹，也无需已接纳的采集事实即可创建，创建请求本身不产生上传。
+- [ ] 2.3 为 Edge 意图强制校验请求引用、`capture_id`、当前目标节点/设备、父 Session、有效期和声明指纹。覆盖请求缺失/不存在/越域/过期/撤回、同场馆非目标节点、错设备/采集、首次非法 SHA-256 或大小、重放异指纹以及已取消 Session。验证拒绝后没有新增 Asset、UploadSession、provider 写入或新签名。
+- [ ] 2.4 同事务锁定首个意图声明的 SHA-256 与大小，并写入请求绑定、Asset 来源、UploadSession 及幂等记录。在 PostgreSQL 17 与 SQLite 验证同键同参、同键异参、换键并发同值/异值、撤回后重投及事务中途失败。断言最多一对 ID 和一组已锁定指纹，事务回滚时均不可见。独立采集即使 SHA-256 相同仍各有身份，AnalysisGateway 快照引用变化须新 revision。
+- [ ] 2.5 验收同采集、同来源 Node/Device、同作用域的请求直接复用 ready Asset，以该 Asset 的已验证 SHA-256 与大小履约，无需用户提供指纹。覆盖错来源或错作用域不复用、两个并发批准最多一个未终结传输、失败或过期允许发新请求，并核对原传输授权与历史记录无变化。
+- [ ] 2.6 按任务 1.4 确认的方案收口历史未终结 Edge 上传。验证切换后无请求的 Edge POST 及凭旧键的重投均拒绝，正常签发和续传使用有效请求。复跑 User 直传与 S-manage 验证，确认 Edge 凭据不能走 User 入口。
 
 ## 3. M3 分片、整对象验证与并发
 
-- [ ] 3.1 将同一请求的当前准入约束贯穿 Edge 准备、补签、确认和 Complete。验证截止后的拒绝、已签分片 TTL 上界、已确认分片对账和断点续传，沿用 M3 布局和 provider 回执的现有隔离存储测试（具体请求 TTL 依赖 Q6）。
+- [ ] 3.1 将同一请求的当前准入约束贯穿 Edge 准备、补签、确认和 Complete。验证补签和 Complete 在读取持久声明后，因 SHA-256 或大小与已锁定值不符而被拒绝。继续验证 24 小时请求截止、已签分片 TTL 上界、已确认分片对账和断点续传，沿用 M3 请求体、布局及 provider 回执的隔离存储测试。
 - [ ] 3.2 使用隔离 RustFS 和合成 MP4 核对 M3 的 202、完整 MP4/SHA-256/大小验证、`completed/ready/fulfilled` 原子提交与失败安全清理。用 PostgreSQL 17 双连接覆盖撤回、过期及 Session 取消与最终提交的两种顺序，断言合法先提交者保留终态、没有死锁或遗留 pending Asset。
 
 ## 4. Notion 卡验收矩阵

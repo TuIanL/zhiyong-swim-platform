@@ -6,7 +6,7 @@
 
 Asset 的 tenant_id、site_id、session_id MUST 由已校验的父 Session 决定且创建后不可改；origin 为 edge 时节点与设备来源 MUST 同时存在且属于该场馆与认证节点，manual 时二者 MUST 为空，derived 时 MUST 存在同租户/场馆/会话的父 Asset。
 
-按需同步产生的新 Edge Asset 另 MUST 保存经校验的 `source_capture_id`，与请求中的 `capture_id` 和同域 Session/Node/Device 一致且创建后不可修改。历史或非场馆来源记录无可信绑定时保留空值。
+按需同步产生的新 Edge Asset 另 MUST 保存与请求及目标节点上传意图一致的 `source_capture_id`，与同域 Session/Node/Device 一起固定且创建后不可修改。历史或非场馆来源记录没有经核对的绑定时保留空值。
 
 #### Scenario: Edge source must match credential
 
@@ -36,13 +36,13 @@ Asset 的 tenant_id、site_id、session_id MUST 由已校验的父 Session 决�
 #### Scenario: A synchronized asset keeps capture provenance
 
 - **WHEN** 匹配请求的 Edge 意图创建 Asset，之后读取同次采集的已验证资产或定位 AnalysisGateway 的场馆输入
-- **THEN** Cloud MUST 保留精确的来源采集 ID，并可用已验证的同域来源关联这次采集。客户端不能改写或以相同摘要将资产绑定至其他采集
+- **THEN** Cloud MUST 保留精确的来源采集 ID，并可用已匹配的采集标识和同域来源关联该输入。客户端不能改写或以相同摘要将资产绑定至其他采集
 
 ### Requirement: Existing intent replay precedes new intent state checks
 
 上传意图重试 SHALL 在重新确认当前身份、资源权限与主体作用域后检查既有幂等记录。同主体/作用域/键且摘要相同时 MUST 返回原 Asset/UploadSession 的当前状态；不同摘要 MUST 返回 409 idempotency_conflict。只有不存在记录的新请求才应用 cancelled 禁止新建等状态约束，User 与 Edge MUST 一致。
 
-按需 Edge 路径返回幂等结果前 MUST 校验请求引用、采集和同域来源匹配、当前截止及撤回状态。已履约的同请求只可在截止前精确重放原绑定。旧请求体切换依赖 Q5。原 Session 取消场景的 Edge 调用须满足这些当前准入约束。取消后不接受新键。
+按需 Edge 路径返回幂等结果前 MUST 核对请求引用、采集和同域来源、声明与已锁定指纹、当前截止及撤回状态。已有绑定的同请求只可在截止前精确重放。原 Session 取消场景的 Edge 调用须满足这些当前准入约束。取消后不接受新键。
 
 #### Scenario: Cancelled session returns original terminal pair
 - **WHEN** 原主体成功创建意图后 Session 被取消，再以同键同参重试
@@ -59,7 +59,7 @@ Asset 的 tenant_id、site_id、session_id MUST 由已校验的父 Session 决�
 #### Scenario: A request replays its single transfer with a different key
 
 - **WHEN** 父 Session 未取消时，同一有效请求在同一节点以相同参数并发创建或之后换键重试
-- **THEN** Cloud MUST 只返回同一 Asset 和 UploadSession，不产生第二个传输。请求绑定不一致或同键异参 MUST 被拒绝
+- **THEN** Cloud MUST 只返回同一 Asset 和 UploadSession，不产生第二个传输。请求绑定、已锁定 SHA-256 或大小不一致，或同键异参 MUST 被拒绝
 
 #### Scenario: Request expiry or revocation wins over an Edge replay
 

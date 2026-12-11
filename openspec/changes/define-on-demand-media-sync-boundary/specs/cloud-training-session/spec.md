@@ -48,7 +48,7 @@
 
 已 completed 的 Session SHALL 继续接受符合权限、来源与采集时间约束的补传上传意图，补传 MUST NOT 回退 Session 状态或重写 completed_at；补传产生的资产与普通意图一样处于 pending_upload。
 
-来自 Edge 的新补传 MUST 先通过按需同步请求准入。既有用户直传兼容性依赖 Q4。
+来自 Edge 的新补传 MUST 先通过按需同步请求准入。既有 User 直传继续按 S-manage 与 M2/M3 校验。
 
 #### Scenario: Make-up upload after completion
 
@@ -62,5 +62,5 @@
 
 #### Scenario: Edge make-up upload with a valid request
 
-- **WHEN** 已 completed 的 Session 收到匹配其归属、采集和声明指纹的有效同步请求及 Edge 补传意图
+- **WHEN** 已 completed 的 Session 收到匹配其归属、目标来源和采集标识的有效同步请求及 Edge 补传意图，且意图声明 SHA-256 与大小符合准入条件
 - **THEN** Cloud MUST 允许符合现有来源与采集时间约束的新补传，保持 Session 状态和 completed_at。没有有效请求时 MUST 拒绝新 Edge 意图
