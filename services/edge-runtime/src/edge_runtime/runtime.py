@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from .adapters import DeterministicWorker, IsolatedTiming, Request, SystemClock, stamp
 from .db import HEAD, LedgerError, Repository, canonical, check_sidecars, digest, ledger_issues, no_fault, open_manifest, validate
-from .files import FileStore
+from .files import FileStore, stored_file_capture
 from .paths import Layout
 from .protocol import (ACCEPTED, ASSIGNED, CAPTURED, FINISHED, SCOPE_FIELDS, ContractError,
                        capture_payload, command_envelope, fingerprinted, integer, page, parse, utc_value, uuid_value)
@@ -542,6 +542,18 @@ class Runtime:
         return (not a["cancelled"] and not conn.execute("SELECT 1 FROM hold WHERE released IS NULL").fetchone()
                 and not self._blocked(conn, "assignment", a["assignment_id"]))
 
+    def recording_allowed(self, assignment_id, run_id):
+        self._ready()
+        with self.db.read() as conn:
+            conn.execute("BEGIN")
+            return self._recording_allowed(conn, self._assignment(conn, assignment_id), run_id)
+
+    def _recording_allowed(self, conn, assignment, run_id):
+        return bool(assignment and run_id and assignment["run_id"] == run_id
+                    and assignment["phase"] == "running" and self._execution_allowed(conn, assignment)
+                    and not conn.execute("SELECT 1 FROM worker_stop WHERE assignment_id=?",
+                                         (assignment["assignment_id"],)).fetchone())
+
     @staticmethod
     def _reauth_pending(conn):
         row = conn.execute("SELECT reauth_required FROM sync_auth").fetchone()
@@ -691,7 +703,7 @@ class Runtime:
         reservation = conn.execute("SELECT file_id,payload,state FROM file_record WHERE assignment_id=? AND capture_id=?",
                                    (assignment_id, capture_id)).fetchone()
         if ((reservation is not None and reservation["file_id"] != file_id) or
-                (file_id is not None and (reservation is None or reservation["payload"] != serialized
+                (file_id is not None and (reservation is None or stored_file_capture(reservation["payload"])[0] != payload
                  or reservation["state"] != "published"))):
             self._diagnose(conn, "assignment", assignment_id, "capture_conflict")
             return None
