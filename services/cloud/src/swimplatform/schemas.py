@@ -383,8 +383,37 @@ class UploadIntentCreate(Input):
     capture_metadata: CaptureMetadata
 
 
+class MediaSyncRequestCreate(Input):
+    capture_id: UUID
+    target_edge_node_id: UUID
+    target_device_id: UUID
+    purpose: Literal["coach_review", "analysis_rerun", "export"]
+
+
+class MediaSyncRequestRead(BaseModel):
+    id: str
+    tenant_id: str
+    site_id: str
+    session_id: str
+    capture_id: str
+    target_edge_node_id: str
+    target_device_id: str
+    requested_by_user_id: str
+    purpose: Literal["coach_review", "analysis_rerun", "export"]
+    status: Literal["requested", "fulfilled", "expired", "revoked"]
+    expected_sha256: str | None
+    expected_size_bytes: int | None
+    asset_id: str | None
+    upload_session_id: str | None
+    created_at: datetime
+    expires_at: datetime
+    terminal_at: datetime | None
+
+
 class EdgeUploadIntentCreate(UploadIntentCreate):
     device_id: UUID
+    media_sync_request_id: UUID
+    capture_id: UUID
 
 
 class TrainingSessionRead(BaseModel):
@@ -410,6 +439,7 @@ class AssetRead(BaseModel):
     created_by_user_id: str | None
     source_edge_node_id: str | None
     source_device_id: str | None
+    source_capture_id: str | None = None
     derived_from_asset_id: str | None
     status: str
     failure_reason: str | None

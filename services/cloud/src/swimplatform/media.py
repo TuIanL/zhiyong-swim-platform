@@ -13,7 +13,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .api import Current, DB, as_utc, fail, membership, site_access
-from .edge_registry import get_edge_identity, idempotency_key_digest, request_digest, server_now
+from .edge_registry import (
+    get_edge_identity_unlocked, idempotency_key_digest, lock_edge_identity, request_digest, server_now,
+)
 from .media_access import (
     asset_read_predicate,
     build_page,
@@ -27,9 +29,13 @@ from .media_access import (
     session_read_predicate,
     _encode,
 )
+from .media_sync import (
+    REQUEST_TTL, capture_open_uploads, expire_request, locked_sync_request, request_read,
+    reuse_ready_asset, target_device, transfer_binding_error,
+)
 from .models import (
     AssetReadGrant,
-    Device,
+    MediaSyncRequest,
     IdempotencyRecord,
     MediaObject,
     SessionReadGrant,
@@ -45,6 +51,8 @@ from .schemas import (
     AssetRead,
     EdgeUploadIntentCreate,
     GrantPut,
+    MediaSyncRequestCreate,
+    MediaSyncRequestRead,
     Page,
     SessionCreate,
     SessionPatch,
@@ -92,6 +100,7 @@ def asset_read(row: VideoAsset) -> AssetRead:
         id=row.id, tenant_id=row.tenant_id, site_id=row.site_id, session_id=row.session_id,
         origin=row.origin, created_by_user_id=row.created_by_user_id,
         source_edge_node_id=row.source_edge_node_id, source_device_id=row.source_device_id,
+        source_capture_id=row.source_capture_id,
         derived_from_asset_id=row.derived_from_asset_id, status=row.status,
         failure_reason=row.failure_reason,
         capture_started_at_utc=as_utc(row.capture_started_at_utc),
@@ -210,7 +219,7 @@ def lock_upload(db: Session, tenant_id, site_id, upload_id: str) -> UploadSessio
 
 
 def lock_session_upload(db: Session, tenant_id, site_id, upload_id: str) -> tuple[TrainingSession, UploadSession] | None:
-    """Lock an upload in the global media order: Session → UploadSession.
+    """Lock an upload in the global media order: Session → MediaSyncRequest → UploadSession.
 
     The first lookup is deliberately non-locking and only discovers the parent key.
     The caller must scope-check and authorize after both rows are locked. A concurrent
@@ -221,6 +230,7 @@ def lock_session_upload(db: Session, tenant_id, site_id, upload_id: str) -> tupl
     session = lock_session(db, tenant_id, site_id, discovered.session_id)
     if not session:
         return None
+    locked_sync_request(db, session, upload_id=upload_id)
     upload = lock_upload(db, tenant_id, site_id, upload_id)
     if not upload or upload.session_id != session.id:
         return None
@@ -575,13 +585,13 @@ def delete_asset_grant(
 
 def _asset_from_intent(
     *, tenant_id, site_id, session_id, origin, created_by_user_id, source_edge_node_id,
-    source_device_id, payload, now,
+    source_device_id, source_capture_id, payload, now,
 ) -> VideoAsset:
     meta = payload.capture_metadata
     return VideoAsset(
         tenant_id=str(tenant_id), site_id=str(site_id), session_id=session_id, origin=origin,
         created_by_user_id=created_by_user_id, source_edge_node_id=source_edge_node_id,
-        source_device_id=source_device_id, status="pending_upload",
+        source_device_id=source_device_id, source_capture_id=source_capture_id, status="pending_upload",
         capture_started_at_utc=meta.capture_started_at_utc, capture_ended_at_utc=meta.capture_ended_at_utc,
         device_capture_started_at_raw=meta.device_capture_started_at_raw,
         device_capture_ended_at_raw=meta.device_capture_ended_at_raw,
@@ -624,21 +634,34 @@ def _replay_intent(db: Session, record: IdempotencyRecord, digest: str) -> Uploa
     return UploadIntentRead(upload_session=upload_read(upload), asset=asset_read(asset))
 
 
+def _add_intent_record(db, upload, key_digest, digest):
+    db.add(IdempotencyRecord(
+        tenant_id=upload.tenant_id, site_id=upload.site_id,
+        actor_kind="edge_node" if upload.initiator_edge_node_id else "user",
+        user_id=upload.initiator_user_id, edge_node_id=upload.initiator_edge_node_id,
+        operation="upload_intent.create", target_id=upload.session_id, key_hash=key_digest,
+        request_hash=digest, resource_kind="upload_session", resource_id=upload.id,
+    ))
+
+
 def _create_intent(
     db: Session, *, request, tenant_id, site_id, session, payload, origin,
     initiator_user_id=None, initiator_edge_node_id=None, source_edge_node_id=None, source_device_id=None,
-    key_digest, digest,
+    key_digest, digest, sync_request=None, now=None,
 ):
-    """单事务：Asset + UploadSession + 幂等记录，一次提交。"""
-    now = server_now(request)
+    """同事务写入 Asset、UploadSession、幂等记录及适用的同步请求绑定。"""
+    now = now or server_now(request)
     asset = _asset_from_intent(
         tenant_id=tenant_id, site_id=site_id, session_id=session.id, origin=origin,
         created_by_user_id=initiator_user_id, source_edge_node_id=source_edge_node_id,
         source_device_id=source_device_id, payload=payload, now=now,
+        source_capture_id=sync_request.capture_id if sync_request else None,
     )
     db.add(asset)
     db.flush()
     expires_at = now + timedelta(hours=UPLOAD_TTL_HOURS)
+    if sync_request:
+        expires_at = min(expires_at, as_utc(sync_request.expires_at))
     upload = UploadSession(
         tenant_id=str(tenant_id), site_id=str(site_id), session_id=session.id, asset_id=asset.id,
         status="uploading", initiator_user_id=initiator_user_id,
@@ -648,17 +671,18 @@ def _create_intent(
     )
     db.add(upload)
     db.flush()
-    db.add(IdempotencyRecord(
-        tenant_id=str(tenant_id), site_id=str(site_id),
-        actor_kind="edge_node" if initiator_edge_node_id else "user",
-        user_id=initiator_user_id, edge_node_id=initiator_edge_node_id,
-        operation="upload_intent.create", target_id=session.id, key_hash=key_digest,
-        request_hash=digest, resource_kind="upload_session", resource_id=upload.id,
-    ))
+    if sync_request:
+        sync_request.asset_id, sync_request.upload_session_id = asset.id, upload.id
+        sync_request.expected_sha256 = upload.expected_sha256
+        sync_request.expected_size_bytes = upload.expected_size_bytes
+        sync_request.intent_digest = digest
+    _add_intent_record(db, upload, key_digest, digest)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
+        if sync_request:
+            fail(409, "state_conflict", "同步上传意图写入冲突，请重新校验后重试")
         replay = _find_intent_record(
             db, tenant_id=tenant_id, site_id=site_id, operation="upload_intent.create",
             target_id=session.id, key_digest=key_digest, user_id=initiator_user_id,
@@ -785,6 +809,82 @@ def abort_upload_session(
     return Response(status_code=204)
 
 
+# ---- 按需媒体同步请求 ----------------------------------------------------
+
+SYNC_REQUESTS = P + "/training-sessions/{session_id}/media-sync-requests"
+
+
+def _manage_sync_session(db, tenant_id, site_id, session_id, user, request):
+    _, member = _scope(db, tenant_id, site_id, user)
+    _assert_intent_authorized(db, get_session(db, tenant_id, site_id, session_id), user, member, server_now(request))
+    session = _lock_intent_session(db, tenant_id, site_id, session_id)
+    now = server_now(request)
+    _, member = _scope(db, tenant_id, site_id, user)
+    _assert_intent_authorized(db, session, user, member, now)
+    return session, now
+
+
+def _sync_request_or_404(db, session, request_id):
+    sync = locked_sync_request(db, session, request_id=request_id)
+    if not sync:
+        fail(404, "sync_request_not_found", "媒体同步请求不存在或无访问权限")
+    return sync
+
+
+@router.post(SYNC_REQUESTS, response_model=MediaSyncRequestRead, status_code=201)
+def create_media_sync_request(
+    tenant_id: UUID, site_id: UUID, session_id: UUID, payload: MediaSyncRequestCreate,
+    request: Request, user: Current, db: DB,
+):
+    session, now = _manage_sync_session(db, tenant_id, site_id, session_id, user, request)
+    if session.status == "cancelled":
+        fail(409, "state_conflict", "已取消的会话不接受媒体同步请求")
+    target_device(db, session, str(payload.target_edge_node_id), str(payload.target_device_id))
+    # MOCK(AG-M10): Cloud Inbox 尚未接纳 capture.recorded，capture_id 目前是用户声明的标识。
+    sync = MediaSyncRequest(
+        tenant_id=session.tenant_id, site_id=session.site_id, session_id=session.id,
+        capture_id=str(payload.capture_id), target_edge_node_id=str(payload.target_edge_node_id),
+        target_device_id=str(payload.target_device_id), requested_by_user_id=user.id,
+        purpose=payload.purpose, status="requested", created_at=now, expires_at=now + REQUEST_TTL,
+    )
+    reuse_ready_asset(db, sync, now)
+    db.add(sync)
+    db.commit()
+    return request_read(sync)
+
+
+@router.get(SYNC_REQUESTS + "/{request_id}", response_model=MediaSyncRequestRead)
+def read_media_sync_request(
+    tenant_id: UUID, site_id: UUID, session_id: UUID, request_id: UUID,
+    request: Request, user: Current, db: DB,
+):
+    session, now = _manage_sync_session(db, tenant_id, site_id, session_id, user, request)
+    sync = _sync_request_or_404(db, session, request_id)
+    if expire_request(sync, now):
+        db.commit()
+    return request_read(sync)
+
+
+@router.post(SYNC_REQUESTS + "/{request_id}/revoke", response_model=MediaSyncRequestRead)
+def revoke_media_sync_request(
+    tenant_id: UUID, site_id: UUID, session_id: UUID, request_id: UUID,
+    request: Request, user: Current, db: DB,
+):
+    from .media_transfer import end_sync_upload
+
+    session, now = _manage_sync_session(db, tenant_id, site_id, session_id, user, request)
+    sync = _sync_request_or_404(db, session, request_id)
+    if expire_request(sync, now):
+        if sync.upload_session_id:
+            end_sync_upload(db, session, sync.upload_session_id, "upload_expired", now)
+    elif sync.status == "requested":
+        sync.status, sync.terminal_at = "revoked", now
+        if sync.upload_session_id:
+            end_sync_upload(db, session, sync.upload_session_id, "upload_failed", now)
+    db.commit()
+    return request_read(sync)
+
+
 # ---- Edge 上传意图 -------------------------------------------------------
 
 
@@ -794,36 +894,62 @@ def create_edge_upload_intent(
     idempotency_header: Annotated[str, Header(alias="Idempotency-Key")],
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ):
-    now = server_now(request)
-    node, _ = get_edge_identity(db, authorization, now)
-    # 与用户路径一致的父 Session 并发协议：同范围行锁 + 锁后重查。
+    from .media_transfer import end_sync_upload
+
+    node, credential = get_edge_identity_unlocked(db, authorization, server_now(request))
     session = _lock_intent_session(db, node.tenant_id, node.site_id, session_id)
-    device = db.get(Device, str(payload.device_id))
-    if (
-        not device
-        or device.tenant_id != node.tenant_id
-        or device.site_id != node.site_id
-        or device.edge_node_id != node.id
-    ):
-        fail(404, "device_not_found", "设备不存在或不属于该节点")
+    sync = _sync_request_or_404(db, session, payload.media_sync_request_id)
+    now = server_now(request)
+    node, _ = lock_edge_identity(db, node.id, credential.id, now)
+    if sync.target_edge_node_id != node.id:
+        fail(404, "sync_request_not_found", "媒体同步请求不存在或无访问权限")
+    device = target_device(db, session, node.id, str(payload.device_id), require_active=False)
+    if sync.target_device_id != device.id or sync.capture_id != str(payload.capture_id):
+        fail(409, "sync_request_mismatch", "采集标识或来源设备与请求不符")
+    if expire_request(sync, now):
+        db.commit()
+    if sync.status in {"expired", "revoked"} or as_utc(sync.expires_at) <= now:
+        fail(409, "sync_request_inactive", "媒体同步请求已过期或撤回")
+
     key_digest = idempotency_key_digest(idempotency_header)
     digest = request_digest(payload)
     existing = _find_intent_record(
         db, tenant_id=node.tenant_id, site_id=node.site_id, operation="upload_intent.create",
         target_id=session.id, key_digest=key_digest, edge_node_id=node.id,
     )
-    if existing:
-        return _replay_intent(db, existing, digest)
-    if session.status == "cancelled":
-        fail(409, "state_conflict", "已取消的会话不接受新的上传意图")
-    if payload.expected_size_bytes > MAX_NEW_INTENT_BYTES:
-        fail(422, "validation_error", "新建上传意图超过 2 GiB 传输上限")
+    if existing and (existing.request_hash != digest or existing.resource_id != sync.upload_session_id):
+        fail(409, "idempotency_conflict", "同一幂等键已用于不同请求参数")
+    if sync.upload_session_id:
+        if not existing and session.status == "cancelled":
+            fail(409, "state_conflict", "已取消的会话仅接受原幂等键重放")
+        if (sync.intent_digest != digest or sync.expected_sha256 != payload.expected_sha256
+                or sync.expected_size_bytes != payload.expected_size_bytes):
+            fail(409, "sync_request_mismatch", "上传参数与已绑定的意图不符")
+        upload = lock_upload(db, node.tenant_id, node.site_id, sync.upload_session_id)
+        asset = db.get(VideoAsset, sync.asset_id)
+        error = transfer_binding_error(sync, upload, asset, now, allow_completed=True) if upload and asset else "sync_request_mismatch"
+        if error:
+            fail(409, error, "上传绑定与媒体同步请求不符")
+        if not existing:
+            _add_intent_record(db, upload, key_digest, digest)
+            db.commit()
+        return UploadIntentRead(upload_session=upload_read(upload), asset=asset_read(asset))
+
+    _assert_new_intent_policy(session, payload)
     if device.status != "active":
         fail(409, "state_conflict", "设备已停用，不能创建上传意图")
+    if sync.status == "fulfilled" or reuse_ready_asset(db, sync, now):
+        db.commit()
+        fail(409, "sync_request_fulfilled", "请求已通过现有资产履约")
+    for open_upload in capture_open_uploads(db, sync):
+        if as_utc(open_upload.expires_at) > now:
+            fail(409, "capture_upload_in_progress", "同一采集已有未终结的传输")
+        end_sync_upload(db, session, open_upload.id, "upload_expired", now)
     return _create_intent(
         db, request=request, tenant_id=node.tenant_id, site_id=node.site_id, session=session,
         payload=payload, origin="edge", initiator_edge_node_id=node.id,
         source_edge_node_id=node.id, source_device_id=device.id, key_digest=key_digest, digest=digest,
+        sync_request=sync, now=now,
     )
 
 
@@ -846,8 +972,9 @@ def read_edge_upload_session(
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ):
     now = server_now(request)
-    node, _ = get_edge_identity(db, authorization, now)
+    node, credential = get_edge_identity_unlocked(db, authorization, now)
     upload = _edge_upload(db, node, str(upload_session_id))
+    lock_edge_identity(db, node.id, credential.id, server_now(request))
     _materialize_expiry(db, upload, now)
     return upload_read(_edge_upload(db, node, str(upload_session_id)), db)
 
@@ -858,8 +985,9 @@ def abort_edge_upload_session(
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ):
     now = server_now(request)
-    node, _ = get_edge_identity(db, authorization, now)
+    node, credential = get_edge_identity_unlocked(db, authorization, now)
     upload = _edge_upload(db, node, str(upload_session_id))
+    lock_edge_identity(db, node.id, credential.id, server_now(request))
     if _materialize_expiry(db, upload, now):
         return Response(status_code=204)
     if upload.status not in {"uploading", "completing"}:

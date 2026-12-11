@@ -24,6 +24,7 @@
 
 ### Modified Capabilities
 
+- `cloud-identity`：批准业务表由19张增至20张（新增 `media_sync_requests`），并补按需同步 revision 的降级守卫。Apply 阶段发现 Propose 遗漏此 Delta 后补入。
 - `cloud-media-asset`：采集来源、请求唯一绑定与既有上传意图重放条件。
 - `cloud-media-transfer`：按需请求对 Edge 分片能力和 M3 最终提交的附加授权边界。
 - `cloud-training-session`：父 Session 状态与上传请求的组合条件及并发锁序。

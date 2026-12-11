@@ -2,6 +2,10 @@
 SHA = "a" * 64
 META = {"device_time_basis": "unknown", "video_timebase_kind": "relative", "device_clock_source": "unknown"}
 
+# 按需同步门槛：测试辅助按节点令牌记住签发它的场馆管理员，便于为 Edge 意图建立真实的同步请求。
+_NODE_SCOPES = {}
+_SYNC_REQUESTS = {}
+
 
 def build(client, seeded_account, *, extra_site=False):
     owner, oh = seeded_account("owner")
@@ -35,7 +39,30 @@ def activate_node(client, owner_headers, base, *, name="N1", key="node-key-1"):
         base + f"/edge-nodes/{node['id']}/credentials",
         headers={**owner_headers, "Idempotency-Key": f"{key}-cred"}, json={},
     ).json()
+    _NODE_SCOPES[credential["token"]] = (owner_headers, base, node["id"])
     return node, credential["token"]
+
+
+def sync_request(client, owner_headers, base, session_id, node_id, device_id, *, capture_id=None,
+                 purpose="coach_review"):
+    from uuid import uuid4
+
+    response = client.post(
+        base + f"/training-sessions/{session_id}/media-sync-requests", headers=owner_headers,
+        json={"capture_id": capture_id or str(uuid4()), "target_edge_node_id": node_id,
+              "target_device_id": device_id, "purpose": purpose},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def default_sync_request(client, token, session_id, device_id):
+    """同一 Session/设备在一个测试内复用同一请求，模拟一次已批准的采集同步。"""
+    cache_key = (token, session_id, device_id)
+    if cache_key not in _SYNC_REQUESTS:
+        owner_headers, base, node_id = _NODE_SCOPES[token]
+        _SYNC_REQUESTS[cache_key] = sync_request(client, owner_headers, base, session_id, node_id, device_id)
+    return _SYNC_REQUESTS[cache_key]
 
 
 def make_device(client, owner_headers, base, node_id, *, name="CAM1", key="device-key-1"):
@@ -56,16 +83,21 @@ def make_session(client, org, key="edge-session-1"):
 
 def edge_intent(
     client, token, session_id, device_id, *, key="edge-intent-1", expected_size_bytes=4096,
-    expected_sha256=SHA, capture_metadata=None,
+    expected_sha256=SHA, capture_metadata=None, sync=None,
 ):
+    if sync is None and token in _NODE_SCOPES:
+        sync = default_sync_request(client, token, session_id, device_id)
+    body = {
+        "device_id": device_id, "expected_size_bytes": expected_size_bytes,
+        "expected_sha256": expected_sha256,
+        "media_type": "video/mp4", "capture_metadata": dict(capture_metadata or META),
+    }
+    if sync is not None:
+        body["media_sync_request_id"] = sync["id"]
+        body["capture_id"] = sync["capture_id"]
     return client.post(
         f"/api/v1/edge/sessions/{session_id}/upload-sessions",
-        headers={"Authorization": f"Bearer {token}", "Idempotency-Key": key},
-        json={
-            "device_id": device_id, "expected_size_bytes": expected_size_bytes,
-            "expected_sha256": expected_sha256,
-            "media_type": "video/mp4", "capture_metadata": dict(capture_metadata or META),
-        },
+        headers={"Authorization": f"Bearer {token}", "Idempotency-Key": key}, json=body,
     )
 
 
@@ -205,7 +237,8 @@ def test_edge_intent_rejects_foreign_or_disabled_device(client, seeded_account):
 
     other_node, _ = activate_node(client, org["oh"], org["base"], name="N2", key="node-key-2")
     foreign = make_device(client, org["oh"], org["base"], other_node["id"], name="CAM2", key="device-key-2")
-    assert edge_intent(client, token, session["id"], foreign["id"], key="edge-intent-2").status_code == 404
+    own = default_sync_request(client, token, session["id"], device["id"])
+    assert edge_intent(client, token, session["id"], foreign["id"], key="edge-intent-2", sync=own).status_code == 404
 
     client.patch(org["base"] + f"/devices/{device['id']}", headers=org["oh"], json={"status": "disabled"})
     assert edge_intent(client, token, session["id"], device["id"], key="edge-intent-3").status_code == 409
@@ -220,7 +253,12 @@ def test_edge_intent_requires_session_in_node_scope(client, seeded_account):
         headers={**org["oh"], "Idempotency-Key": "edge-session-2"}, json={"title": "另一场馆"},
     ).json()
 
-    cross_site = edge_intent(client, token, other_site_session["id"], device["id"], key="edge-cross-1")
+    from uuid import uuid4
+
+    fabricated = {"id": str(uuid4()), "capture_id": str(uuid4())}
+    cross_site = edge_intent(
+        client, token, other_site_session["id"], device["id"], key="edge-cross-1", sync=fabricated,
+    )
     assert cross_site.status_code == 404
 
 

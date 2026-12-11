@@ -1,6 +1,6 @@
 # 云端采集与媒体 API 契约
 
-> **当前实现基线：19 张业务表、43 paths / 57 operations；M2 元数据与 M3 单对象媒体传输已实施**
+> **当前实现基线：20 张业务表、46 paths / 60 operations；M2 元数据、M3 单对象媒体传输与按需同步请求门槛已实施**
 >
 > M2 的 TrainingSession、VideoAsset、UploadSession 意图与资源读取授权，以及 M3 的分片传输、持久校验作业、ready 状态和短期播放/下载 URL 已按独立 Changes 实施。运行时契约以[OpenAPI 快照](openapi.json)和源码为准。RustFS 仅是隔离 CI profile；生产存储、保留/删除和隐私政策未冻结。MediaBlob、转码、HLS 与云边同步不在范围内。
 
@@ -10,7 +10,7 @@
 
 ## 1. 适用边界
 
-当前产品包含初始身份六表、Cloud Edge Registry 四表、M2 五表及 M3 四张媒体传输支持表，共19张业务表；API 为43 paths / 57 operations。基础19项与Registry 12项保持兼容，M2 的16项媒体元数据操作及 M3 的10项传输/访问操作均已实现并进入[OpenAPI 快照](openapi.json)。业务错误采用 `{"detail":{"code":"...","message":"..."}}` envelope；逐操作响应与错误以源码及快照为准。
+当前产品包含初始身份六表、Cloud Edge Registry 四表、M2 五表、M3 四张媒体传输支持表及按需同步请求表 `media_sync_requests`，共20张业务表；API 为46 paths / 60 operations。基础19项与Registry 12项保持兼容，M2 的16项媒体元数据操作、M3 的10项传输/访问操作及按需同步的3项请求操作均已实现并进入[OpenAPI 快照](openapi.json)。Edge 上传意图自 Change `define-on-demand-media-sync-boundary` 起必须引用有效同步请求（见 §3.1）。业务错误采用 `{"detail":{"code":"...","message":"..."}}` envelope；逐操作响应与错误以源码及快照为准。
 
 所有 P 路径以 `/api/v1/tenants/{tenant_id}/sites/{site_id}` 为前缀。Edge 路径以 `/api/v1/edge` 为前缀并使用节点凭据；Edge token 不能当用户 Bearer 使用。请求/响应模型、字段、状态码与错误已由 M2/M3 实施；此处概述便于阅读，精确契约以 OpenAPI 快照为准。
 
@@ -51,7 +51,7 @@ POST `/api/v1/tenants/{tenant_id}/sites/{site_id}/video-assets/{asset_id}/playba
 
 Cloud Edge Registry 的11个用户管理操作和1个Edge heartbeat已实施，见[当前Registry API契约](cloud-edge-registry.md)。以下列出当前已实现的 Session、Asset、grant、UploadSession 及传输操作。资源不存在、跨机构或调用者不可读取时按不泄露策略返回404；明确的机构内角色不足返回403。
 
-下表共 26 个媒体操作：M2 的16个资源/意图操作与 M3 的10个分片/完成/访问操作。完成请求由持久 worker 异步执行；具体状态码及错误以表格、运行时 OpenAPI 和实现为准。
+下表共 29 个媒体操作：M2 的16个资源/意图操作、M3 的10个分片/完成/访问操作与按需同步的3个请求操作。完成请求由持久 worker 异步执行；具体状态码及错误以表格、运行时 OpenAPI 和实现为准。
 
 | 方法与路径 | 主体 / 范围 | 请求主要字段 | 成功响应 |
 | --- | --- | --- | --- |
@@ -74,7 +74,10 @@ Cloud Edge Registry 的11个用户管理操作和1个Edge heartbeat已实施，�
 | GET `/api/v1/tenants/{tenant_id}/sites/{site_id}/upload-sessions/{upload_session_id}/parts` | 原发起用户且有 S-manage | query: limit、cursor | 200 已确认分片页；可恢复丢失回执 |
 | POST `/api/v1/tenants/{tenant_id}/sites/{site_id}/upload-sessions/{upload_session_id}/complete` | 原发起用户且有 S-manage | CompleteRequest + Idempotency-Key | 202 工作中；同键 completed/ready 返回200；终态失败409 |
 | POST `/api/v1/tenants/{tenant_id}/sites/{site_id}/upload-sessions/{upload_session_id}/abort` | 原发起用户且有 S-manage | 无 | 204 |
-| POST `/api/v1/edge/sessions/{session_id}/upload-sessions` | 有效节点凭据；Session 同 tenant/site，Device 属于该节点且 active | EdgeUploadIntentCreate | 201 UploadIntentRead + 初始 AssetRead |
+| POST `/api/v1/tenants/{tenant_id}/sites/{site_id}/training-sessions/{session_id}/media-sync-requests` | S-manage 用户 | MediaSyncRequestCreate：capture_id、target_edge_node_id、target_device_id、purpose；不含 SHA-256/大小 | 201 MediaSyncRequestRead；截止为服务端时间+24 小时；同采集已有 ready Asset 时直接 fulfilled |
+| GET `/api/v1/tenants/{tenant_id}/sites/{site_id}/training-sessions/{session_id}/media-sync-requests/{request_id}` | S-manage 用户 | 无 | 200 MediaSyncRequestRead；到期时物化为 expired |
+| POST `/api/v1/tenants/{tenant_id}/sites/{site_id}/training-sessions/{session_id}/media-sync-requests/{request_id}/revoke` | S-manage 用户 | 无 | 200 MediaSyncRequestRead；requested→revoked，已绑定的未完成上传一并失败；终态幂等 |
+| POST `/api/v1/edge/sessions/{session_id}/upload-sessions` | 请求指定的目标节点、有效凭据；Session 同 tenant/site，Device 与请求一致 | EdgeUploadIntentCreate：另含必填 media_sync_request_id、capture_id | 201 UploadIntentRead + 初始 AssetRead（含 source_capture_id）；首个意图锁定 SHA-256/大小 |
 | GET `/api/v1/edge/upload-sessions/{upload_session_id}` | 原发起节点、有效凭据 | 无 | 200 UploadSessionRead + 已确认分片 |
 | POST `/api/v1/edge/upload-sessions/{upload_session_id}/part-urls` | 原发起节点、有效凭据 | PartURLsRequest（每次最多100个） | 202 准备中；准备完成后 200 PartURLRead 数组 |
 | PUT `/api/v1/edge/upload-sessions/{upload_session_id}/parts/{part_number}` | 原发起节点、有效凭据 | PartConfirmation | 200 已核实分片回执 |
@@ -83,6 +86,14 @@ Cloud Edge Registry 的11个用户管理操作和1个Edge heartbeat已实施，�
 | POST `/api/v1/edge/upload-sessions/{upload_session_id}/abort` | 原发起节点、有效凭据 | 无 | 204 |
 
 首版不提供 Edge 全局结束 Session 的端点、不提供四实体 DELETE，也不提供 Edge 对其他节点上传的接管/完成/中止操作。Edge 只为自己发起的上传会话续传、查询和确认。
+
+### 3.1 按需同步请求门槛
+
+- 原片默认留在场馆。只有具 S-manage 的云端用户为具体 Session、目标 Node/Device 与 `capture_id` 建立的有效请求，才能让目标节点创建 Edge 上传意图；无请求、请求不存在或越域（404）、过期/撤回（409 `sync_request_inactive`）、采集或设备不符（409 `sync_request_mismatch`）一律拒绝，且不新增 Asset、UploadSession 或签名。
+- 请求创建时不提交指纹；目标 Edge 首次创建意图时声明 SHA-256 与大小，Cloud 在同一事务锁定。之后的重放、补签、确认、Complete 与 worker 最终提交都复核请求状态、截止和锁定值；可信指纹仍由 M3 整对象校验得出，校验成功时请求与 `completed/ready` 同事务进入 `fulfilled`。
+- 同一采集同时只允许一个未终结传输（409 `capture_upload_in_progress`）；同采集、同来源、同作用域已有 ready Asset 时，新请求直接以该 Asset 履约（不新开上传，不转移原上传操作权）。
+- 请求、用途和履约都不授予读取权；播放/下载仍按 A-read 签发。`capture_id` 目前是请求方声明的不透明标识，“请求时核对采集事实存在”登记为 `MOCK(AG-M10)`，待 M4.3 Cloud Inbox 接纳 `capture.recorded` 后替换。
+- 分片 URL 有效期同时受请求截止约束；请求截止不因读取、重试、心跳或同步 ACK 续期。
 
 ## 4. 请求与响应字段
 
@@ -158,8 +169,8 @@ asset_id 标识一次独立的采集、导入或派生记录。只有被证明�
 | --- | --- | --- |
 | 401 | unauthorized / edge_unauthorized | 用户身份或 Edge Credential 无效/过期；Edge 与 User 身份不互换 |
 | 403 | forbidden | 已确认机构成员但不具备管理、授权授予或操作权限 |
-| 404 | tenant_not_found / site_not_found / training_session_not_found / video_asset_not_found / upload_session_not_found | 非成员、资源跨机构/场馆或调用者无资源读取路径；避免泄露资源存在性 |
-| 409 | state_conflict / idempotency_conflict / upload_not_completable / part_not_confirmed / part_conflict / transfer_policy_conflict / asset_not_ready | 状态冲突、同键异参、终态上传、缺片/回执不一致、历史意图超出新物理传输策略、Asset尚未ready |
+| 404 | tenant_not_found / site_not_found / training_session_not_found / video_asset_not_found / upload_session_not_found / sync_request_not_found / device_not_found | 非成员、资源跨机构/场馆或调用者无资源读取路径；避免泄露资源存在性 |
+| 409 | state_conflict / idempotency_conflict / upload_not_completable / part_not_confirmed / part_conflict / transfer_policy_conflict / asset_not_ready / sync_request_inactive / sync_request_mismatch / sync_request_fulfilled / capture_upload_in_progress | 状态冲突、同键异参、终态上传、缺片/回执不一致、历史意图超出新物理传输策略、Asset尚未ready |
 | 422 | validation_error | 请求字段/组合/枚举无效或缺少必要字段；SessionPatch 为空或无可写字段 |
 | 503 | storage_unavailable / media_unavailable | 存储暂不可用、配置或对象版本无法满足当前请求；不会退化为公开访问 |
 
@@ -173,7 +184,7 @@ asset_id 标识一次独立的采集、导入或派生记录。只有被证明�
 
 ## 9. 兼容性与剩余边界
 
-- M2/M3 不改变现有19个基础操作或12个Registry操作；OpenAPI 现在包含 M2/M3 的26个媒体操作，总计57个 operation。
+- M2/M3 与按需同步不改变现有19个基础操作或12个Registry操作；OpenAPI 现在包含29个媒体操作，总计60个 operation。Edge 上传意图请求体新增必填字段，属对 Edge 客户端的破坏性变更；当前 Edge Runtime 尚未调用该接口，切换安排待与 Edge 负责人确认。
 - M3 的开发/CI 使用固定 RustFS 隔离profile与 boto3 版本。该 profile 的集成证据不构成生产厂商/区域选型或生产就绪结论。
 - 生产存储区域、视频隐私与监护人同意、保留/备份/删除政策仍未冻结；不能启用生产媒体存储。MediaBlob、即时撤权代理、HLS、转码、分析/报告与 M4 云边同步仍为后续范围。
 - 采集时间字段与来源、时区/偏移、相对时间轴映射、设备时钟来源、可空校时偏差/精度和服务器 received_at/created_at 应纳入实现；不能用服务端接收时间代替拍摄时间。

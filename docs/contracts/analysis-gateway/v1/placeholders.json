@@ -225,6 +225,20 @@
         "docs/contracts/analysis-gateway/v1/examples/valid/input-snapshot--personal-upload.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/input-snapshot--venue-single-media.json"
       ]
+    },
+    {
+      "id": "AG-M10",
+      "summary": "创建媒体同步请求时核对采集事实存在",
+      "reason": "M4.3 Cloud Inbox 尚未接纳 capture.recorded，首版 capture_id 由请求方声明。",
+      "replacement": "M4.3 Cloud Inbox 正常接纳的 capture.recorded",
+      "exit_criteria": "创建请求校验同机构、场馆、Session、Node、Device 和 capture_id 的已接纳事实；缺失、越域、错来源及冲突收据均拒绝；契约测试通过后删除活动标记并将登记标为 replaced。",
+      "owner": "TuIan",
+      "follow_up": {
+        "task": "P1｜建立云边 Outbox/Inbox 事件同步",
+        "notion_url": "https://app.notion.com/p/410f602574aa8181a19ae87e25b62b4d"
+      },
+      "status": "open",
+      "example_files": []
     }
   ]
 }
