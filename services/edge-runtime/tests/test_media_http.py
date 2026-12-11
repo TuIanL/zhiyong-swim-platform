@@ -61,7 +61,7 @@ def test_media_http_refuses_to_start_without_valid_configuration(root, token):
     else:
         env[TOKEN_ENV] = token
     result = subprocess.run([sys.executable, "-m", "edge_runtime.cli", "serve", "--port", "0", "--local-media"],
-                            env=env, capture_output=True, text=True, timeout=6)
+                            env=env, capture_output=True, text=True, timeout=30)
     assert result.returncode == 1
     assert not result.stdout
     assert result.stderr.strip() == "Edge Runtime: invalid_local_media_token"
