@@ -61,3 +61,22 @@ Pytest 在 `git archive 906ba1f` 加本轮改动的隔离副本运行。使用 P
 
 - 修订后的规格已明确跨步骤的先后次序。第 ④ 步中 Schema、Mock 配置、来源限制同时不符时分别对应不同的 422 逻辑码，第 ⑤ 步中 revision 与 Profile 同时不符时也有两个逻辑码。步骤内部的错误选择仍需由 AG-M05 绑定规格明确。
 - 第 ⑤ 步明列 revision 与 Profile。其余绑定字段的错误映射及判定顺序，包括 `input_id`、`attempt` 和版本清单，与摘要规范化和传输错误信封一起纳入 AG-M05 退出验收。AG-M06 复用同一摘要规则和测试向量。
+
+## 归档
+
+目标分支快进至第二轮复审提交 `6809469d1140e74eb8d58706d6ea2569e95faca5` 后，执行 `git merge --no-edit origin/main`。合并无冲突，合并提交为 `d7500ca56e45b47b76ef6285b1ace5d9a795e66b`，合入的 main 为 `bae4080f96d2a034445a344e3099b41732318157`。
+
+归档前已将 R2-S01、R2-S02 写入 AG-M05 验收，并在设计中按 R2-S03 明确重投前置条件。执行 `OPENSPEC_TELEMETRY=0 openspec archive define-analysis-result-ingest-identity --yes`，CLI 报告 `Task status: ✓ Complete`、`Totals: + 7, ~ 0, - 0, → 0` 和 `Specs updated successfully.`，实际归档目录前缀为 `2026-12-10`。主规格包含 7 条需求和 22 个场景。[归档摘要](../../openspec/changes/archive/2026-12-10-define-analysis-result-ingest-identity/archive-summary.md) · [结果接纳主规格](../../openspec/specs/analysis-result-ingest/spec.md)
+
+归档后为主规格补写用途，需求和场景正文逐条与归档规格一致。活动契约与架构文档、ADR 0006 改用当前主规格或归档决策链接。两轮 Verify 的文件内容与移动前逐字节一致。
+
+### 归档后重跑
+
+Pytest 使用归档暂存树 `1458223114e018c08409ecc49f287025b4f6b899` 导出的隔离副本。使用 Python 3.13.13，按锁文件安装依赖并以可编辑模式安装 Cloud 包。设置 `PYTEST_ADDOPTS='-p no:cacheprovider -rs'` 显示跳过项。
+
+| 命令 | 实际结果 |
+| --- | --- |
+| `OPENSPEC_TELEMETRY=0 openspec validate --specs --strict` | `Totals: 9 passed, 0 failed (9 items)`，0 跳过 |
+| `OPENSPEC_TELEMETRY=0 openspec validate --all --strict` | `Totals: 10 passed, 0 failed (10 items)`，0 跳过 |
+| `python -m pytest` | `371 passed, 92 skipped, 203 warnings in 32.39s`，0 失败。跳过 76 个 PostgreSQL 用例和 16 个隔离 RustFS 用例 |
+| `git diff --check` 与 `git diff --cached --check` | 均无输出，退出码 0 |

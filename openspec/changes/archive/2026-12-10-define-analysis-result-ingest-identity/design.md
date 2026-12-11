@@ -78,7 +78,7 @@
 | 任务已 `cancelled` / `failed` | 409 `invalid_state_transition` | 不写结果 |
 | 结果 Schema 不合法或缺 `VersionManifest` | 422 `validation_failed` | 无 |
 
-判定顺序（Verify B01，负责人 2026-12-10 选择“先查已接纳记录”）：凭据 → 范围 → 分派节点 → Schema/Mock/来源 → 输入 revision 与 Profile 绑定 → 该运行已接纳记录（同摘要 200 原收据，异摘要 409 `result_conflict`）→ 任务终态 → 过期运行 → 接纳。命中第一条即返回。这样 Edge 在收到收据前断线重投时，总能拿回原收据，与云边同步 v1 的重放规则一致。
+判定顺序（Verify B01，负责人 2026-12-10 选择“先查已接纳记录”）：凭据 → 范围 → 分派节点 → Schema/Mock/来源 → 输入 revision 与 Profile 绑定 → 该运行已接纳记录（同摘要 200 原收据，异摘要 409 `result_conflict`）→ 任务终态 → 过期运行 → 接纳。命中第一条即返回。Edge 可用原摘要重投已接纳的运行，在凭据、分派与绑定校验均通过的前提下取回原收据。具体判定以 AnalysisGateway v1 契约“结果接纳”节的九步表为准。
 
 成功接纳时，同一事务内写入结果、把运行与任务推进到 `succeeded`、记录收据与审计。结果一旦接纳不可修改；重新分析只能新建任务（沿用 v1 重跑规则）。
 

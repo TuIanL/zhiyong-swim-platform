@@ -78,7 +78,7 @@ accepted ──> queued ──> running ──> succeeded
 
 ## 结果接纳
 
-`submit_result` 是场馆执行方上行候选结果的唯一逻辑操作。它与传输绑定无关。Cloud 仅接纳分派记录中固定的执行节点提交的结果，禁止通用回调、Webhook、匿名和 User 会话写入。Cloud 在实施该操作前禁止暴露分析结果写入路由。规则见 [结果接纳规格](../../openspec/changes/define-analysis-result-ingest-identity/specs/analysis-result-ingest/spec.md)。
+`submit_result` 是场馆执行方上行候选结果的唯一逻辑操作。它与传输绑定无关。Cloud 仅接纳分派记录中固定的执行节点提交的结果，禁止通用回调、Webhook、匿名和 User 会话写入。Cloud 在实施该操作前禁止暴露分析结果写入路由。规则见 [结果接纳规格](../../openspec/specs/analysis-result-ingest/spec.md)。
 
 ### 执行身份与提交绑定
 
@@ -139,7 +139,7 @@ AG-M05 负责 HTTP 绑定、Cloud 持久化与授权实现，并以鉴权矩阵�
 
 DTO 仅传可授权的资源引用与必要元数据，禁止本地路径、URL、对象键、凭据、姓名、人脸图像、原始帧和其他个人信息。这一限制同样适用于错误消息、扩展和 Profile 参数。Schema 对指标字符串值、错误消息及任意深度的扩展对象键名与字符串值应用同一文本规则，拒绝含 `://` 的文本及常见的本地绝对路径，包括嵌在文本中的 POSIX 路径、Windows 盘符路径和 UNC 路径。提供者仍须校验授权与脱敏。鉴权由传输层身份决定。
 
-Cloud 持有分析任务分派和结果接纳、发布版本与读权限的权威，执行方持有运行事实。任务下发及结果上行待后续同步协议版本，沿用 M4 v1 事件白名单。结果接纳服务身份遵循[结果接纳规格](../../openspec/changes/define-analysis-result-ingest-identity/specs/analysis-result-ingest/spec.md)。HTTP 绑定、持久化及路由由 Cloud 实施 Change 定义。 `MOCK(AG-M05)` `MOCK(AG-M06)` [云边同步 v1 权威表](../architecture/cloud-edge-sync-v1.md#authority)
+Cloud 持有分析任务分派和结果接纳、发布版本与读权限的权威，执行方持有运行事实。任务下发及结果上行待后续同步协议版本，沿用 M4 v1 事件白名单。结果接纳服务身份遵循[结果接纳规格](../../openspec/specs/analysis-result-ingest/spec.md)。HTTP 绑定、持久化及路由由 Cloud 实施 Change 定义。 `MOCK(AG-M05)` `MOCK(AG-M06)` [云边同步 v1 权威表](../architecture/cloud-edge-sync-v1.md#authority)
 
 | 消费者 | 契约接入点 |
 | --- | --- |

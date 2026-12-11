@@ -132,7 +132,7 @@
       "summary": "契约无 HTTP 绑定，Cloud 无 AnalysisTask 表/路由",
       "reason": "本 Change 只定数据契约",
       "replacement": "Cloud AnalysisTask 实施 Change（路由、持久化、权限）",
-      "exit_criteria": "实施 Change 合并并通过本契约一致性测试，且 Cloud 实施满足 `analysis-result-ingest` 规格并以鉴权矩阵测试替换守卫测试。鉴权矩阵须覆盖成功后同摘要重放、成功后异摘要、终态与过期重叠。验收须覆盖传输错误信封及兼容策略、`input_id`、`attempt` 与版本清单绑定失败的错误映射，以及 404 隐藏任务存在性。须定义规范化摘要的精确字节规则、Cloud 重算校验和摘要不符的响应，并提供跨端测试向量",
+      "exit_criteria": "实施 Change 合并并通过本契约一致性测试，且 Cloud 实施满足 `analysis-result-ingest` 规格并以鉴权矩阵测试替换守卫测试。鉴权矩阵须覆盖成功后同摘要重放、成功后异摘要、终态与过期重叠。验收须覆盖传输错误信封及兼容策略、`input_id`、`attempt` 与版本清单绑定失败的错误映射，以及 404 隐藏任务存在性。须定义规范化摘要的精确字节规则、Cloud 重算校验和摘要不符的响应，并提供跨端测试向量。鉴权矩阵须验证第 ④ 步多种拒绝同时成立时的唯一响应，以及第 ⑤ 步 revision 与 Profile 同时不符时的唯一响应。已接纳运行携带原摘要但 `input_id`、`attempt` 或版本清单不符时，须拒绝且无新增写入",
       "owner": "项目负责人（Cloud）",
       "follow_up": {
         "task": "Cloud AnalysisTask 实施 Change",

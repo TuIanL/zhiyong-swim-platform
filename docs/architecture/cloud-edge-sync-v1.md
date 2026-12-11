@@ -16,7 +16,7 @@
 | 采集事实 | Edge 生成稳定 `capture_id`，上行所属 Camera、采集时间及最小元数据。Cloud 校验 Tenant/Site/Node、分配、Session 和设备来源 | 入库为业务采集事实，保留原始设备时间与 Cloud 接收时间。未知时钟数据保持未知。本地路径、媒体 URL、原片、图像帧和个人标识均在 v1 白名单外 |
 | 上传状态 | Edge 权威仅含本地文件存在性、待传及发送进度。M3 Cloud 持有 UploadSession 状态和对象已验证/可访问事实 | 事件 ACK 与媒体完成、读取授权各走独立状态。Cloud `completing`、已传分片和 Edge 报称上传成功均不足以发布。原片默认本地。Q5 B 将显式人工批准的合成视频 M3 上传纳入 M4.4 必验路径。审批绑定 Session、具体资产、目的和现行授权。复用原意图键和 M3 的 asset/upload ID |
 | 人工上传批准 | M4.4 测试操作人在事件流之外对具体 Session、合成视频及目的做出显式批准，发起主体须通过 M3 当前授权 | 记录批准与资产绑定，事件 ACK、接单或终态均不生成批准。生产审批人、隐私、保留策略另审 |
-| 分析执行 | 未来由 Cloud 分派方固定 `analysis_task_id` 和输入 ID/revision，执行该分配的 Edge 持有运行、失败与成功事实 | M4 v1 的 `training_task.finished` 只表示最小训练工作项结束。未来分析状态须按执行 ID 校验及投影，分析调度、服务身份、输入不可变性与重跑另议。见 [结果接纳规格](../../openspec/changes/define-analysis-result-ingest-identity/specs/analysis-result-ingest/spec.md) |
+| 分析执行 | 未来由 Cloud 分派方固定 `analysis_task_id` 和输入 ID/revision，执行该分配的 Edge 持有运行、失败与成功事实 | M4 v1 的 `training_task.finished` 只表示最小训练工作项结束。未来分析状态须按执行 ID 校验及投影，分析调度、服务身份、输入不可变性与重跑另议。见 [结果接纳规格](../../openspec/specs/analysis-result-ingest/spec.md) |
 | 报告结果 | Edge 保有生成事实及本地版本。未来允许经许可、脱敏且有来源的候选结果上行。Cloud 权威持有接纳、发布版本与云端读权 | 后续绑定输入 revision、pipeline/model/rule/schema 版本与发布授权。v1 无报告内容、结果写入、自动公开权限或派生媒体创建 |
 | 节点与权限 | Cloud 下发或管理员配置归属、授权和期望值，Edge 仅能报告观察值 | 现有 `EdgeCredential` 与 User 角色互斥；未来的权限快照、配置或模型分发各有独立契约，保持默认拒绝 |
 
