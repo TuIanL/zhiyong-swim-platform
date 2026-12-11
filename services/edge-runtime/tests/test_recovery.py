@@ -15,7 +15,7 @@ import pytest
 from edge_runtime.db import HEAD, LEGACY, LedgerError, connect, initialize, revision, upgrade
 from edge_runtime.paths import Layout
 from support import (NOW, PAYLOAD, SCOPE, admit, child, child_preamble, cli_env, fail_at,
-                     initialize_runtime, rows, run, uid)
+                     initialize_runtime, rows, run, service_process, uid)
 
 MEDIA = b"synthetic-media-0123456789"
 
@@ -89,14 +89,8 @@ def test_T13_post_commit_exit(root, corrupt):
 
 @contextmanager
 def service(root, scope=SCOPE):
-    server = subprocess.Popen([sys.executable, "-m", "edge_runtime.cli", "serve", "--port", "0"],
-                              env=cli_env(root, scope), text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    try:
-        line = server.stdout.readline()
-        assert line, server.stderr.read()
-        details = json.loads(line)
-        assert details["host"] == "127.0.0.1"
-        url = f"http://127.0.0.1:{details['port']}"
+    with service_process(root, scope) as (server, port):
+        url = f"http://127.0.0.1:{port}"
         opener = build_opener(ProxyHandler({}))
         def request(path):
             try:
@@ -105,10 +99,6 @@ def service(root, scope=SCOPE):
             except HTTPError as exc:
                 return exc.code, json.load(exc)
         yield server, request
-    finally:
-        if server.poll() is None:
-            server.terminate()
-        server.communicate(timeout=6)
 
 
 def ready(request, state):

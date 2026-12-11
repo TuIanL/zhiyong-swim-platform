@@ -3,6 +3,7 @@ import os
 import random
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID
 
@@ -102,3 +103,20 @@ def child_preamble():
 def cli_env(root, scope=SCOPE):
     return dict(os.environ, EDGE_PROFILE="isolated", EDGE_DATA_DIR=str(root),
                 EDGE_TENANT_ID=scope[0], EDGE_SITE_ID=scope[1], EDGE_NODE_ID=scope[2])
+
+
+@contextmanager
+def service_process(root, scope=SCOPE, *, arguments=(), extra_env=None):
+    env = {**cli_env(root, scope), **(extra_env or {})}
+    server = subprocess.Popen([sys.executable, "-m", "edge_runtime.cli", "serve", "--port", "0", *arguments],
+                              env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        line = server.stdout.readline()
+        assert line, server.stderr.read()
+        details = json.loads(line)
+        assert details["host"] == "127.0.0.1"
+        yield server, details["port"]
+    finally:
+        if server.poll() is None:
+            server.terminate()
+        server.communicate(timeout=6)
