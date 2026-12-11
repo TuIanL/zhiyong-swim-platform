@@ -2,6 +2,8 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pytest
+
 from sqlalchemy import func, select
 
 from swimplatform.models import MediaSyncRequest, UploadSession, VideoAsset
@@ -236,15 +238,13 @@ def test_request_does_not_grant_media_read(client, app, seeded_account):
     # 播放/下载签发的拒绝在隔离 RustFS 用例中验证（SQLite 环境未配置对象存储）。
 
 
+@pytest.mark.sqlite
 def test_downgrade_refuses_while_sync_requests_exist(client, app, seeded_account):
-    import pytest
     from alembic import command
     from sqlalchemy import create_engine, inspect
 
     from test_media_migration_guards import alembic_config
 
-    if app.state.engine.dialect.name != "sqlite":
-        pytest.skip("PostgreSQL 迁移降级由 test_postgresql_media 覆盖")
     org, node, token, device, session = scope(client, seeded_account)
     sync_request(client, org["oh"], org["base"], session["id"], node["id"], device["id"])
     url = str(app.state.engine.url)
