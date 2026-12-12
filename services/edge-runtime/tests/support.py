@@ -106,9 +106,9 @@ def cli_env(root, scope=SCOPE):
 
 
 @contextmanager
-def service_process(root, scope=SCOPE, *, arguments=(), extra_env=None):
+def service_process(root, scope=SCOPE, *, arguments=(), extra_env=None, entrypoint=("-m", "edge_runtime.cli")):
     env = {**cli_env(root, scope), **(extra_env or {})}
-    server = subprocess.Popen([sys.executable, "-m", "edge_runtime.cli", "serve", "--port", "0", *arguments],
+    server = subprocess.Popen([sys.executable, *entrypoint, "serve", "--port", "0", *arguments],
                               env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         line = server.stdout.readline()

@@ -164,7 +164,11 @@ def checked_recording(runtime, file_id):
                 raise FileIntegrityError("file_size_mismatch")
             if size == 0:
                 raise FileIntegrityError("invalid_recording_mp4")
-            digest = runtime.files._digest(fd, size)
+            try:
+                digest = runtime.files._digest(fd, size)
+            except OSError:
+                runtime.files._problem(row["assignment_id"], "file_unavailable")
+                raise
             if digest != row["expected_sha256"]:
                 raise FileIntegrityError("file_digest_mismatch")
             recording = CheckedRecording(handle, size, digest, row["expected_size_bytes"],

@@ -74,6 +74,44 @@ def test_media_verification_rejects_size_or_digest_mismatch(root, sealed_mp4, lo
     check_ledger(root, captures, envelope_ids, blocked=True)
 
 
+@pytest.mark.parametrize("endpoint", ["verification", "content"])
+def test_media_records_recovery_when_digest_read_fails(root, sealed_mp4, local_media, endpoint):
+    data = sealed_mp4.read_bytes()
+    file_id, path, captures, envelope_ids = publish_bytes(root, data)
+    entrypoint = ("-c", """
+import errno
+from unittest.mock import patch
+
+from edge_runtime.cli import main
+from edge_runtime.files import FileStore
+
+digest = FileStore._digest
+
+def fail_bounded_read(fd, size=None):
+    if size is not None:
+        raise OSError(errno.EIO, "synthetic recording read error")
+    return digest(fd, size)
+
+with patch.object(FileStore, "_digest", staticmethod(fail_bounded_read)):
+    raise SystemExit(main())
+""")
+    target = f"{DIRECTORY}/{file_id}/{endpoint}"
+    with service_process(root, entrypoint=entrypoint, **local_media) as (server, port):
+        assert probe_ready(port, "ready")[0] == 200
+        assert request(port, DIRECTORY, AUTH)[2]["items"][0]["file_id"] == file_id
+        status, headers, body = request(port, target, AUTH)
+        assert (status, body) == (503, {"error": "recordings_unavailable"})
+        assert headers.get_content_type() == "application/json"
+        assert headers["Cache-Control"] == "no-store"
+        assert request(port, resource(file_id), AUTH)[0] == 404
+        assert request(port, f"{DIRECTORY}/{file_id}/content", AUTH, ranges=("bytes=0-31",))[0] == 404
+        assert request(port, DIRECTORY, AUTH)[2] == {"items": [], "next_cursor": None}
+        assert probe_ready(port, "ready")[0] == 200
+    assert server.returncode == 0
+    assert path.read_bytes() == data
+    check_ledger(root, captures, envelope_ids, blocked=True)
+
+
 def test_media_verification_rejects_invalid_mp4_without_disclosing_probe_output(root, local_media):
     data = b"synthetic non-MP4 from an isolated ledger"
     file_id, path, captures, envelope_ids = publish_bytes(root, data)
