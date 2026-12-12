@@ -1,7 +1,7 @@
 """M3 media transfer API and durable work processing.
 
 External storage I/O is always between short SQL transactions. Every path which
-mutates an upload follows Session → UploadSession → Asset → MediaObject → Job/Parts.
+mutates an upload follows Session → MediaSyncRequest (if bound) → UploadSession → Asset → MediaObject → Job/Parts.
 """
 from __future__ import annotations
 
@@ -32,12 +32,13 @@ from .edge_registry import (
     get_edge_identity_unlocked, idempotency_key_digest, lock_edge_identity, request_digest, server_now,
 )
 from .media import (
-    MAX_NEW_INTENT_BYTES, _edge_upload, _user_can_touch_upload,
+    MAX_NEW_INTENT_BYTES, _user_can_touch_upload, get_upload,
 )
 from .media_access import asset_read_predicate, can_read_asset
+from .media_sync import expire_request, target_device, transfer_binding_error
 from .models import (
     AssetReadGrant, AuthSession, Device, EdgeCredential, EdgeNode, IdempotencyRecord,
-    MediaCleanupCandidate,
+    MediaCleanupCandidate, MediaSyncRequest,
     MediaJob, MediaObject, SiteMembership, TenantMembership, TrainingSession, UploadPart, UploadSession,
     SessionReadGrant, Site, User, VideoAsset, uid,
 )
@@ -93,7 +94,7 @@ def _lock_object(db: Session, tenant_id: str, site_id: str, upload_id: str) -> M
 
 def _lock_transfer(db: Session, tenant_id: str, site_id: str, upload_id: str):
     """Acquire all business locks in the single documented parent-first order."""
-    from .media import get_upload, lock_session_upload
+    from .media import lock_session_upload
 
     discovered = get_upload(db, UUID(tenant_id), UUID(site_id), UUID(upload_id))
     locked = lock_session_upload(db, UUID(tenant_id), UUID(site_id), upload_id)
@@ -128,15 +129,61 @@ def _user_transfer(db: Session, request: Request, tenant_id, site_id, upload_id,
     return session, upload, asset, obj, member
 
 
-def _edge_transfer(db: Session, node, credential, upload_id, now):
-    upload = _edge_upload(db, node, str(upload_id))
-    session, locked_upload, asset, obj = _lock_transfer(
-        db, node.tenant_id, node.site_id, str(upload_id)
-    )
-    if locked_upload.initiator_edge_node_id != node.id:
+def _edge_transfer(db: Session, node, credential, upload_id, request):
+    candidate = get_upload(db, node.tenant_id, node.site_id, upload_id)
+    if candidate.initiator_edge_node_id != node.id:
         fail(404, "upload_session_not_found", "上传会话不存在或无访问权限")
-    lock_edge_identity(db, node.id, credential.id, now)
-    return session, locked_upload, asset, obj
+    locked = _lock_transfer(db, node.tenant_id, node.site_id, str(upload_id))
+    if not locked or locked[1].initiator_edge_node_id != node.id:
+        fail(404, "upload_session_not_found", "上传会话不存在或无访问权限")
+    now = server_now(request)
+    _, credential = lock_edge_identity(db, node.id, credential.id, now)
+    return (*locked, now, credential)
+
+
+def _sync_for_upload(db, upload):
+    return db.scalar(select(MediaSyncRequest).where(
+        MediaSyncRequest.tenant_id == upload.tenant_id, MediaSyncRequest.site_id == upload.site_id,
+        MediaSyncRequest.session_id == upload.session_id, MediaSyncRequest.upload_session_id == upload.id,
+    ))
+
+
+def _require_sync_transfer(db, session, upload, asset, obj, now, *, allow_completed=False):
+    sync = _sync_for_upload(db, upload)
+    error = transfer_binding_error(sync, upload, asset, now, allow_completed=allow_completed)
+    if error:
+        if sync and expire_request(sync, now):
+            _terminalize_locked(db, upload, asset, obj, "upload_expired", now)
+            db.commit()
+        fail(409, error, "媒体同步请求缺失、失效或上传绑定不符")
+    if upload.status != "completed":
+        target_device(db, session, sync.target_edge_node_id, sync.target_device_id)
+    return sync
+
+
+def _worker_sync_valid(db, upload, asset, obj, now):
+    if upload.initiator_edge_node_id is None:
+        return True
+    sync = _sync_for_upload(db, upload)
+    if not transfer_binding_error(sync, upload, asset, now):
+        return True
+    if sync:
+        expire_request(sync, now)
+    reason = "upload_expired" if as_utc(upload.expires_at) <= now else "upload_failed"
+    _terminalize_locked(db, upload, asset, obj, reason, now)
+    return False
+
+
+def end_sync_upload(db, session, upload_id, reason, now):
+    """Finish an upload inside the caller's request transition transaction."""
+    db.flush()
+    locked = _lock_transfer(db, session.tenant_id, session.site_id, upload_id)
+    if locked:
+        _, upload, asset, obj = locked
+        sync = _sync_for_upload(db, upload)
+        if sync and reason == "upload_expired":
+            expire_request(sync, now)
+        _terminalize_locked(db, upload, asset, obj, reason, now)
 
 
 def _terminalize_locked(db: Session, upload: UploadSession, asset: VideoAsset,
@@ -471,6 +518,7 @@ def _complete(
         fail(404, "upload_session_not_found", "上传会话不存在或无访问权限")
     if identity_recheck:
         identity_recheck()
+        _require_sync_transfer(db, session, upload, asset, obj, now, allow_completed=True)
     key_digest = idempotency_key_digest(key_header)
     digest = request_digest(payload)
     idem = db.scalar(select(IdempotencyRecord).where(
@@ -675,8 +723,9 @@ def edge_part_urls(upload_session_id: UUID, payload: PartURLsRequest, request: R
     now = server_now(request)
     node, credential = get_edge_identity_unlocked(db, authorization, now)
     # Reuse the user implementation's transaction and layout logic after Edge scope authentication.
+    session, upload, asset, obj, now, credential = _edge_transfer(db, node, credential, upload_session_id, request)
+    sync = _require_sync_transfer(db, session, upload, asset, obj, now)
     provider = _provider(request)
-    session, upload, asset, obj = _edge_transfer(db, node, credential, upload_session_id, now)
     if not _check_open(db, session, upload, asset, obj, now):
         db.commit()
         fail(409, "upload_not_completable", f"上传已终结：{upload.status}/{upload.failure_reason}")
@@ -721,8 +770,9 @@ def edge_part_urls(upload_session_id: UUID, payload: PartURLsRequest, request: R
         fail(401, "edge_unauthorized", "节点凭据即将失效，无法签发分片 URL")
     expires_seconds = min(settings.media_part_url_seconds, MAX_PART_URL_TTL, credential_remaining)
     expires_at = now + timedelta(seconds=expires_seconds)
-    if as_utc(upload.expires_at) <= expires_at:
-        expires_seconds = int((as_utc(upload.expires_at) - now).total_seconds())
+    upload_deadline = min(as_utc(upload.expires_at), as_utc(sync.expires_at))
+    if upload_deadline <= expires_at:
+        expires_seconds = int((upload_deadline - now).total_seconds())
         if expires_seconds < 1:
             db.rollback()
             fail(409, "upload_not_completable", "上传意图即将到期，无法签发分片 URL")
@@ -769,6 +819,7 @@ def _confirm_part(*, db: Session, request: Request, provider: StorageProvider,
         fail(404, "upload_session_not_found", "上传会话不存在或无访问权限")
     if identity_recheck:
         identity_recheck()
+        _require_sync_transfer(db, session, upload, asset, obj, now)
     if not _check_open(db, session, upload, asset, obj, now):
         db.commit()
         fail(409, "upload_not_completable", f"上传已终结：{upload.status}/{upload.failure_reason}")
@@ -812,6 +863,7 @@ def _confirm_part(*, db: Session, request: Request, provider: StorageProvider,
         fail(404, "upload_session_not_found", "上传会话不存在或无访问权限")
     if identity_recheck:
         identity_recheck()
+        _require_sync_transfer(db, session, upload, asset, obj, now)
     if (upload.status != "uploading" or not obj2 or obj2.generation != generation
             or obj2.provider_upload_id != provider_upload_id):
         db.rollback()
@@ -888,6 +940,8 @@ def _list_parts(*, db: Session, request: Request, provider: StorageProvider,
         db.rollback()
         return _part_page(rows, obj.generation if obj else 1, tenant_id=tenant_id,
                           site_id=site_id, upload_id=upload_id, limit=limit, cursor=cursor)
+    if identity_recheck:
+        _require_sync_transfer(db, session, upload, asset, obj, now)
     generation, object_id, key, provider_id = obj.generation, obj.id, obj.object_key, obj.provider_upload_id
     db.commit()
     try:
@@ -903,6 +957,7 @@ def _list_parts(*, db: Session, request: Request, provider: StorageProvider,
         fail(404, "upload_session_not_found", "上传会话不存在或无访问权限")
     if identity_recheck:
         identity_recheck()
+        _require_sync_transfer(db, session, upload, asset, current_obj, now)
     if (not current_obj or current_obj.id != object_id or current_obj.generation != generation
             or upload.status not in {"uploading", "completing"}):
         db.rollback()
@@ -1289,6 +1344,9 @@ def _process_initialize(session_factory, provider: StorageProvider, settings, sn
             job.state, job.lease_token, job.lease_until = "succeeded", None, None
             db.commit()
             return
+        if not _worker_sync_valid(db, upload, asset, obj, now):
+            db.commit()
+            return
         key = obj.object_key
         generation = obj.generation
         existing_id = obj.provider_upload_id
@@ -1325,6 +1383,10 @@ def _process_initialize(session_factory, provider: StorageProvider, settings, sn
             obj.phase = "delete_pending"
             _enqueue_cleanup(db=db, obj=obj, kind="multipart", upload_id=provider_id, now=datetime.now(UTC))
             job.state, job.lease_token, job.lease_until = "succeeded", None, None
+            db.commit()
+            return
+        if not _worker_sync_valid(db, upload, asset, obj, datetime.now(UTC)):
+            _enqueue_cleanup(db=db, obj=obj, kind="multipart", upload_id=provider_id, now=datetime.now(UTC))
             db.commit()
             return
         obj.provider_upload_id, obj.phase, obj.updated_at = provider_id, "uploading", datetime.now(UTC)
@@ -1364,6 +1426,9 @@ def _process_complete(session_factory, provider: StorageProvider, settings, snap
             _terminalize_locked(db, upload, asset, obj, reason, now)
             job.state, job.lease_token, job.lease_until = "succeeded", None, None
             job.last_error_code = reason
+            db.commit()
+            return
+        if not _worker_sync_valid(db, upload, asset, obj, now):
             db.commit()
             return
         rows = db.scalars(select(UploadPart).where(UploadPart.tenant_id == upload.tenant_id,
@@ -1642,6 +1707,16 @@ def _finalize_ready(session_factory, provider: StorageProvider, snapshot: dict,
                 job.last_error_code = reason
             db.commit()
             return
+        if not _worker_sync_valid(db, upload, asset, obj, now):
+            db.commit()
+            return
+        # 仅对 Edge 按需同步上传复核锁定指纹；用户直传沿用 M3 校验作业的比对结果。
+        if upload.initiator_edge_node_id is not None and (size, sha256) != (
+            upload.expected_size_bytes, upload.expected_sha256
+        ):
+            _terminalize_locked(db, upload, asset, obj, "validation_failed", now)
+            db.commit()
+            return
         if not _accepted_identity_valid(db, upload, asset, job, now):
             _terminalize_locked(db, upload, asset, obj, "upload_failed", now)
             job.state, job.last_error_code, job.lease_token, job.lease_until = "succeeded", "authorization_lost", None, None
@@ -1660,6 +1735,9 @@ def _finalize_ready(session_factory, provider: StorageProvider, snapshot: dict,
         received_at = as_utc(obj.assembled_at) or now
         asset.verified_media_type, asset.verified_at, asset.received_at = media_type, now, received_at
         asset.updated_at = now
+        if upload.initiator_edge_node_id is not None:
+            sync = _sync_for_upload(db, upload)
+            sync.status, sync.terminal_at = "fulfilled", now
         job.state, job.lease_token, job.lease_until = "succeeded", None, None
         job.updated_at = now
         db.commit()

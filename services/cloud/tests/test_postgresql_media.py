@@ -24,7 +24,7 @@ from pg_support import CONCURRENCY_POOL, run_concurrently
 
 pytestmark = pytest.mark.postgresql
 
-HEAD_REVISION = "20261114_0004"
+HEAD_REVISION = "20261211_0005"
 REGISTRY_REVISION = "20261110_0002"
 SHA = "a" * 64
 META = {"device_time_basis": "unknown", "video_timebase_kind": "relative", "device_clock_source": "unknown"}

@@ -7,3 +7,5 @@
 条目标为 `replaced` 时，移除活动文件中的标记和过期样例路径。需要继续使用的测试夹具可以保留标记，前提是文件位于该条目 `retained_test_paths` 登记的目录内。目录前缀以仓库根目录为起点，含独立的 `tests/` 路径段，并以 `/` 结尾。未登记的目录，包括相邻的源码与测试目录，仍会触发残留检查。OpenSpec Change 及归档和本说明可以保留历史标记，其中出现的 ID 仍须登记。
 
 [契约中的 Mock 与占位规则](../../analysis-gateway-v1.md#mock-与占位) · [Notion 跟进卡](https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde)
+
+`MOCK(AG-M10)` 跟踪媒体同步请求的采集事实存在性检查。Cloud Inbox 接纳 `capture.recorded` 后接入同域、同来源校验。 [权威登记](placeholders.json)
