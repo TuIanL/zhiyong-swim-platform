@@ -54,4 +54,4 @@
 - M4：3.1 异指纹拒绝测试（SQLite/PG 共享的补签用例，RustFS 的 Complete 用例）。
 - S6：`default_sync_request` 补使用注意。
 - 提交 c8a07a2 的 CI：test、PostgreSQL 17 validation、Isolated media transfer (RustFS) 三项 success。
-- 合并前仍卡：B1（tasks 1.4 由 TuIan 与 Mike 确认切换和存量意图收口）。S1–S5 建议项未处理。
+- 合并前仍卡：B1（tasks 1.4）。2026-12-12 TuIan 说明目前只有开发、测试环境、没有真实场馆，存量意图按当前实现失败即可；剩余只需通知 Mike 并确认合并日期。S1–S5 建议项未处理。
