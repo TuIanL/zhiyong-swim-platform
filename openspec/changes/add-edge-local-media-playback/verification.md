@@ -197,3 +197,18 @@ openspec validate --specs --strict
 ## 交付
 
 验收证据已回链至面向 main 的独立 PR。 [PR #17](https://github.com/TuIanL/zhiyong-swim-platform/pull/17)
+
+## 独立 Verify 修复复验
+
+北京时间 2026-12-12 23:19:05–23:20:48，在启用 WHPX 的干净 QEMU Debian 13.8 amd64 检出复验 PR #17。基线 `main` 为 `671c1439c3bd3514bf8197d810cda44971b7a784`，实测提交为 `cfaa992dabd0a90b0d487d299fde5ee3cb499f7f`。使用 Python 3.13.5、pytest 8.4.2、Debian ffprobe `7.1.6-0+deb13u1` 和 OpenSpec 2.1.1。Edge 包从实测检出离线构建。
+
+核验与回放在共用的有界 SHA-256 读取遇到磁盘 I/O 错误时，经既有恢复通道登记 `file_unavailable`。首个 HTTP 请求返回脱敏 `503 recordings_unavailable`，后续核验与区间读取均返回 `404`，目录排除已阻断录像。测试对两个入口分别注入 `EIO`，核对录像字节、CaptureFact、Outbox 事件标识、序号和摘要保持一致，并确认服务仍就绪。
+
+同一批新增用例对照修复前代码，在跟进请求应返回 `404` 的断言处出现 2 个预期失败。修复后的 Edge 全量回归 200 项通过，0 失败、0 跳过、0 排除。OpenSpec strict 校验通过 3 个变更和 9 份主规格。
+
+```sh
+python -m pytest -q -ra -p no:cacheprovider -o junit_family=xunit1 \
+  --basetemp "$work/pytest-temp" --junitxml "$work/edge-junit.xml" services/edge-runtime/tests
+openspec validate --changes --strict
+openspec validate --specs --strict
+```
