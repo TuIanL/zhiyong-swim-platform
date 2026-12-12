@@ -39,6 +39,50 @@ python -m pytest -q -o junit_family=xunit1 --junitxml=/tmp/m42-junit.xml
 
 测试在临时目录初始化独立账本。HTTP 和进程锁用例需要本机回环权限。测试函数名中的 T 编号对应 [验收矩阵](../../openspec/changes/archive/2026-12-08-add-edge-runtime-persistence/tasks.md#隔离测试编号)。额外用例覆盖隔离时序和媒体边界。
 
+## ES-04 本机录像目录
+
+录像目录默认关闭。先结束使用同一数据目录的录制进程，再以原有隔离配置、原数据目录和原 Tenant/Site/Node 启用目录。在同一个 Shell 中生成台架凭据、启动服务和发起查询。
+
+```sh
+export EDGE_LOCAL_MEDIA_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+edge-runtime serve --local-media --port 8765 &
+edge_media_pid=$!
+```
+
+待服务就绪，在同一终端请求 `127.0.0.1`。`curl` 从标准输入接收认证头，凭据保留在授权头中。
+
+```sh
+printf 'header = "Authorization: Bearer %s"\n' "$EDGE_LOCAL_MEDIA_TOKEN" |
+  curl --fail --silent --show-error --noproxy 127.0.0.1 --config - 'http://127.0.0.1:8765/v1/local/recordings?limit=20'
+```
+
+`items` 返回 `file_id`、`capture_id`、`device_id`、账本时间 `occurred_at`、预期大小 `expected_size_bytes` 、预期摘要 `expected_sha256` 、核验链接 `verification_url` 和回放链接 `content_url`。`limit` 默认 20，范围为 1–50。下一页的 `cursor` 取响应中的 `next_cursor`，调用方按查询参数进行 URL 编码。末页的 `next_cursor` 为 `null`。
+
+目录关闭时返回 `404`，无效凭据返回 `401`，账本未就绪返回 `503`，非法分页参数返回 `400`。显式启用时需要有效的 `EDGE_LOCAL_MEDIA_TOKEN` 才能启动。`/healthz`、`/readyz` 和 `/diagnostics` 仍可通过原地址查询。测试结束后用 `kill "$edge_media_pid"` 停止后台服务。
+
+### 按文件核验
+
+沿用同一授权头请求目录条目的 `verification_url`，即 `GET /v1/local/recordings/{file_id}/verification`。成功响应包含实际 `duration_seconds`、`size_bytes`、`sha256` 和账本预期大小、摘要。大小或摘要不符、MP4 无法解析时返回 `409`，并按文件恢复流程阻断后续引用。探测为 `ffprobe` 设置 5 秒超时，超时返回可重试的 `503 recording_probe_timeout`。原始文件保留供复核。
+
+### 本机 MP4 回放
+
+目录条目的 `content_url` 指向 `GET /v1/local/recordings/{file_id}/content`。同一凭据授权后，完整请求返回 `200` 和 `video/mp4`。服务先从已登记的文件描述符完整核对大小及 SHA-256，再从该描述符分块发送内容。将下面的 `edge_recording_file_id` 设置为目录条目中的 `file_id`，可分别核对完整文件与前 32 字节。
+
+```sh
+edge_download="$(mktemp --suffix=.mp4)"
+printf 'header = "Authorization: Bearer %s"\n' "$EDGE_LOCAL_MEDIA_TOKEN" |
+  curl --fail --silent --show-error --noproxy 127.0.0.1 --config - \
+    --output "$edge_download" "http://127.0.0.1:8765/v1/local/recordings/$edge_recording_file_id/content"
+ffmpeg -nostdin -v error -xerror -i "$edge_download" -map 0:v:0 -f null -
+
+printf 'header = "Authorization: Bearer %s"\n' "$EDGE_LOCAL_MEDIA_TOKEN" |
+  curl --fail --silent --show-error --noproxy 127.0.0.1 --config - \
+    --header 'Range: bytes=0-31' --dump-header - --output /dev/null \
+    "http://127.0.0.1:8765/v1/local/recordings/$edge_recording_file_id/content"
+```
+
+回放支持 `bytes=起点-终点`、`bytes=起点-` 和 `bytes=-长度`。部分响应返回 `206`，并在 `Content-Range` 标明起止位置、在 `Content-Length` 标明实际发送字节数。全越界或多区间请求返回 `416` 与 `Content-Range: bytes */文件总字节数`。客户端断开时服务关闭文件引用，后续请求可继续使用同一录像。 [HTTP Range 语义](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.2)
+
 ## ES-02 合成流台架
 
 在 Debian 13 amd64 来宾的仓库根目录运行以下命令。台架使用同一个合成 H.264 视频，通过 MediaMTX 提供回环 RTSP 和 SRT。FFmpeg 和 ffprobe 随 Debian 的 `ffmpeg=7:7.1.6-0+deb13u1` 安装。MediaMTX 固定为 v1.22.1，脚本在解包前核对官方发布资产的 SHA-256。 [Debian FFmpeg 包](https://packages.debian.org/trixie/amd64/ffmpeg) · [MediaMTX 发布页](https://github.com/bluenviron/mediamtx/releases/tag/v1.22.1)
