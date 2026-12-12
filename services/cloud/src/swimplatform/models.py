@@ -453,6 +453,8 @@ class VideoAsset(Base):
         ),
         Index("ix_video_assets_session_cursor", "tenant_id", "site_id", "session_id", "created_at", "id"),
         Index("ix_video_assets_creator", "tenant_id", "site_id", "created_by_user_id"),
+        Index("ix_video_assets_sync_capture", "tenant_id", "site_id", "session_id",
+              "source_capture_id", "source_edge_node_id", "source_device_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
@@ -463,6 +465,10 @@ class VideoAsset(Base):
     created_by_user_id: Mapped[str | None] = mapped_column(String(36))
     source_edge_node_id: Mapped[str | None] = mapped_column(String(36))
     source_device_id: Mapped[str | None] = mapped_column(String(36))
+    source_capture_id: Mapped[str | None] = mapped_column(
+        String(36), CheckConstraint("source_capture_id IS NULL OR origin = 'edge'",
+                                    name="ck_video_assets_capture_origin"),
+    )
     derived_from_asset_id: Mapped[str | None] = mapped_column(String(36))
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending_upload")
     failure_reason: Mapped[str | None] = mapped_column(String(32))
@@ -577,6 +583,78 @@ class UploadSession(Base):
     part_count: Mapped[int | None] = mapped_column(Integer)
     complete_manifest_hash: Mapped[str | None] = mapped_column(String(64))
     complete_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MediaSyncRequest(Base):
+    __tablename__ = "media_sync_requests"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "site_id", "session_id"],
+            ["training_sessions.tenant_id", "training_sessions.site_id", "training_sessions.id"],
+            ondelete="RESTRICT", name="fk_media_sync_session",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "site_id", "target_edge_node_id", "target_device_id"],
+            ["devices.tenant_id", "devices.site_id", "devices.edge_node_id", "devices.id"],
+            ondelete="RESTRICT", name="fk_media_sync_device",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "site_id", "session_id", "asset_id"],
+            ["video_assets.tenant_id", "video_assets.site_id", "video_assets.session_id", "video_assets.id"],
+            ondelete="RESTRICT", name="fk_media_sync_asset",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "site_id", "session_id", "asset_id", "upload_session_id"],
+            ["upload_sessions.tenant_id", "upload_sessions.site_id", "upload_sessions.session_id",
+             "upload_sessions.asset_id", "upload_sessions.id"],
+            ondelete="RESTRICT", name="fk_media_sync_upload",
+        ),
+        UniqueConstraint("upload_session_id", name="uq_media_sync_upload"),
+        CheckConstraint("purpose IN ('coach_review', 'analysis_rerun', 'export')", name="ck_media_sync_purpose"),
+        CheckConstraint(
+            "status IN ('requested', 'fulfilled', 'expired', 'revoked') AND "
+            "((status = 'requested') = (terminal_at IS NULL)) AND "
+            "(status <> 'fulfilled' OR asset_id IS NOT NULL)", name="ck_media_sync_status",
+        ),
+        CheckConstraint(
+            "expires_at > created_at AND (terminal_at IS NULL OR terminal_at >= created_at)",
+            name="ck_media_sync_times",
+        ),
+        CheckConstraint(
+            "(asset_id IS NULL AND expected_sha256 IS NULL AND expected_size_bytes IS NULL) OR "
+            "(asset_id IS NOT NULL AND expected_sha256 IS NOT NULL AND length(expected_sha256) = 64 "
+            "AND expected_sha256 = lower(expected_sha256) AND expected_size_bytes IS NOT NULL "
+            "AND expected_size_bytes > 0)", name="ck_media_sync_fingerprint",
+        ),
+        CheckConstraint(
+            "(upload_session_id IS NULL AND intent_digest IS NULL) OR "
+            "(upload_session_id IS NOT NULL AND asset_id IS NOT NULL AND intent_digest IS NOT NULL "
+            "AND length(intent_digest) = 64)", name="ck_media_sync_intent",
+        ),
+        Index("ix_media_sync_capture", "tenant_id", "site_id", "session_id", "capture_id",
+              "target_edge_node_id", "target_device_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    tenant_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    site_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    session_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    target_edge_node_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    target_device_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    capture_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    requested_by_user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT", name="fk_media_sync_requester"), nullable=False,
+    )
+    purpose: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    expected_sha256: Mapped[str | None] = mapped_column(String(64))
+    expected_size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    asset_id: Mapped[str | None] = mapped_column(String(36))
+    upload_session_id: Mapped[str | None] = mapped_column(String(36))
+    intent_digest: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    terminal_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class MediaObject(Base):

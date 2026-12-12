@@ -3,6 +3,8 @@
 > **v0.3／M2 资源与授权、M3 单对象媒体传输已实现；生产存储与保留政策未冻结**
 >
 > 本文保留负责人于 2026-11-09 批准的领域方向，并补记 2026-11-14 M3 Apply 实际实现。Edge Registry、M2 的 Session/Asset/UploadIntent 和资源 grant 已实施；M3 已增加分片传输、整对象校验、ready 转换、播放/下载 URL 与隔离 S3 adapter。派生创建、MediaBlob、生产存储、保留/删除隐私政策、RLS 与云边同步仍未实施或冻结。
+>
+> 2026-12-11 补记（Change `define-on-demand-media-sync-boundary` Apply）：新增 `media_sync_requests` 表与 `video_assets.source_capture_id`；Edge 上传意图须引用 S-manage 用户发起的有效同步请求并绑定 `capture_id`，首个意图锁定声明指纹，M3 校验成功时请求同事务履约。契约见[媒体 API §3.1](../contracts/cloud-capture-media.md#31-按需同步请求门槛)。
 
 - OpenSpec Change：**define-cloud-capture-media-contracts**
 - Proposal 基线：**main@afb0e5fce4c187c8d3c3d5607d2a675375c2a04d**
