@@ -7,8 +7,8 @@
 - [ ] 1.1 按已批准的 Q1–Q6、V1、V2 复核 Cloud 与 Edge 消费者契约、兼容性和验收条件，记录云边模块负责人评审结论。G4 可用性投影保留为开放问题。
 - [x] 1.2 定义 Cloud 创建、撤回和查询请求的 API 与 Edge 创建意图新增字段。Apply 时同步 `docs/contracts/cloud-capture-media.md` 并生成 `docs/contracts/openapi.json`。验证 User 请求 DTO 无 SHA-256/大小字段、Edge 首次意图继续声明这两个字段，以及 User/Edge 身份、作用域、错误响应和旧调用方兼容性。
 - [x] 1.3 将本 Change [设计的「云边交接边界」](design.md#云边交接边界)交给 Outbox/Inbox 工作项。对照 `docs/contracts/cloud-edge-sync-v1.md` 的 [D2 v1 信封、流与负载](../../../docs/contracts/cloud-edge-sync-v1.md#event-envelope)、[D3 事务、传输与 ACK](../../../docs/contracts/cloud-edge-sync-v1.md#delivery)及 [Q5 B 人工批准的上传路径](../../../docs/contracts/cloud-edge-sync-v1.md#approved-media)。沿用现有章节作为引用，验收白名单、ACK 与上传权限分离及交接字段。实际投递与回报由 M4.3/M4.4 工作项实施。
-- [ ] 1.4 与 Edge Runtime 负责人 Mike 确认 Q5 切换时间和历史未终结意图的收口方式，记录切换条件、旧意图处理及兼容测试结果。切换后开发、测试与生产均拒绝无请求的 Edge 上传意图。
-  - 进展（2026-12-12）：负责人说明目前只有开发、测试环境，没有真实场馆，不存在生产存量上传；当前实现令存量未终结 Edge 意图在部署后失败，可直接沿用。剩余：通知 Mike 并确认合并（切换）日期，记录其确认后勾选本项。
+- [x] 1.4 与 Edge Runtime 负责人 Mike 确认 Q5 切换时间和历史未终结意图的收口方式，记录切换条件、旧意图处理及兼容测试结果。切换后开发、测试与生产均拒绝无请求的 Edge 上传意图。
+  - 进展（2026-12-12）：负责人说明目前只有开发、测试环境，没有真实场馆，不存在生产存量上传；当前实现令存量未终结 Edge 意图在部署后失败，可直接沿用。2026-12-12 负责人决定不单独发消息，改为在 Notion 给 Mike 建提醒卡（[提醒 Mike｜Edge 上传原片须附带按需同步请求](https://app.notion.com/p/434f602574aa81c7aa33d9ea78119c7d)）；切换时间即 PR #16 合并时间，由负责人决定。已通过 Notion 通知，Mike 的确认在该卡上回复。
 - [x] 1.5 Apply 时按 [Mock 与占位规则](../../../docs/contracts/analysis-gateway-v1.md#mock-与占位)为「请求时核对采集事实存在」分配下一个未用 `AG-Mnn`，在 [`docs/contracts/analysis-gateway/v1/placeholders.json`](../../../docs/contracts/analysis-gateway/v1/placeholders.json)登记并在实施处加同 ID 的 MOCK 标记。原因是 Cloud Inbox 尚未接收采集事实。替换目标为 M4.3 Cloud Inbox 接纳的 `capture.recorded`，归属 TuIan，跟进为 [Notion｜P1 建立云边 Outbox/Inbox 事件同步](https://app.notion.com/p/410f602574aa8181a19ae87e25b62b4d)。退出条件为同域、同 Session、同 Node/Device、同采集标识的正常接纳事实成为创建校验依据，缺失、越域、错来源和冲突收据均不能通过，契约测试通过后移除活动标记并将登记标为 `replaced`。本项在 Apply 的完成条件为登记、标记与登记校验通过，替换由跟进项完成。
 
 ## 2. 请求持久化与 Edge 上传门槛
