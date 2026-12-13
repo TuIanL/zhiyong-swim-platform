@@ -61,5 +61,6 @@
 TuIan 同意先补验证。本轮在 `codex/on-demand-media-sync-verify@b5916c6` 工作区补齐 0004 → 0005 历史数据保留、同步约束、PG 降级守卫、首次绑定回滚与重试、换键并发、旧 Edge 上传收口和 ready 资产鉴权。新增 Cloud OpenAPI 快照比对。旧上传未准备对象时列分片曾返回 200，现将已有 Edge 同步检查移到空列表返回前，未终结旧上传返回 409 sync_request_required，保留终态查询。
 
 - SQLite 完整入口 405 通过、0 失败、106 跳过。PostgreSQL 17.11 完整入口 327 通过、0 失败、184 跳过，必需场景全部通过，本轮容器已移除。Cloud 契约专项 162 通过。Change、9 份主规格 strict 及 `git diff --check` 均退出 0。
-- RustFS 待 CI。本机收集 19 项，缺隔离环境按约定跳过 19 项。同步 Asset 的原件一致性、复用、读权变化、未签名对象、Range 和下载均已写入断言，未在本机实测。
-- 本轮只勾选 2.1。S2 数据库层指纹防改待负责人决定。2.4 缺 AnalysisGateway 输入快照运行时，2.6、4.1、4.2、5.1 待 CI，1.1 保持未勾。未归档、未合并、未改 Notion。详见[七行矩阵、命令和环境](../../openspec/changes/define-on-demand-media-sync-boundary/verification.md)。
+- RustFS 本机未跑（本机 ffprobe 8.1.2，应用钉 6.1.1）；同步 Asset 的原件一致性、复用、读权变化、未签名对象、Range 和下载断言在 [CI run 49115379838](https://github.com/TuIanL/zhiyong-swim-platform/actions/runs/49115379838)（提交 `3a1e587`）的 RustFS job 通过，同一 run 的 test 与 PostgreSQL 17 validation 也均 success。
+- Claude 复核：同一环境独立复跑 SQLite 完整入口 405 通过 / 0 失败 / 106 跳过，与上一条一致；逐项解析 PG JUnit，新增用例在 PostgreSQL 17 上全部通过；改动只涉及测试、两份记录、tasks.md 和 `media_transfer.py` 的一处最小修复。
+- 本轮勾选 2.1、2.6、4.1、4.2、5.1。2.4 缺 AnalysisGateway 输入快照运行时，保持未勾；S2 数据库层指纹防改待负责人决定；1.1 保持未勾，待 Mike 评审。未归档、未合并、未改 Notion。详见[七行矩阵、命令和环境](../../openspec/changes/define-on-demand-media-sync-boundary/verification.md)。

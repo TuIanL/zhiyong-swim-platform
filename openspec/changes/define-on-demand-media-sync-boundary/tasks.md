@@ -18,7 +18,7 @@
 - [x] 2.3 为 Edge 意图强制校验请求引用、`capture_id`、当前目标节点/设备、父 Session、有效期和声明指纹。覆盖请求缺失/不存在/越域/过期/撤回、同场馆非目标节点、错设备/采集、首次非法 SHA-256 或大小、重放异指纹以及已取消 Session。验证拒绝后没有新增 Asset、UploadSession、provider 写入或新签名。
 - [ ] 2.4 同事务锁定首个意图声明的 SHA-256 与大小，并写入请求绑定、Asset 来源、UploadSession 及幂等记录。在 PostgreSQL 17 与 SQLite 验证同键同参、同键异参、换键并发同值/异值、撤回后重投及事务中途失败。断言最多一对 ID 和一组已锁定指纹，事务回滚时均不可见。独立采集即使 SHA-256 相同仍各有身份，AnalysisGateway 快照引用变化须新 revision。
 - [x] 2.5 验收同采集、同来源 Node/Device、同作用域的请求直接复用 ready Asset，以该 Asset 的已验证 SHA-256 与大小履约，无需用户提供指纹。覆盖错来源或错作用域不复用、两个并发批准最多一个未终结传输、失败或过期允许发新请求，并核对原传输授权与历史记录无变化。
-- [ ] 2.6 按任务 1.4 确认的方案收口历史未终结 Edge 上传。验证切换后无请求的 Edge POST 及凭旧键的重投均拒绝，正常签发和续传使用有效请求。复跑 User 直传与 S-manage 验证，确认 Edge 凭据不能走 User 入口。
+- [x] 2.6 按任务 1.4 确认的方案收口历史未终结 Edge 上传。验证切换后无请求的 Edge POST 及凭旧键的重投均拒绝，正常签发和续传使用有效请求。复跑 User 直传与 S-manage 验证，确认 Edge 凭据不能走 User 入口。
 
 ## 3. M3 分片、整对象验证与并发
 
@@ -41,10 +41,10 @@
 | 6. 合法 Range 播放 | [RustFS 播放与下载实测](../../../services/cloud/tests/test_media_transfer_storage.py#L168) 验证授权后签发 HTTP 200、下载带 attachment，播放请求 `Range: bytes=0-63` 返回 206 与 64 字节。 | 原用例复跑，并用本 Change 产生的合法同步 Asset 验证 Range 保持 206 与正确字节，授权下载使用签名 URL。 |
 | 7. 不走公开静态路径 | [签发和 Range 实测](../../../services/cloud/tests/test_media_transfer_storage.py#L168) 走 M3 签名响应并验证 `private, no-store`，[私有桶检测](../../../services/cloud/tests/test_media_transfer_storage.py#L450) 验证存储侧配置。未对 App 静态路由声明做守卫。 | 加路由/配置守卫确保媒体存储路径未挂公开静态路由，验证真实播放与下载只使用经授权的短时签名路径。 |
 
-- [ ] 4.1 逐行复跑直接覆盖的基线测试，在已有测试文件内补齐鉴权、未签名路径及静态路由守卫；用隔离 RustFS 同步 Asset 验证播放和下载。按矩阵记录每项实际状态、断言和证据位置。
-- [ ] 4.2 在本 Change 的 `verification.md` 登记上述七条矩阵的逐项结果、实际命令/退出状态、覆盖差异与跳过原因。附件或日志里的签名 URL、令牌和原片路径须脱敏。
+- [x] 4.1 逐行复跑直接覆盖的基线测试，在已有测试文件内补齐鉴权、未签名路径及静态路由守卫；用隔离 RustFS 同步 Asset 验证播放和下载。按矩阵记录每项实际状态、断言和证据位置。
+- [x] 4.2 在本 Change 的 `verification.md` 登记上述七条矩阵的逐项结果、实际命令/退出状态、覆盖差异与跳过原因。附件或日志里的签名 URL、令牌和原片路径须脱敏。
 
 ## 5. 集成与验收
 
-- [ ] 5.1 跑 Cloud SQLite、PostgreSQL 17、隔离存储及受影响的消费者契约回归。记录本地原件、同采集关联、M3 读权三项端到端观察，验证过程使用合成媒体。将实际环境、命令、结果和未验范围写入 `verification.md`。
+- [x] 5.1 跑 Cloud SQLite、PostgreSQL 17、隔离存储及受影响的消费者契约回归。记录本地原件、同采集关联、M3 读权三项端到端观察，验证过程使用合成媒体。将实际环境、命令、结果和未验范围写入 `verification.md`。
 - [x] 5.2 执行本 Change 与主规格的 strict 校验及 `git diff --check`，在 `verification.md` 记录输出和提交基线供独立复核。
