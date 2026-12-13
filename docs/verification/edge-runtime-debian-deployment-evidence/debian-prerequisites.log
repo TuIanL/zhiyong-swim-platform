@@ -1,0 +1,88 @@
++ sudo -n apt-get -o Acquire::Retries=2 update
+Get:1 file:/etc/apt/mirrors/debian.list Mirrorlist [30 B]
+Get:2 file:/etc/apt/mirrors/debian-security.list Mirrorlist [39 B]
+Hit:7 https://download.docker.com/linux/debian trixie InRelease
+Hit:3 https://deb.debian.org/debian trixie InRelease
+Get:4 https://deb.debian.org/debian trixie-updates InRelease [47.3 kB]
+Get:5 https://deb.debian.org/debian trixie-backports InRelease [54.0 kB]
+Get:6 https://deb.debian.org/debian-security trixie-security InRelease [43.4 kB]
+Get:8 https://deb.debian.org/debian trixie-backports/main Sources.diff/Index [63.3 kB]
+Get:9 https://deb.debian.org/debian trixie-backports/main amd64 Packages.diff/Index [63.3 kB]
+Get:10 https://deb.debian.org/debian trixie-backports/main Translation-en.diff/Index [63.3 kB]
+Get:14 https://deb.debian.org/debian trixie-backports/main Sources T-2026-12-06-1424.52-F-2026-12-05-2004.21.pdiff [6717 B]
+Get:15 https://deb.debian.org/debian trixie-backports/main amd64 Packages T-2026-12-06-1424.52-F-2026-12-05-2004.21.pdiff [6901 B]
+Get:14 https://deb.debian.org/debian trixie-backports/main Sources T-2026-12-06-1424.52-F-2026-12-05-2004.21.pdiff [6717 B]
+Get:15 https://deb.debian.org/debian trixie-backports/main amd64 Packages T-2026-12-06-1424.52-F-2026-12-05-2004.21.pdiff [6901 B]
+Get:16 https://deb.debian.org/debian trixie-backports/main Translation-en T-2026-12-06-1424.52-F-2026-12-05-2004.21.pdiff [4289 B]
+Get:16 https://deb.debian.org/debian trixie-backports/main Translation-en T-2026-12-06-1424.52-F-2026-12-05-2004.21.pdiff [4289 B]
+Get:11 https://deb.debian.org/debian-security trixie-security/main Sources [271 kB]
+Get:12 https://deb.debian.org/debian-security trixie-security/main amd64 Packages [316 kB]
+Get:13 https://deb.debian.org/debian-security trixie-security/main Translation-en [191 kB]
+Fetched 1131 kB in 3s (406 kB/s)
+Reading package lists...
++ sudo -n apt-get install -y --no-install-recommends python3.13-venv nftables
+Reading package lists...
+Building dependency tree...
+Reading state information...
+nftables is already the newest version (1.1.3-1).
+nftables set to manually installed.
+The following additional packages will be installed:
+  python3-pip-whl python3-setuptools-whl
+The following NEW packages will be installed:
+  python3-pip-whl python3-setuptools-whl python3.13-venv
+0 upgraded, 3 newly installed, 0 to remove and 3 not upgraded.
+Need to get 2781 kB of archives.
+After this operation, 2951 kB of additional disk space will be used.
+Get:1 file:/etc/apt/mirrors/debian.list Mirrorlist [30 B]
+Get:2 https://deb.debian.org/debian trixie/main amd64 python3-pip-whl all 25.1.1+dfsg-1 [1507 kB]
+Get:3 https://deb.debian.org/debian trixie/main amd64 python3-setuptools-whl all 78.1.1-0.1 [1268 kB]
+Get:4 https://deb.debian.org/debian trixie/main amd64 python3.13-venv amd64 3.13.5-2+deb13u5 [5476 B]
+debconf: unable to initialize frontend: Dialog
+debconf: (Dialog frontend will not work on a dumb terminal, an emacs shell buffer, or without a controlling terminal.)
+debconf: falling back to frontend: Readline
+debconf: unable to initialize frontend: Readline
+debconf: (This frontend requires a controlling tty.)
+debconf: falling back to frontend: Teletype
+debconf: unable to initialize frontend: Teletype
+debconf: (This frontend requires a controlling tty.)
+debconf: falling back to frontend: Noninteractive
+Fetched 2781 kB in 1s (2287 kB/s)
+Selecting previously unselected package python3-pip-whl.
+(Reading database ...
+(Reading database ... 5%
+(Reading database ... 10%
+(Reading database ... 15%
+(Reading database ... 20%
+(Reading database ... 25%
+(Reading database ... 30%
+(Reading database ... 35%
+(Reading database ... 40%
+(Reading database ... 45%
+(Reading database ... 50%
+(Reading database ... 55%
+(Reading database ... 60%
+(Reading database ... 65%
+(Reading database ... 70%
+(Reading database ... 75%
+(Reading database ... 80%
+(Reading database ... 85%
+(Reading database ... 90%
+(Reading database ... 95%
+(Reading database ... 100%
+(Reading database ... 24270 files and directories currently installed.)
+Preparing to unpack .../python3-pip-whl_25.1.1+dfsg-1_all.deb ...
+Unpacking python3-pip-whl (25.1.1+dfsg-1) ...
+Selecting previously unselected package python3-setuptools-whl.
+Preparing to unpack .../python3-setuptools-whl_78.1.1-0.1_all.deb ...
+Unpacking python3-setuptools-whl (78.1.1-0.1) ...
+Selecting previously unselected package python3.13-venv.
+Preparing to unpack .../python3.13-venv_3.13.5-2+deb13u5_amd64.deb ...
+Unpacking python3.13-venv (3.13.5-2+deb13u5) ...
+Setting up python3-setuptools-whl (78.1.1-0.1) ...
+Setting up python3-pip-whl (25.1.1+dfsg-1) ...
+Setting up python3.13-venv (3.13.5-2+deb13u5) ...
++ python3 -m venv /home/debian/es01-debian-apply-1f_pwv9j/venv
++ venv/bin/python -m pip --version
+pip 25.1.1 from /home/debian/es01-debian-apply-1f_pwv9j/venv/lib/python3.13/site-packages/pip (python 3.13)
++ sudo -n nft --version
+nftables v1.1.3 (Commodore Bullmoose #4)

@@ -1,0 +1,456 @@
++ export BUILDKIT_PROGRESS=plain
++ BUILDKIT_PROGRESS=plain
++ printf '\n-- online build --\n'
+
+-- online build --
+++ id -u
++ test 1000 -ne 0
++ install -d -m 0700 var/es-01/data var/es-01/binding
++ '[' '!' -e var/es-01/compose.env ']'
++ umask 077
++ cat deploy/venue/edge-runtime.env.example
+++ id -u
+++ id -g
++ printf 'EDGE_UID=%s\nEDGE_GID=%s\n' 1000 1000
++ edge_compose config --quiet
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml config --quiet
++ edge_compose build edge-runtime
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml build edge-runtime
+ Image zhiyong-edge-runtime:es-01 Building
+#1 [internal] load local bake definitions
+#1 reading from stdin 690B done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile:
+#2 transferring dockerfile: 449B 0.1s done
+#2 DONE 0.3s
+
+#3 [internal] load metadata for docker.io/library/python:3.13.13-slim-trixie@sha256:aa938a849bcb82dce8f49480f056ab82bf5c1c3ebc294f0430f37b6820e7f286
+#3 DONE 4.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 32B
+#4 transferring context: 147B 0.0s done
+#4 DONE 0.1s
+
+#5 [internal] load build context
+#5 DONE 0.0s
+
+#6 [1/6] FROM docker.io/library/python:3.13.13-slim-trixie@sha256:aa938a849bcb82dce8f49480f056ab82bf5c1c3ebc294f0430f37b6820e7f286
+#6 resolve docker.io/library/python:3.13.13-slim-trixie@sha256:aa938a849bcb82dce8f49480f056ab82bf5c1c3ebc294f0430f37b6820e7f286 0.2s done
+#6 ...
+
+#5 [internal] load build context
+#5 transferring context: 127.15kB 0.1s done
+#5 DONE 0.5s
+
+#6 [1/6] FROM docker.io/library/python:3.13.13-slim-trixie@sha256:aa938a849bcb82dce8f49480f056ab82bf5c1c3ebc294f0430f37b6820e7f286
+#6 sha256:f3b83f2d9173c5c97086327efdd961d46c8dd661b391fa56c7445ca8c34f1660 0B / 11.82MB 0.2s
+#6 sha256:e4f4b0eb5b0dcc71159795f3bcefadea9394f9bd56105f769cb0a33119057250 0B / 250B 0.2s
+#6 sha256:db744c23eac55bf8d5cd5fce3abb1457a52434c36e5743e1a330b650f28284e5 0B / 1.29MB 0.2s
+#6 sha256:5b4d6ff92fc4e14e911b7753c954fac965d48c40fe1075758d284148ccace970 0B / 29.78MB 0.2s
+#6 sha256:f3b83f2d9173c5c97086327efdd961d46c8dd661b391fa56c7445ca8c34f1660 1.05MB / 11.82MB 0.8s
+#6 sha256:f3b83f2d9173c5c97086327efdd961d46c8dd661b391fa56c7445ca8c34f1660 3.15MB / 11.82MB 0.9s
+#6 sha256:e4f4b0eb5b0dcc71159795f3bcefadea9394f9bd56105f769cb0a33119057250 250B / 250B 0.8s done
+#6 sha256:f3b83f2d9173c5c97086327efdd961d46c8dd661b391fa56c7445ca8c34f1660 6.29MB / 11.82MB 1.1s
+#6 sha256:f3b83f2d9173c5c97086327efdd961d46c8dd661b391fa56c7445ca8c34f1660 8.39MB / 11.82MB 1.2s
+#6 sha256:f3b83f2d9173c5c97086327efdd961d46c8dd661b391fa56c7445ca8c34f1660 10.82MB / 11.82MB 1.4s
+#6 sha256:db744c23eac55bf8d5cd5fce3abb1457a52434c36e5743e1a330b650f28284e5 1.29MB / 1.29MB 1.3s done
+#6 sha256:f3b83f2d9173c5c97086327efdd961d46c8dd661b391fa56c7445ca8c34f1660 11.82MB / 11.82MB 1.5s done
+#6 sha256:5b4d6ff92fc4e14e911b7753c954fac965d48c40fe1075758d284148ccace970 2.10MB / 29.78MB 1.5s
+#6 sha256:5b4d6ff92fc4e14e911b7753c954fac965d48c40fe1075758d284148ccace970 5.16MB / 29.78MB 1.7s
+#6 sha256:5b4d6ff92fc4e14e911b7753c954fac965d48c40fe1075758d284148ccace970 9.44MB / 29.78MB 2.0s
+#6 sha256:5b4d6ff92fc4e14e911b7753c954fac965d48c40fe1075758d284148ccace970 13.63MB / 29.78MB 2.1s
+#6 sha256:5b4d6ff92fc4e14e911b7753c954fac965d48c40fe1075758d284148ccace970 15.73MB / 29.78MB 2.3s
+#6 sha256:5b4d6ff92fc4e14e911b7753c954fac965d48c40fe1075758d284148ccace970 18.87MB / 29.78MB 2.4s
+#6 sha256:5b4d6ff92fc4e14e911b7753c954fac965d48c40fe1075758d284148ccace970 22.02MB / 29.78MB 2.6s
+#6 sha256:5b4d6ff92fc4e14e911b7753c954fac965d48c40fe1075758d284148ccace970 25.69MB / 29.78MB 2.7s
+#6 sha256:5b4d6ff92fc4e14e911b7753c954fac965d48c40fe1075758d284148ccace970 29.62MB / 29.78MB 2.9s
+#6 sha256:5b4d6ff92fc4e14e911b7753c954fac965d48c40fe1075758d284148ccace970 29.78MB / 29.78MB 2.9s done
+#6 extracting sha256:5b4d6ff92fc4e14e911b7753c954fac965d48c40fe1075758d284148ccace970
+#6 extracting sha256:5b4d6ff92fc4e14e911b7753c954fac965d48c40fe1075758d284148ccace970 5.4s done
+#6 DONE 9.2s
+
+#6 [1/6] FROM docker.io/library/python:3.13.13-slim-trixie@sha256:aa938a849bcb82dce8f49480f056ab82bf5c1c3ebc294f0430f37b6820e7f286
+#6 extracting sha256:db744c23eac55bf8d5cd5fce3abb1457a52434c36e5743e1a330b650f28284e5
+#6 extracting sha256:db744c23eac55bf8d5cd5fce3abb1457a52434c36e5743e1a330b650f28284e5 0.7s done
+#6 DONE 9.9s
+
+#6 [1/6] FROM docker.io/library/python:3.13.13-slim-trixie@sha256:aa938a849bcb82dce8f49480f056ab82bf5c1c3ebc294f0430f37b6820e7f286
+#6 extracting sha256:f3b83f2d9173c5c97086327efdd961d46c8dd661b391fa56c7445ca8c34f1660
+#6 extracting sha256:f3b83f2d9173c5c97086327efdd961d46c8dd661b391fa56c7445ca8c34f1660 2.9s done
+#6 DONE 12.8s
+
+#6 [1/6] FROM docker.io/library/python:3.13.13-slim-trixie@sha256:aa938a849bcb82dce8f49480f056ab82bf5c1c3ebc294f0430f37b6820e7f286
+#6 extracting sha256:e4f4b0eb5b0dcc71159795f3bcefadea9394f9bd56105f769cb0a33119057250 0.1s done
+#6 DONE 12.9s
+
+#7 [2/6] WORKDIR /opt/edge-runtime
+#7 DONE 0.8s
+
+#8 [3/6] COPY pyproject.toml requirements-dev.lock ./
+#8 DONE 0.2s
+
+#9 [4/6] RUN python -m pip install --no-cache-dir -r requirements-dev.lock
+#9 15.35 Collecting alembic==1.17.2 (from -r requirements-dev.lock (line 1))
+#9 15.77   Downloading alembic-1.17.2-py3-none-any.whl.metadata (7.2 kB)
+#9 17.81 Collecting greenlet==3.2.4 (from -r requirements-dev.lock (line 2))
+#9 17.91   Downloading greenlet-3.2.4-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl.metadata (4.1 kB)
+#9 18.01 Collecting iniconfig==2.3.1 (from -r requirements-dev.lock (line 3))
+#9 18.09   Downloading iniconfig-2.3.1-py3-none-any.whl.metadata (2.8 kB)
+#9 18.25 Collecting Mako==1.4.3 (from -r requirements-dev.lock (line 4))
+#9 18.32   Downloading mako-1.4.3-py3-none-any.whl.metadata (2.9 kB)
+#9 19.34 Collecting MarkupSafe==3.0.4 (from -r requirements-dev.lock (line 5))
+#9 19.42   Downloading markupsafe-3.0.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.7 kB)
+#9 19.57 Collecting packaging==26.4 (from -r requirements-dev.lock (line 6))
+#9 19.64   Downloading packaging-26.4-py3-none-any.whl.metadata (3.5 kB)
+#9 19.76 Collecting pluggy==1.7.0 (from -r requirements-dev.lock (line 7))
+#9 19.83   Downloading pluggy-1.7.0-py3-none-any.whl.metadata (5.0 kB)
+#9 20.01 Collecting Pygments==2.21.0 (from -r requirements-dev.lock (line 8))
+#9 20.08   Downloading pygments-2.21.0-py3-none-any.whl.metadata (2.5 kB)
+#9 20.37 Collecting pytest==8.4.2 (from -r requirements-dev.lock (line 9))
+#9 20.44   Downloading pytest-8.4.2-py3-none-any.whl.metadata (7.7 kB)
+#9 21.36 Collecting setuptools==80.9.0 (from -r requirements-dev.lock (line 10))
+#9 21.43   Downloading setuptools-80.9.0-py3-none-any.whl.metadata (6.6 kB)
+#9 27.30 Collecting SQLAlchemy==2.0.44 (from -r requirements-dev.lock (line 11))
+#9 27.38   Downloading sqlalchemy-2.0.44-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (9.5 kB)
+#9 27.62 Collecting typing_extensions==4.16.0 (from -r requirements-dev.lock (line 12))
+#9 27.69   Downloading typing_extensions-4.16.0-py3-none-any.whl.metadata (3.3 kB)
+#9 27.92 Collecting wheel==0.45.1 (from -r requirements-dev.lock (line 13))
+#9 28.00   Downloading wheel-0.45.1-py3-none-any.whl.metadata (2.3 kB)
+#9 28.21 Downloading alembic-1.17.2-py3-none-any.whl (248 kB)
+#9 28.44 Downloading greenlet-3.2.4-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl (610 kB)
+#9 28.54    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 610.5/610.5 kB 8.8 MB/s  0:00:00
+#9 28.61 Downloading iniconfig-2.3.1-py3-none-any.whl (7.6 kB)
+#9 28.68 Downloading mako-1.4.3-py3-none-any.whl (80 kB)
+#9 28.76 Downloading markupsafe-3.0.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (23 kB)
+#9 28.83 Downloading packaging-26.4-py3-none-any.whl (140 kB)
+#9 28.90 Downloading pluggy-1.7.0-py3-none-any.whl (27 kB)
+#9 28.97 Downloading pygments-2.21.0-py3-none-any.whl (1.3 MB)
+#9 29.07    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.3/1.3 MB 15.2 MB/s  0:00:00
+#9 29.14 Downloading pytest-8.4.2-py3-none-any.whl (365 kB)
+#9 29.22 Downloading setuptools-80.9.0-py3-none-any.whl (1.2 MB)
+#9 29.27    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.2/1.2 MB 40.0 MB/s  0:00:00
+#9 29.34 Downloading sqlalchemy-2.0.44-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (3.3 MB)
+#9 29.45    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3.3/3.3 MB 35.5 MB/s  0:00:00
+#9 29.52 Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+#9 29.59 Downloading wheel-0.45.1-py3-none-any.whl (72 kB)
+#9 30.07 Installing collected packages: wheel, typing_extensions, setuptools, Pygments, pluggy, packaging, MarkupSafe, iniconfig, greenlet, SQLAlchemy, pytest, Mako, alembic
+#9 63.23
+#9 63.25 Successfully installed Mako-1.4.3 MarkupSafe-3.0.4 Pygments-2.21.0 SQLAlchemy-2.0.44 alembic-1.17.2 greenlet-3.2.4 iniconfig-2.3.1 packaging-26.4 pluggy-1.7.0 pytest-8.4.2 setuptools-80.9.0 typing_extensions-4.16.0 wheel-0.45.1
+#9 63.25 WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+#9 64.08
+#9 64.08 [notice] A new release of pip is available: 26.0.1 -> 26.3
+#9 64.08 [notice] To update, run: pip install --upgrade pip
+#9 DONE 65.0s
+
+#10 [5/6] COPY src/ src/
+#10 DONE 0.4s
+
+#11 [6/6] RUN python -m pip install --no-cache-dir --no-build-isolation --no-deps .     && python -m pip check
+#11 3.631 Processing ./.
+#11 3.646   Preparing metadata (pyproject.toml): started
+#11 5.730   Preparing metadata (pyproject.toml): finished with status 'done'
+#11 5.758 Building wheels for collected packages: zhiyong-edge-runtime
+#11 5.768   Building wheel for zhiyong-edge-runtime (pyproject.toml): started
+#11 7.894   Building wheel for zhiyong-edge-runtime (pyproject.toml): finished with status 'done'
+#11 7.903   Created wheel for zhiyong-edge-runtime: filename=zhiyong_edge_runtime-0.1.0-py3-none-any.whl size=34398 sha256=75d5600d8a6ec0f4f9e5f69e065bb18e9a77ec63a3553b5cf45b7707dd41d685
+#11 7.904   Stored in directory: /tmp/pip-ephem-wheel-cache-f0j5ouu0/wheels/66/94/e7/cfa29009eeed97ad205b7fe7df3cafe28bfe9dc53c882b860f
+#11 7.924 Successfully built zhiyong-edge-runtime
+#11 7.929 Installing collected packages: zhiyong-edge-runtime
+#11 8.336 Successfully installed zhiyong-edge-runtime-0.1.0
+#11 8.341 WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+#11 9.266
+#11 9.266 [notice] A new release of pip is available: 26.0.1 -> 26.3
+#11 9.266 [notice] To update, run: pip install --upgrade pip
+#11 11.56 No broken requirements found.
+#11 DONE 11.7s
+
+#12 exporting to image
+#12 exporting layers
+#12 exporting layers 10.0s done
+#12 exporting manifest sha256:5c272b8279c5ffd32518311038a328cfa94b8ba1f97ee9e4709308dcd9a4417b 0.1s done
+#12 exporting config sha256:a1a3e6a2a1298493f5f8e8c0f15ecdc5df4feb86e9e21eb81e566b797491f438 0.1s done
+#12 exporting attestation manifest sha256:81009c2ede5023d15f34cd445e8c3e467371e672a36a83b37bf0615242b9efd0 0.1s done
+#12 exporting manifest list sha256:656d54f31aead121b0aae762da88e6d090e55154baabcd8f2310d0ee49e101fb
+#12 exporting manifest list sha256:656d54f31aead121b0aae762da88e6d090e55154baabcd8f2310d0ee49e101fb 0.1s done
+#12 naming to docker.io/library/zhiyong-edge-runtime:es-01 0.0s done
+#12 unpacking to docker.io/library/zhiyong-edge-runtime:es-01
+#12 unpacking to docker.io/library/zhiyong-edge-runtime:es-01 6.2s done
+#12 DONE 16.9s
+
+#13 resolving provenance for metadata file
+#13 DONE 0.1s
+ Image zhiyong-edge-runtime:es-01 Built
++ edge_compose --profile setup config --quiet
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml --profile setup config --quiet
++ docker image inspect zhiyong-edge-runtime:es-01 --format 'ES-01 image: {{.Id}} {{.Os}}/{{.Architecture}}'
+ES-01 image: sha256:656d54f31aead121b0aae762da88e6d090e55154baabcd8f2310d0ee49e101fb linux/amd64
++ docker image ls --digests python:3.13.13-slim-trixie
+REPOSITORY   TAG       DIGEST    IMAGE ID   CREATED   SIZE
++ printf '\n-- clean initialization --\n'
+
+-- clean initialization --
++ edge_compose run --rm --no-deps --pull never -T edge-init python -
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml run --rm --no-deps --pull never -T edge-init python -
+ Container zhiyong-edge-es01-edge-init-run-57a5111f8796 Creating
+ Container zhiyong-edge-es01-edge-init-run-57a5111f8796 Created
++ edge_compose run --rm --no-deps --pull never edge-init
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml run --rm --no-deps --pull never edge-init
+ Container zhiyong-edge-es01-edge-init-run-d455d61702c3 Creating
+ Container zhiyong-edge-es01-edge-init-run-d455d61702c3 Created
++ edge_compose up -d --no-build --pull never --wait --wait-timeout 90 edge-runtime
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml up -d --no-build --pull never --wait --wait-timeout 90 edge-runtime
+ Container zhiyong-edge-es01-edge-runtime-1 Creating
+ Container zhiyong-edge-es01-edge-runtime-1 Created
+ Container zhiyong-edge-es01-edge-runtime-1 Starting
+ Container zhiyong-edge-es01-edge-runtime-1 Started
+ Container zhiyong-edge-es01-edge-runtime-1 Waiting
+ Container zhiyong-edge-es01-edge-runtime-1 Healthy
++ printf '\n-- runtime probes and mounts --\n'
+
+-- runtime probes and mounts --
++ edge_probe /healthz 200
++ edge_compose exec -T edge-runtime python - /healthz 200
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml exec -T edge-runtime python - /healthz 200
+200 {"alive": true}
++ edge_probe /readyz 200
++ edge_compose exec -T edge-runtime python - /readyz 200
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml exec -T edge-runtime python - /readyz 200
+200 {"state": "ready", "ready": true, "sync": "paused", "holds": 0, "pending": 0, "oldest_pending_seconds": 0, "backlog_alerts": 0, "recovery": [], "pending_flows": []}
++ edge_probe /diagnostics 200
++ edge_compose exec -T edge-runtime python - /diagnostics 200
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml exec -T edge-runtime python - /diagnostics 200
+200 {"state": "ready", "ready": true, "sync": "paused", "holds": 0, "pending": 0, "oldest_pending_seconds": 0, "backlog_alerts": 0, "recovery": [], "pending_flows": []}
++ edge_compose exec -T edge-runtime edge-runtime --help
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml exec -T edge-runtime edge-runtime --help
+usage: edge-runtime [-h] {init,upgrade,serve,verify-files} ...
+
+positional arguments:
+  {init,upgrade,serve,verify-files}
+
+options:
+  -h, --help            show this help message and exit
++ edge_compose exec -T edge-runtime python -
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml exec -T edge-runtime python -
+13 image dependencies match lock; Edge=0.1.0; Python=3.13.13; SQLite=3.46.1
++ edge_compose exec -T edge-runtime python -
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml exec -T edge-runtime python -
+runtime uid=1000 gid=1000, data=/var/lib/zhiyong/edge, registry=/var/lib/zhiyong/binding/registry.sqlite3, staging/objects device=65025
++ edge_compose run --rm --no-deps --pull never -T edge-init python -
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml run --rm --no-deps --pull never -T edge-init python -
+ Container zhiyong-edge-es01-edge-init-run-fb113b65785f Creating
+ Container zhiyong-edge-es01-edge-init-run-fb113b65785f Created
+init uid=1000 gid=1000, both mounts writable
+++ edge_compose ps --quiet edge-runtime
+++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml ps --quiet edge-runtime
++ es_container_id=cc32ec587dbfbe1ea2c272b4680c31d2fb6eae0273c4d3e7c5bda93269b3d244
++ docker inspect --format '{{json .Mounts}}' cc32ec587dbfbe1ea2c272b4680c31d2fb6eae0273c4d3e7c5bda93269b3d244
+[{"Type":"bind","Source":"/home/debian/es01-debian-apply-1f_pwv9j/compose-src/var/es-01/binding","Destination":"/var/lib/zhiyong/binding","Mode":"","RW":true,"Propagation":"rprivate"},{"Type":"bind","Source":"/home/debian/es01-debian-apply-1f_pwv9j/compose-src/var/es-01/data","Destination":"/var/lib/zhiyong/edge","Mode":"","RW":true,"Propagation":"rprivate"}]
+++ docker inspect --format '{{.HostConfig.NetworkMode}}' cc32ec587dbfbe1ea2c272b4680c31d2fb6eae0273c4d3e7c5bda93269b3d244
++ test none = none
++ printf '\n-- recreate with preserved data --\n'
+
+-- recreate with preserved data --
++ edge_compose stop edge-runtime
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml stop edge-runtime
+ Container zhiyong-edge-es01-edge-runtime-1 Stopping
+ Container zhiyong-edge-es01-edge-runtime-1 Stopped
++ edge_fixture seed
++ edge_compose run --rm --no-deps --pull never -T --volume /home/debian/es01-debian-apply-1f_pwv9j/compose-src/services/edge-runtime/tests:/tmp/es-01-tests:ro edge-init python /tmp/es-01-tests/es01_volume_fixture.py seed
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml run --rm --no-deps --pull never -T --volume /home/debian/es01-debian-apply-1f_pwv9j/compose-src/services/edge-runtime/tests:/tmp/es-01-tests:ro edge-init python /tmp/es-01-tests/es01_volume_fixture.py seed
+ Container zhiyong-edge-es01-edge-init-run-f3f855d5ca51 Creating
+ Container zhiyong-edge-es01-edge-init-run-f3f855d5ca51 Created
++ edge_fixture snapshot
++ edge_compose run --rm --no-deps --pull never -T --volume /home/debian/es01-debian-apply-1f_pwv9j/compose-src/services/edge-runtime/tests:/tmp/es-01-tests:ro edge-init python /tmp/es-01-tests/es01_volume_fixture.py snapshot
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml run --rm --no-deps --pull never -T --volume /home/debian/es01-debian-apply-1f_pwv9j/compose-src/services/edge-runtime/tests:/tmp/es-01-tests:ro edge-init python /tmp/es-01-tests/es01_volume_fixture.py snapshot
+ Container zhiyong-edge-es01-edge-init-run-abde6de2ff43 Creating
+ Container zhiyong-edge-es01-edge-init-run-abde6de2ff43 Created
+++ edge_compose ps --all --quiet edge-runtime
+++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml ps --all --quiet edge-runtime
++ before=cc32ec587dbfbe1ea2c272b4680c31d2fb6eae0273c4d3e7c5bda93269b3d244
++ edge_compose up -d --no-build --pull never --wait --wait-timeout 90 --force-recreate edge-runtime
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml up -d --no-build --pull never --wait --wait-timeout 90 --force-recreate edge-runtime
+ Container zhiyong-edge-es01-edge-runtime-1 Recreate
+ Container zhiyong-edge-es01-edge-runtime-1 Recreated
+ Container zhiyong-edge-es01-edge-runtime-1 Starting
+ Container zhiyong-edge-es01-edge-runtime-1 Started
+ Container zhiyong-edge-es01-edge-runtime-1 Waiting
+ Container zhiyong-edge-es01-edge-runtime-1 Healthy
+++ edge_compose ps --quiet edge-runtime
+++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml ps --quiet edge-runtime
++ after=e55d6497b2c7f78b4af7fca7e9c97f8e1f160929cb2789ef17660aa57c98bcdf
++ printf 'before=%s\nafter=%s\n' cc32ec587dbfbe1ea2c272b4680c31d2fb6eae0273c4d3e7c5bda93269b3d244 e55d6497b2c7f78b4af7fca7e9c97f8e1f160929cb2789ef17660aa57c98bcdf
+before=cc32ec587dbfbe1ea2c272b4680c31d2fb6eae0273c4d3e7c5bda93269b3d244
+after=e55d6497b2c7f78b4af7fca7e9c97f8e1f160929cb2789ef17660aa57c98bcdf
++ test -n cc32ec587dbfbe1ea2c272b4680c31d2fb6eae0273c4d3e7c5bda93269b3d244
++ test -n e55d6497b2c7f78b4af7fca7e9c97f8e1f160929cb2789ef17660aa57c98bcdf
++ test cc32ec587dbfbe1ea2c272b4680c31d2fb6eae0273c4d3e7c5bda93269b3d244 '!=' e55d6497b2c7f78b4af7fca7e9c97f8e1f160929cb2789ef17660aa57c98bcdf
++ edge_probe /readyz 200
++ edge_compose exec -T edge-runtime python - /readyz 200
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml exec -T edge-runtime python - /readyz 200
+200 {"state": "ready", "ready": true, "sync": "paused", "holds": 0, "pending": 2, "oldest_pending_seconds": 0, "backlog_alerts": 0, "recovery": [], "pending_flows": [{"assignment_id": "00000000-0000-0000-0000-000000000001", "head_sequence": 1}]}
++ edge_fixture snapshot
++ edge_compose run --rm --no-deps --pull never -T --volume /home/debian/es01-debian-apply-1f_pwv9j/compose-src/services/edge-runtime/tests:/tmp/es-01-tests:ro edge-init python /tmp/es-01-tests/es01_volume_fixture.py snapshot
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml run --rm --no-deps --pull never -T --volume /home/debian/es01-debian-apply-1f_pwv9j/compose-src/services/edge-runtime/tests:/tmp/es-01-tests:ro edge-init python /tmp/es-01-tests/es01_volume_fixture.py snapshot
+ Container zhiyong-edge-es01-edge-init-run-9e65eb7504bc Creating
+ Container zhiyong-edge-es01-edge-init-run-9e65eb7504bc Created
++ cmp var/es-01/before.json var/es-01/after.json
++ printf '\n-- empty volume and changed identity --\n'
+
+-- empty volume and changed identity --
++ install -d -m 0700 var/es-01/empty-data
++ EDGE_DATA_HOST_DIR=/home/debian/es01-debian-apply-1f_pwv9j/compose-src/var/es-01/empty-data
++ edge_expect_not_ready
++ edge_compose up -d --no-build --pull never --wait --wait-timeout 20 --force-recreate edge-runtime
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml up -d --no-build --pull never --wait --wait-timeout 20 --force-recreate edge-runtime
+ Container zhiyong-edge-es01-edge-runtime-1 Recreate
+ Container zhiyong-edge-es01-edge-runtime-1 Recreated
+ Container zhiyong-edge-es01-edge-runtime-1 Starting
+ Container zhiyong-edge-es01-edge-runtime-1 Started
+ Container zhiyong-edge-es01-edge-runtime-1 Waiting
+application not healthy after 20s
++ edge_probe /healthz 200
++ edge_compose exec -T edge-runtime python - /healthz 200
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml exec -T edge-runtime python - /healthz 200
+200 {"alive": true}
++ edge_probe /readyz 503
++ edge_compose exec -T edge-runtime python - /readyz 503
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml exec -T edge-runtime python - /readyz 503
+503 {"state": "recovery_required", "ready": false, "sync": "paused", "reason": "ledger_missing"}
++ edge_probe /diagnostics 200
++ edge_compose exec -T edge-runtime python - /diagnostics 200
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml exec -T edge-runtime python - /diagnostics 200
+200 {"state": "recovery_required", "ready": false, "sync": "paused", "reason": "ledger_missing"}
++ test '!' -e var/es-01/empty-data/db/edge-runtime.sqlite3
++ EDGE_NODE_ID=00000000-0000-0000-0000-000000000068
++ edge_expect_not_ready
++ edge_compose up -d --no-build --pull never --wait --wait-timeout 20 --force-recreate edge-runtime
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml up -d --no-build --pull never --wait --wait-timeout 20 --force-recreate edge-runtime
+ Container zhiyong-edge-es01-edge-runtime-1 Recreate
+ Container zhiyong-edge-es01-edge-runtime-1 Recreated
+ Container zhiyong-edge-es01-edge-runtime-1 Starting
+ Container zhiyong-edge-es01-edge-runtime-1 Started
+ Container zhiyong-edge-es01-edge-runtime-1 Waiting
+application not healthy after 20s
++ edge_probe /healthz 200
++ edge_compose exec -T edge-runtime python - /healthz 200
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml exec -T edge-runtime python - /healthz 200
+200 {"alive": true}
++ edge_probe /readyz 503
++ edge_compose exec -T edge-runtime python - /readyz 503
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml exec -T edge-runtime python - /readyz 503
+503 {"state": "identity_mismatch", "ready": false, "sync": "paused"}
++ edge_probe /diagnostics 200
++ edge_compose exec -T edge-runtime python - /diagnostics 200
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml exec -T edge-runtime python - /diagnostics 200
+200 {"state": "identity_mismatch", "ready": false, "sync": "paused"}
++ edge_compose up -d --no-build --pull never --wait --wait-timeout 90 --force-recreate edge-runtime
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml up -d --no-build --pull never --wait --wait-timeout 90 --force-recreate edge-runtime
+ Container zhiyong-edge-es01-edge-runtime-1 Recreate
+ Container zhiyong-edge-es01-edge-runtime-1 Recreated
+ Container zhiyong-edge-es01-edge-runtime-1 Starting
+ Container zhiyong-edge-es01-edge-runtime-1 Started
+ Container zhiyong-edge-es01-edge-runtime-1 Waiting
+ Container zhiyong-edge-es01-edge-runtime-1 Healthy
++ edge_fixture snapshot
++ edge_compose run --rm --no-deps --pull never -T --volume /home/debian/es01-debian-apply-1f_pwv9j/compose-src/services/edge-runtime/tests:/tmp/es-01-tests:ro edge-init python /tmp/es-01-tests/es01_volume_fixture.py snapshot
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml run --rm --no-deps --pull never -T --volume /home/debian/es01-debian-apply-1f_pwv9j/compose-src/services/edge-runtime/tests:/tmp/es-01-tests:ro edge-init python /tmp/es-01-tests/es01_volume_fixture.py snapshot
+ Container zhiyong-edge-es01-edge-init-run-e4d033e64fe8 Creating
+ Container zhiyong-edge-es01-edge-init-run-e4d033e64fe8 Created
++ cmp var/es-01/before.json var/es-01/recovered.json
++ printf '\n-- offline cold start --\n'
+
+-- offline cold start --
++ edge_compose stop edge-runtime
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml stop edge-runtime
+ Container zhiyong-edge-es01-edge-runtime-1 Stopping
+ Container zhiyong-edge-es01-edge-runtime-1 Stopped
+++ printf '%s\n' '10.0.2.2 58081 10.0.2.15 22'
+++ cut -d ' ' -f 1
++ es_peer=10.0.2.2
++ python3 - 10.0.2.2
++ es_nft_table=es01_egress_2055
++ es_rollback_unit=es01-egress-rollback-2055
++ sudo -n systemd-run --quiet --unit=es01-egress-rollback-2055 --on-active=4min /usr/sbin/nft delete table inet es01_egress_2055
++ trap restore_es01_network EXIT
++ sudo -n nft -f -
++ sudo -n nft list table inet es01_egress_2055
+table inet es01_egress_2055 {
+	chain egress {
+		type filter hook output priority filter; policy drop;
+		oifname "lo" accept
+		ip daddr 10.0.2.2 tcp sport 22 accept
+		counter packets 0 bytes 0 drop
+	}
+
+	chain forwarded {
+		type filter hook forward priority filter; policy drop;
+		counter packets 0 bytes 0 drop
+	}
+}
++ python3 -
+guest public TCP blocked: TimeoutError
++ edge_compose images edge-runtime
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml images edge-runtime
+CONTAINER                          REPOSITORY             TAG                 PLATFORM            IMAGE ID            SIZE                CREATED
+zhiyong-edge-es01-edge-runtime-1   zhiyong-edge-runtime   es-01               linux/amd64         656d54f31aea        261MB               2 minutes ago
++ edge_compose up -d --no-build --pull never --wait --wait-timeout 90 edge-runtime
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml up -d --no-build --pull never --wait --wait-timeout 90 edge-runtime
+ Container zhiyong-edge-es01-edge-runtime-1 Starting
+ Container zhiyong-edge-es01-edge-runtime-1 Started
+ Container zhiyong-edge-es01-edge-runtime-1 Waiting
+ Container zhiyong-edge-es01-edge-runtime-1 Healthy
++ edge_probe /healthz 200
++ edge_compose exec -T edge-runtime python - /healthz 200
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml exec -T edge-runtime python - /healthz 200
+200 {"alive": true}
++ edge_probe /readyz 200
++ edge_compose exec -T edge-runtime python - /readyz 200
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml exec -T edge-runtime python - /readyz 200
+200 {"state": "ready", "ready": true, "sync": "paused", "holds": 0, "pending": 2, "oldest_pending_seconds": 0, "backlog_alerts": 0, "recovery": [], "pending_flows": [{"assignment_id": "00000000-0000-0000-0000-000000000001", "head_sequence": 1}]}
++ edge_fixture snapshot
++ edge_compose run --rm --no-deps --pull never -T --volume /home/debian/es01-debian-apply-1f_pwv9j/compose-src/services/edge-runtime/tests:/tmp/es-01-tests:ro edge-init python /tmp/es-01-tests/es01_volume_fixture.py snapshot
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml run --rm --no-deps --pull never -T --volume /home/debian/es01-debian-apply-1f_pwv9j/compose-src/services/edge-runtime/tests:/tmp/es-01-tests:ro edge-init python /tmp/es-01-tests/es01_volume_fixture.py snapshot
+ Container zhiyong-edge-es01-edge-init-run-e7a27903c4be Creating
+ Container zhiyong-edge-es01-edge-init-run-e7a27903c4be Created
++ cmp var/es-01/before.json var/es-01/offline.json
+++ edge_compose ps --quiet edge-runtime
+++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml ps --quiet edge-runtime
++ es_container_id=ed3ae07fbced7dec43c783cc622b341e45773d59875c1d63921af415e5cc518b
+++ docker inspect --format '{{.HostConfig.NetworkMode}}' ed3ae07fbced7dec43c783cc622b341e45773d59875c1d63921af415e5cc518b
++ test none = none
++ printf 'offline container network_mode: none\n'
+offline container network_mode: none
++ sudo -n nft list table inet es01_egress_2055
+table inet es01_egress_2055 {
+	chain egress {
+		type filter hook output priority filter; policy drop;
+		oifname "lo" accept
+		ip daddr 10.0.2.2 tcp sport 22 accept
+		counter packets 2 bytes 120 drop
+	}
+
+	chain forwarded {
+		type filter hook forward priority filter; policy drop;
+		counter packets 0 bytes 0 drop
+	}
+}
++ restore_es01_network
++ sudo -n nft list table inet es01_egress_2055
++ sudo -n nft delete table inet es01_egress_2055
++ sudo -n systemctl stop es01-egress-rollback-2055.timer
++ trap - EXIT
++ sudo -n nft list table inet es01_egress_2055
++ printf 'temporary guest firewall removed\n'
+temporary guest firewall removed
++ edge_compose stop edge-runtime
++ docker compose --project-name zhiyong-edge-es01 --env-file var/es-01/compose.env -f deploy/venue/compose.edge-runtime.yaml stop edge-runtime
+ Container zhiyong-edge-es01-edge-runtime-1 Stopping
+ Container zhiyong-edge-es01-edge-runtime-1 Stopped
++ sha256sum var/es-01/before.json var/es-01/after.json var/es-01/recovered.json var/es-01/offline.json
+0cc339abf1d8aa1b865ffbacb855f8dade61f809b232bf2759be3cd143f68cff  var/es-01/before.json
+0cc339abf1d8aa1b865ffbacb855f8dade61f809b232bf2759be3cd143f68cff  var/es-01/after.json
+0cc339abf1d8aa1b865ffbacb855f8dade61f809b232bf2759be3cd143f68cff  var/es-01/recovered.json
+0cc339abf1d8aa1b865ffbacb855f8dade61f809b232bf2759be3cd143f68cff  var/es-01/offline.json
