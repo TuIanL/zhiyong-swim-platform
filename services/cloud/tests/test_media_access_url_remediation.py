@@ -1,6 +1,7 @@
 """C1/W1 media access URL deadline and exact-version checks."""
 from datetime import UTC, datetime, timedelta
 from dataclasses import replace
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
@@ -44,8 +45,12 @@ class HeadAndSigner:
 def ready_access_asset(client, app, seeded_account):
     org = build(client, seeded_account)
     training = make_session(client, org)
-    asset_read = make_asset(client, org, training["id"])
     provider = HeadAndSigner()
+    return make_ready(client, app, org, training, provider, key="auth-intent-1")
+
+
+def make_ready(client, app, org, training, provider, *, key):
+    asset_read = make_asset(client, org, training["id"], key=key)
     now = datetime.now(UTC)
     with app.state.sessions() as db:
         asset = db.get(VideoAsset, asset_read["id"])
@@ -264,3 +269,72 @@ def test_head_must_match_exact_version_size_and_identity(client, ready_access_as
     assert response.status_code == 503
     assert response.json()["detail"]["code"] == "media_unavailable"
     assert provider.sign_calls == []
+
+
+def assert_hidden(client, base, asset_id, headers, provider, *, status=404):
+    before = len(provider.head_calls), len(provider.sign_calls)
+    missing = str(uuid4())
+    for method, suffix in (("GET", ""), ("POST", "/playback-url"), ("POST", "/download-url")):
+        def lookup(key):
+            return client.request(method, f"{base}/video-assets/{key}{suffix}", headers=headers,
+                                  follow_redirects=False)
+
+        denied = lookup(asset_id)
+        absent = lookup(missing)
+        assert denied.status_code == absent.status_code == status
+        assert denied.content == absent.content
+        assert set(denied.json()) == {"detail"}
+        assert "location" not in denied.headers and asset_id not in denied.text
+        assert not any(field in denied.text for field in ("checksum", "object_key", "capture_id", "url"))
+    assert (len(provider.head_calls), len(provider.sign_calls)) == before
+
+
+def test_anonymous_ready_reads_never_touch_storage(client, ready_access_asset):
+    org, ids, provider = ready_access_asset
+    for headers in ({}, {"Authorization": "Bearer invalid"}):
+        assert_hidden(client, org["base"], ids["asset_id"], headers, provider, status=401)
+
+
+def test_cross_tenant_ready_reads_hide_existence(client, seeded_account, ready_access_asset):
+    org, ids, provider = ready_access_asset
+    _, headers = seeded_account("foreign")
+    tenant = client.post("/api/v1/tenants", headers=headers, json={"name": "X", "slug": "foreign"}).json()
+    sites = f"/api/v1/tenants/{tenant['id']}/sites"
+    site = client.post(sites, headers=headers, json={"name": "Other"}).json()
+    for base in (org["base"], f"{sites}/{ids['site_id']}", f"{sites}/{site['id']}"):
+        assert_hidden(client, base, ids["asset_id"], headers, provider)
+
+
+@pytest.mark.parametrize("old_grant", [False, True])
+def test_site_loss_blocks_ready_reads(client, app, ready_access_asset, old_grant):
+    org, ids, provider = ready_access_asset
+    if old_grant:
+        add_grant(app, org, ids, org["other"]["id"], asset=True)
+        assert client.get(f"{org['base']}/video-assets/{ids['asset_id']}", headers=org["xh"]).status_code == 200
+    removed = client.delete(f"{org['base']}/members/{org['other']['id']}", headers=org["oh"])
+    assert removed.status_code == 204
+    assert_hidden(client, org["base"], ids["asset_id"], org["xh"], provider)
+
+
+def test_asset_grant_cannot_sign_ready_sibling(client, app, ready_access_asset):
+    org, sibling, provider = ready_access_asset
+    _, granted, _ = make_ready(client, app, org, {"id": sibling["session_id"]}, provider,
+                               key="granted-ready-asset")
+    assert granted["asset_id"] != sibling["asset_id"]
+    add_grant(app, org, granted, org["other"]["id"], asset=True)
+    for kind in ("playback-url", "download-url"):
+        path = f"{org['base']}/video-assets/{granted['asset_id']}/{kind}"
+        assert client.post(path, headers=org["xh"]).status_code == 200
+    assert_hidden(client, org["base"], sibling["asset_id"], org["xh"], provider)
+
+
+def test_guessed_app_paths_return_only_errors(client, app, ready_access_asset):
+    org, ids, provider = ready_access_asset
+    with app.state.sessions() as db:
+        key = db.get(MediaObject, ids["object_id"]).object_key
+    for path in (f"{org['base']}/video-assets/{ids['asset_id']}/file", f"/{key}",
+                 f"/static/{key}", f"/media/{key}", f"/{provider.bucket}/{key}"):
+        denied = client.get(path, follow_redirects=False)
+        assert denied.status_code == 404 and denied.json() == {"detail": "Not Found"}
+        assert "location" not in denied.headers and "content-range" not in denied.headers
+    assert provider.head_calls == provider.sign_calls == []
