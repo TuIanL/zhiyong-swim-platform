@@ -55,3 +55,11 @@
 - S6：`default_sync_request` 补使用注意。
 - 提交 c8a07a2 的 CI：test、PostgreSQL 17 validation、Isolated media transfer (RustFS) 三项 success。
 - 合并前仍卡：B1（tasks 1.4）。2026-12-12 TuIan 说明目前只有开发、测试环境、没有真实场馆，存量意图按当前实现失败即可；同日按 TuIan 决定改为在 Notion 给 Mike 建提醒卡（https://app.notion.com/p/434f602574aa81c7aa33d9ea78119c7d），tasks 1.4 记为已通过 Notion 通知；切换时间即合并时间，由 TuIan 决定。S1–S5 建议项未处理。
+
+## 剩余验证补齐（2026-12-13）
+
+TuIan 同意先补验证。本轮在 `codex/on-demand-media-sync-verify@b5916c6` 工作区补齐 0004 → 0005 历史数据保留、同步约束、PG 降级守卫、首次绑定回滚与重试、换键并发、旧 Edge 上传收口和 ready 资产鉴权。新增 Cloud OpenAPI 快照比对。旧上传未准备对象时列分片曾返回 200，现将已有 Edge 同步检查移到空列表返回前，未终结旧上传返回 409 sync_request_required，保留终态查询。
+
+- SQLite 完整入口 405 通过、0 失败、106 跳过。PostgreSQL 17.11 完整入口 327 通过、0 失败、184 跳过，必需场景全部通过，本轮容器已移除。Cloud 契约专项 162 通过。Change、9 份主规格 strict 及 `git diff --check` 均退出 0。
+- RustFS 待 CI。本机收集 19 项，缺隔离环境按约定跳过 19 项。同步 Asset 的原件一致性、复用、读权变化、未签名对象、Range 和下载均已写入断言，未在本机实测。
+- 本轮只勾选 2.1。S2 数据库层指纹防改待负责人决定。2.4 缺 AnalysisGateway 输入快照运行时，2.6、4.1、4.2、5.1 待 CI，1.1 保持未勾。未归档、未合并、未改 Notion。详见[七行矩阵、命令和环境](../../openspec/changes/define-on-demand-media-sync-boundary/verification.md)。
