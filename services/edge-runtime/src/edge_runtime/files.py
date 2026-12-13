@@ -10,6 +10,10 @@ from .paths import publish_noreplace
 from .protocol import capture_payload, parse, uuid_value
 
 
+class FileIntegrityError(LedgerError):
+    pass
+
+
 def stored_file_capture(raw):
     """Decode local file intent metadata separately from the capture contract."""
     value = parse(raw)
@@ -40,24 +44,43 @@ class FileStore:
         s = os.fstat(fd)
         return canonical([s.st_size, s.st_mtime_ns, s.st_dev, s.st_ino, s.st_mode & 0o777])
 
-    def _verify(self, directory, name, row, full, *, stats=None):
+    @staticmethod
+    def _digest(fd, size=None):
+        with os.fdopen(os.dup(fd), "rb", buffering=0) as handle:
+            if size is None:
+                return hashlib.file_digest(handle, "sha256").hexdigest()
+            digest = hashlib.sha256()
+            while size:
+                chunk = handle.read(min(size, 64 * 1024))
+                if not chunk:
+                    raise FileIntegrityError("file_size_mismatch")
+                digest.update(chunk)
+                size -= len(chunk)
+            return digest.hexdigest()
+
+    def _verify(self, directory, name, row, full, *, stats=None, max_bytes=None):
         fd = self.layout.open_file(directory, name)
         try:
             metadata = self._metadata(fd)
+            if max_bytes is not None:
+                actual_size = os.fstat(fd).st_size
+                if actual_size > max_bytes:
+                    raise FileIntegrityError("file_size_limit")
+                if actual_size != row["expected_size"]:
+                    raise FileIntegrityError("file_size_mismatch")
             hashed = full or metadata != row["verified_metadata"]
             if hashed:
                 start = time.perf_counter()
-                with os.fdopen(os.dup(fd), "rb") as handle:
-                    actual = hashlib.file_digest(handle, "sha256").hexdigest()
+                actual = self._digest(fd, row["expected_size"] if max_bytes is not None else None)
                 if stats is not None:
                     stats["hashed"] += 1
                     stats["hash_seconds"] += time.perf_counter() - start
                 if self._metadata(fd) != metadata:
-                    raise LedgerError("file_changed")
+                    raise FileIntegrityError("file_changed")
                 if actual != row["expected_hash"]:
-                    raise LedgerError("file_digest_mismatch")
+                    raise FileIntegrityError("file_digest_mismatch")
             if os.fstat(fd).st_size != row["expected_size"]:
-                raise LedgerError("file_size_mismatch")
+                raise FileIntegrityError("file_size_mismatch")
             return metadata, hashed
         finally:
             os.close(fd)
@@ -246,7 +269,7 @@ class FileStore:
             self._problem(row["assignment_id"], "file_publish_failed")
             raise
 
-    def reference(self, file_id):
+    def reference(self, file_id, *, max_bytes=None, report_integrity=False):
         self.runtime._ready()
         row = self._row(file_id)
         if not row or row["state"] != "available":
@@ -255,17 +278,24 @@ class FileStore:
             if self.runtime._blocked(conn, "assignment", row["assignment_id"]):
                 return None
         try:
+            if max_bytes is not None and row["expected_size"] > max_bytes:
+                raise FileIntegrityError("file_size_limit")
             name = self._name(file_id)
-            meta, _ = self._verify("objects", name, row, False)
+            meta, _ = self._verify("objects", name, row, False, max_bytes=max_bytes)
             if meta != row["verified_metadata"]:
-                raise LedgerError("file_metadata_changed")
+                raise FileIntegrityError("file_metadata_changed")
             fd = self.layout.open_file("objects", name)
-            if self._metadata(fd) != meta:
+            try:
+                if self._metadata(fd) != meta:
+                    raise FileIntegrityError("file_metadata_changed")
+                return os.fdopen(fd, "rb")
+            except BaseException:
                 os.close(fd)
-                raise LedgerError("file_metadata_changed")
-            return os.fdopen(fd, "rb")
-        except (OSError, LedgerError):
+                raise
+        except (OSError, LedgerError) as error:
             self._problem(row["assignment_id"], "file_unavailable")
+            if report_integrity and isinstance(error, FileIntegrityError):
+                raise
             return None
 
     def replay_recording(self, assignment_id, capture_id, segment_id, evidence):
@@ -298,7 +328,7 @@ class FileStore:
             try:
                 meta, _ = self._verify(directory, name, row, True, stats=stats)
                 if row["verified_metadata"] is not None and meta != row["verified_metadata"]:
-                    raise LedgerError("file_metadata_changed")
+                    raise FileIntegrityError("file_metadata_changed")
             except (OSError, LedgerError, ValueError) as exc:
                 self._problem(assignment, f"{label}_{self._scan_reason(exc)}")
 
@@ -341,7 +371,7 @@ class FileStore:
                     full = exhaustive or not clean or row["assignment_id"] in blocked
                     meta, hashed = self._verify("objects", name, row, full, stats=stats)
                     if meta != row["verified_metadata"]:
-                        raise LedgerError("file_metadata_changed")
+                        raise FileIntegrityError("file_metadata_changed")
                     if not hashed:
                         stats["metadata_seconds"] += time.perf_counter() - started
                         stats["metadata"] += 1
@@ -352,7 +382,7 @@ class FileStore:
                 try:
                     meta, _ = self._verify(directory, name, row, True, stats=stats)
                     if state != "staging_intent" and meta != row["verified_metadata"]:
-                        raise LedgerError("file_metadata_changed")
+                        raise FileIntegrityError("file_metadata_changed")
                 finally:
                     if state == "staging_intent":
                         self._problem(row["assignment_id"], "file_unverified")

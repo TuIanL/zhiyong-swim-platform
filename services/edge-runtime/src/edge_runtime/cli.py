@@ -1,17 +1,23 @@
 import argparse
 import json
 import os
+import re
 import signal
 import sqlite3
 import sys
+import time
+from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Event, Thread
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from .adapters import FakeNetwork, MockCloudAdapter, SystemClock, stamp
 from .binding import IsolatedBindingRegistry
 from .db import LedgerError, initialize, upgrade
-from .protocol import uuid_value
+from .files import FileIntegrityError
+from .media import RecordingProbeTimeout, RecordingQueryError, checked_recording, list_recordings, verify_recording
+from .protocol import ContractError, uuid_value
 from .recording import (DEFAULT_MAX_PENDING_SEGMENTS, DEFAULT_MAX_SCRATCH_BYTES, RecordingError, record_assignment,
                         record_segments, replay_assignment_segment)
 from .runtime import Runtime
@@ -25,7 +31,45 @@ def config():
     return root, binding
 
 
-def serve(root, binding, port):
+def _recording_params(query):
+    try:
+        if len(query) > 256:
+            raise ValueError
+        fields = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=2, errors="strict")
+        if fields.keys() - {"limit", "cursor"} or any(len(values) != 1 for values in fields.values()):
+            raise ValueError
+        limit, = fields.get("limit", ["20"])
+        if not re.fullmatch(r"[0-9]{1,2}", limit):
+            raise ValueError
+        cursor, = fields.get("cursor", [None])
+        return {"limit": int(limit), "cursor": cursor}
+    except ValueError:
+        raise RecordingQueryError("invalid_recording_query") from None
+
+
+def _range_number(digits, size):
+    # Larger values only distinguish a rejected start from a clipped end or suffix.
+    significant = digits.lstrip("0")
+    return min(int(significant or "0"), size) if len(significant) <= len(str(size)) else size
+
+
+def _byte_range(value, size):
+    match = re.fullmatch(r"bytes=([0-9]*)-([0-9]*)", value.strip(), re.IGNORECASE)
+    if match is None:
+        return None
+    first, last = match.groups()
+    if not first:
+        suffix = _range_number(last, size)
+        return (size - suffix, size - 1) if suffix else None
+    start = _range_number(first, size)
+    end = min(_range_number(last, size), size - 1) if last else size - 1
+    return (start, end) if start <= end else None
+
+
+def serve(root, binding, port, *, local_media_token=None):
+    if local_media_token is not None and not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", local_media_token):
+        raise LedgerError("invalid_local_media_token")
+    media_token = local_media_token.encode("ascii") if local_media_token is not None else None
     network = FakeNetwork(online=False)
     runtime = Runtime(root, binding, MockCloudAdapter(binding, network))
     stop = Event()
@@ -55,24 +99,170 @@ def serve(root, binding, port):
                 snapshot["reason"] = "active_ledger_invalid"
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 5 if media_token is not None else None
+
         def log_message(self, *_):
             pass
 
+        def _json(self, status, data, *, media=False, content_range=None):
+            body = json.dumps(data).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            if media:
+                self.send_header("Cache-Control", "no-store")
+                if status == 401:
+                    self.send_header("WWW-Authenticate", "Bearer")
+            if content_range is not None:
+                self.send_header("Content-Range", content_range)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _media_allowed(self):
+            if media_token is None:
+                self._json(404, {"error": "not_found"}, media=True)
+                return False
+            headers = self.headers.get_all("Authorization", [])
+            scheme, _, offered = headers[0].partition(" ") if len(headers) == 1 else ("", "", "")
+            if scheme.lower() != "bearer" or not compare_digest(offered.lstrip(" ").encode("latin-1"), media_token):
+                self._json(401, {"error": "unauthorized"}, media=True)
+                return False
+            if not snapshot["ready"]:
+                self._json(503, {"error": "recordings_unavailable"}, media=True)
+                return False
+            return True
+
+        def _recordings(self, query):
+            try:
+                page = list_recordings(runtime, **_recording_params(query))
+            except RecordingQueryError:
+                self._json(400, {"error": "invalid_recording_query"}, media=True)
+            except (LedgerError, OSError, sqlite3.Error, ValueError):
+                self._json(503, {"error": "recordings_unavailable"}, media=True)
+            else:
+                for item in page["items"]:
+                    resource = f"/v1/local/recordings/{item['file_id']}"
+                    item["verification_url"] = f"{resource}/verification"
+                    item["content_url"] = f"{resource}/content"
+                self._json(200, page, media=True)
+
+        def _verification(self, file_id, query):
+            if query:
+                self._json(400, {"error": "invalid_recording_query"}, media=True)
+                return
+            try:
+                uuid_value(file_id)
+            except ContractError:
+                self._json(404, {"error": "not_found"}, media=True)
+                return
+            try:
+                evidence = verify_recording(runtime, file_id)
+            except FileIntegrityError as error:
+                self._json(409, {"error": str(error)}, media=True)
+            except RecordingProbeTimeout:
+                self._json(503, {"error": "recording_probe_timeout"}, media=True)
+            except (LedgerError, OSError, sqlite3.Error, ValueError):
+                self._json(503, {"error": "recordings_unavailable"}, media=True)
+            else:
+                if evidence is None:
+                    self._json(404, {"error": "not_found"}, media=True)
+                else:
+                    self._json(200, evidence, media=True)
+
+        def _content(self, file_id, query):
+            if query:
+                self._json(400, {"error": "invalid_recording_query"}, media=True)
+                return
+            try:
+                uuid_value(file_id)
+            except ContractError:
+                self._json(404, {"error": "not_found"}, media=True)
+                return
+            streaming = False
+            try:
+                with checked_recording(runtime, file_id) as recording:
+                    if recording is None:
+                        self._json(404, {"error": "not_found"}, media=True)
+                        return
+                    size = recording.size_bytes
+                    ranges = self.headers.get_all("Range", [])
+                    if self.headers.get("If-Range") is not None:
+                        # No validator is advertised for this local representation.
+                        ranges = []
+                    elif len(ranges) == 1:
+                        unit, separator, _ = ranges[0].partition("=")
+                        if separator and unit.strip().lower() != "bytes":
+                            ranges = []
+                    if ranges:
+                        interval = _byte_range(ranges[0], size) if len(ranges) == 1 else None
+                        if interval is None:
+                            self._json(416, {"error": "range_not_satisfiable"}, media=True,
+                                       content_range=f"bytes */{size}")
+                            return
+                        first, last = interval
+                    else:
+                        first, last = 0, size - 1
+                    recording.handle.seek(first)
+                    remaining = last - first + 1
+                    streaming = True
+                    deadline = time.monotonic() + 10
+                    self.send_response(206 if ranges else 200)
+                    self.send_header("Content-Type", "video/mp4")
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Length", str(remaining))
+                    self.send_header("Cache-Control", "no-store")
+                    if ranges:
+                        self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+                    self.end_headers()
+                    while remaining:
+                        if shutting_down:
+                            self.close_connection = True
+                            return
+                        chunk = recording.read(min(remaining, 64 * 1024))
+                        budget = deadline - time.monotonic()
+                        if budget <= 0:
+                            self.close_connection = True
+                            return
+                        self.connection.settimeout(min(self.timeout, budget))
+                        self.wfile.write(chunk)
+                        remaining -= len(chunk)
+            except (ConnectionError, TimeoutError):
+                self.close_connection = True
+            except FileIntegrityError as error:
+                if streaming:
+                    self.close_connection = True
+                else:
+                    self._json(409, {"error": str(error)}, media=True)
+            except (LedgerError, OSError, sqlite3.Error, ValueError):
+                if streaming:
+                    self.close_connection = True
+                else:
+                    self._json(503, {"error": "recordings_unavailable"}, media=True)
+
         def do_GET(self):
+            path, _, query = self.path.partition("?")
+            if path == "/v1/local/recordings":
+                if self._media_allowed():
+                    self._recordings(query)
+                return
+            match = re.fullmatch(r"/v1/local/recordings/([^/]+)/(verification|content)", path)
+            if match is not None:
+                if self._media_allowed():
+                    handler = self._verification if match[2] == "verification" else self._content
+                    handler(match[1], query)
+                return
             if self.path not in ("/healthz", "/readyz", "/diagnostics"):
                 self.send_error(404)
                 return
             view = snapshot
             data = {"alive": True} if self.path == "/healthz" else view
-            body = json.dumps(data).encode("utf-8")
-            self.send_response(503 if self.path == "/readyz" and not view["ready"] else 200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._json(503 if self.path == "/readyz" and not view["ready"] else 200, data)
+
+    shutting_down = False
 
     def shutdown(*_):
-        stop.set()
+        nonlocal shutting_down
+        shutting_down = True
 
     with HTTPServer(("127.0.0.1", port), Handler) as server:
         # Report the assigned port to support subprocess tests without port races.
@@ -83,7 +273,7 @@ def serve(root, binding, port):
         thread = Thread(target=coordinator)
         thread.start()
         try:
-            while not stop.is_set():
+            while not shutting_down:
                 server.handle_request()
         finally:
             stop.set()
@@ -98,6 +288,7 @@ def main():
     migrate.add_argument("--retry-prepared", action="store_true")
     start = commands.add_parser("serve")
     start.add_argument("--port", type=int, default=8765)
+    start.add_argument("--local-media", action="store_true", help="enable authenticated loopback media endpoints")
     commands.add_parser("verify-files")
     record = commands.add_parser("record", help="record an isolated RTSP or SRT source from EDGE_RECORD_SOURCE")
     record.add_argument("--scratch-dir", required=True)
@@ -149,7 +340,8 @@ def main():
         elif args.command == "upgrade":
             upgrade(root, binding, retry_prepared=args.retry_prepared)
         elif args.command == "serve":
-            serve(root, binding, args.port)
+            token = os.environ.get("EDGE_LOCAL_MEDIA_TOKEN", "") if args.local_media else None
+            serve(root, binding, args.port, local_media_token=token)
         else:
             with Runtime(root, binding, MockCloudAdapter(binding, FakeNetwork(False)),
                          recover_files=False) as runtime:
