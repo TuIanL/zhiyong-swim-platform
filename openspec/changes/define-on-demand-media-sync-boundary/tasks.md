@@ -16,7 +16,8 @@
 - [x] 2.1 为请求、终态、原始发起者、用途与复合归属增加持久化约束。验证未绑定上传的请求允许指纹为空，首次锁定后两项指纹字段成对且不可改。迁移测试断言历史 Asset、UploadSession、grant、验证元数据和对象版本保留，无法确认绑定的历史 `source_capture_id` 为空。
 - [x] 2.2 验证 Cloud 用户创建、撤回和查询时的授权、合法用途与服务端 24 小时截止。覆盖匿名、节点凭据、仅 read-grant、跨机构/场馆、非有效目标 Node/Device、设备与目标节点不符、非法用途、到期边界和重复撤回。验证无需用户提交指纹，也无需已接纳的采集事实即可创建，创建请求本身不产生上传。
 - [x] 2.3 为 Edge 意图强制校验请求引用、`capture_id`、当前目标节点/设备、父 Session、有效期和声明指纹。覆盖请求缺失/不存在/越域/过期/撤回、同场馆非目标节点、错设备/采集、首次非法 SHA-256 或大小、重放异指纹以及已取消 Session。验证拒绝后没有新增 Asset、UploadSession、provider 写入或新签名。
-- [ ] 2.4 同事务锁定首个意图声明的 SHA-256 与大小，并写入请求绑定、Asset 来源、UploadSession 及幂等记录。在 PostgreSQL 17 与 SQLite 验证同键同参、同键异参、换键并发同值/异值、撤回后重投及事务中途失败。断言最多一对 ID 和一组已锁定指纹，事务回滚时均不可见。独立采集即使 SHA-256 相同仍各有身份，AnalysisGateway 快照引用变化须新 revision。
+- [x] 2.4 同事务锁定首个意图声明的 SHA-256 与大小，并写入请求绑定、Asset 来源、UploadSession 及幂等记录。在 PostgreSQL 17 与 SQLite 验证同键同参、同键异参、换键并发同值/异值、撤回后重投及事务中途失败。断言最多一对 ID 和一组已锁定指纹，事务回滚时均不可见。独立采集即使 SHA-256 相同仍各有身份，AnalysisGateway 快照引用变化须新 revision。
+  - 进展（2026-12-16）：Cloud 事务部分已在 SQLite 与 PostgreSQL 17 通过，证据见 [verification.md](verification.md)。最后一条「AnalysisGateway 快照引用变化须新 revision」因 Cloud 尚无 AnalysisGateway 输入快照运行时，本 Change 无法验证。负责人 2026-12-16 决定移交 AG-M05（Cloud AnalysisTask 实施 Change）验收，已登记在 [Notion｜替换 AnalysisGateway Mock 与占位项（AG-M 登记表）](https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde)，据此勾选。
 - [x] 2.5 验收同采集、同来源 Node/Device、同作用域的请求直接复用 ready Asset，以该 Asset 的已验证 SHA-256 与大小履约，无需用户提供指纹。覆盖错来源或错作用域不复用、两个并发批准最多一个未终结传输、失败或过期允许发新请求，并核对原传输授权与历史记录无变化。
 - [x] 2.6 按任务 1.4 确认的方案收口历史未终结 Edge 上传。验证切换后无请求的 Edge POST 及凭旧键的重投均拒绝，正常签发和续传使用有效请求。复跑 User 直传与 S-manage 验证，确认 Edge 凭据不能走 User 入口。
 

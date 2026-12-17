@@ -27,14 +27,14 @@ TuIan 已同意先补验证。本轮基线为 `codex/on-demand-media-sync-verify
 - `test_media_sync_migration.py` 的 `test_sqlite_sync_upgrade_preserves_verified_history`、`test_postgresql_sync_upgrade_preserves_verified_history` 在 0004 写入已完成的历史 Edge 上传，升级到 0005 后逐表逐列比较 Asset、UploadSession、MediaObject、两种 read-grant、幂等记录。核对来源、原始时间、状态、SHA-256、大小、类型、验证时间、对象引用和版本，新增的 source_capture_id 为 NULL，请求表为空。
 - `test_postgresql_sync_downgrade_refuses_history` 分开构造只有请求、只有采集来源的库，分别检查拒绝信息、分类计数、原数据及 0005 版本。SQLite 复跑 `test_downgrade_refuses_while_sync_requests_exist`。
 - `test_sync_persistence_constraints` 直接写库验证状态与终态时间配对、履约须有资产、期限和终结顺序、用途、原始发起者非空及用户外键、跨机构和场馆的 Session 与 Node/Device、同场馆错节点、资产与上传复合外键、上传唯一绑定、意图摘要、非 Edge 来源禁填采集 ID。未绑定可双空，单填任一项、无资产填双值、绑定后缺项、短摘要、大写或零大小均被 `ck_media_sync_fingerprint` 拒绝。PG 按约束名核对，SQLite 外键按错误类别核对。
-- **S2 待负责人决定**。首次锁定后不可改按 API 验证，见 2.4。0005 没有阻止直接 SQL 改写合法成对指纹的触发器或索引，现有漂移用例也可直接改库。是否增加数据库层防改由负责人决定。本轮未修改或新增迁移。
+- **S2 负责人决定暂不加数据库层防改（2026-12-16）**。首次锁定后不可改按 API 验证，见 2.4。0005 没有阻止直接 SQL 改写合法成对指纹的触发器或索引，`ck_media_sync_fingerprint` 只约束成对与格式，现有漂移用例也可直接改库。负责人决定暂不增加数据库层防改，这是有意取舍：首次锁定在父 Session 串行边界内同事务完成，之后重放、补签和 Complete 只比对已锁定值，不符即拒绝，双库用例均通过。今后如出现绕过应用直接写库的路径，再评估触发器等数据库层约束。本轮未修改或新增迁移。
 
 ### 2.4 首个意图事务与重放
 
 - 双库 `test_first_sync_intent_rollback_and_retry` 在真实幂等写入和 flush 后回读绑定与指纹，再于提交前注入异常。新会话确认请求仍 requested，双指纹、绑定和意图摘要全空，Asset、UploadSession、对象、作业均无新增，幂等总数不变，provider 零调用。同键重试和重放只留下一个绑定、一组指纹及一条新增幂等记录。
 - `test_edge_intent_records_source_and_replays` 和 `test_first_intent_locks_fingerprint_and_replays_same_pair` 覆盖同键同参、同键异参 409 idempotency_conflict 且不含原 ID、换键同参复用、换键改 SHA-256 或大小 409 且原指纹和 ID 不变。`test_revoking_bound_request_fails_open_upload` 验证撤回后原键重投 409 sync_request_inactive。
 - `test_distinct_keys_concurrently_pin_one_pair` 通过屏障同时发起两个请求，同值均 201，异值为一个 201 和一个 409，核对胜方双指纹与唯一一对 ID。另复跑 PG 四请求 `test_concurrent_sync_intents_lock_one_fingerprint`。同摘要独立采集见 `test_same_capture_allows_only_one_open_transfer`（同设备）和 `test_identical_bytes_from_two_devices_keep_distinct_capture_identity`（不同设备）。
-- **Cloud 尚未实现 AnalysisGateway 输入快照，本项无法在本 Change 验证**。执行 `git grep -inE 'analysis.?gateway|input_revision|input_snapshot|edge_local_file|cloud_video_asset' -- services/cloud/src` 退出 1，零匹配。离线契约能检查 revision 字段，不能证明运行时媒体引用变更必建新 revision。2.4 保持未勾，待负责人决定后续验收归属。
+- **Cloud 尚未实现 AnalysisGateway 输入快照，本项无法在本 Change 验证**。执行 `git grep -inE 'analysis.?gateway|input_revision|input_snapshot|edge_local_file|cloud_video_asset' -- services/cloud/src` 退出 1，零匹配。离线契约能检查 revision 字段，不能证明运行时媒体引用变更必建新 revision。负责人 2026-12-16 决定将这一条移交 AG-M05（Cloud AnalysisTask 实施 Change）验收，登记在 [Notion｜替换 AnalysisGateway Mock 与占位项（AG-M 登记表）](https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde)，2.4 据此勾选。
 
 ### 2.6 切换与兼容性
 
@@ -101,6 +101,15 @@ TuIan 已同意先补验证。本轮基线为 `codex/on-demand-media-sync-verify
 
 PostgreSQL 17.11 镜像为 `postgres:17.11@sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f`。完整入口运行标识 `a65eee2795cd5e68`，核对 `var/postgresql-junit.xml` 的 511 项与 `var/postgresql-validation-summary.json`，错误及失败均为零，结果 passed，清理 removed。仅使用本轮可销毁实例。
 
-**任务勾选**。本轮勾选 2.1、2.6、4.1、4.2、5.1。2.1 按现有数据库约束与 API 防改验收，数据库层防改见上文 S2，待负责人决定。2.6、4.1、4.2、5.1 的真实存储部分依据 CI run 49115379838。2.4 的 Cloud 事务部分双库通过，但「AnalysisGateway 快照引用变化须新 revision」缺运行时实现，保持未勾，待负责人决定验收归属。1.1 不变，待 Mike 评审签认。
+**任务勾选**。2026-12-13 勾选 2.1、2.6、4.1、4.2、5.1，2026-12-16 按负责人决定勾选 2.4（见第 5 节）。2.1 按现有数据库约束与 API 防改验收，负责人决定不加数据库层防改（见上文 S2）。2.6、4.1、4.2、5.1 的真实存储部分依据 CI run 49115379838。2.4 的 Cloud 事务部分双库通过，「AnalysisGateway 快照引用变化须新 revision」移交 AG-M05 验收。1.1 不变，待 Mike 评审签认。
 
 **RustFS**。本机未运行 `"$PY" scripts/test-rustfs.py`，无退出码。应用要求版本行以 `ffprobe version 6.1.1` 开头，本机 Homebrew 为 8.1.2。ffprobe 资源限制按 Linux 设计，固定 linux/amd64 的 RustFS 镜像在 Apple Silicon 上只能模拟运行。没有更改版本钉、资源限制、校验或新增跳过条件。真实存储结果以 GitHub CI 为准：run 49115379838 的 **Isolated media transfer (RustFS)** job success（ubuntu-24.04，固定 ffmpeg 7:6.1.1-3ubuntu5）。未记录签名 URL、令牌或原片路径。
+
+## 5. 负责人决定（2026-12-16）
+
+TuIan 2026-12-16 同意按建议处理 PR #19 的遗留项。本次只更新任务单与验证记录，未改代码、测试或迁移，未归档、未合并。
+
+- **2.4 勾选**。Cloud 事务部分已在 SQLite 与 PostgreSQL 17 通过（见第 1 节「2.4 首个意图事务与重放」）。「AnalysisGateway 快照引用变化须新 revision」因 Cloud 尚无输入快照运行时，移交 AG-M05（Cloud AnalysisTask 实施 Change）验收，由 Claude 登记在 [Notion｜替换 AnalysisGateway Mock 与占位项（AG-M 登记表）](https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde) 的 2026-12-16 小节。
+- **S2 有意不加数据库层防改**。理由和现状见第 1 节「2.1 迁移和持久化」，未新增触发器或迁移。
+- **G4 继续开放**。场馆原片只读可用性投影仍是开放问题，不挡合并；是否需要投影、由哪个工作项交付仍待产品确认，见 [design.md 的 Open Questions](design.md#open-questions)。
+- **1.1 未勾**。仍待 Mike 作为 Edge Runtime 负责人评审签认。
