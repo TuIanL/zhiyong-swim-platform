@@ -50,25 +50,39 @@
 
 - 无锁初查只发现受限父键。统一按 Session → media_sync_requests → UploadSession → Asset → MediaObject → 相关 jobs/parts/cleanup → Task → Assignment → Node → Credential → Device → 节点流/分配流及收据。只取涉及行，同层按主键升序，先锁齐本层再下降。首次请求以父锁保护不存在的子行。纯节点 ACK/Registry 操作不得回取父锁。对账用一致快照，锁后重新检查身份、期限、请求绑定与状态。对象 I/O 在事务外。
 - 父取消先收口活动上传及 pending 资产，再取消 assigned/accepted 并写唯一命令，整笔提交。已完成或失败任务、已发布资产保留。拒绝取消后的新请求和意图，历史重放仍查当前准入。单独取消任务不撤回请求、不终结上传。M3 发布仍须检查请求、来源、指纹、有效期及当前权限，成功同提交 fulfilled/completed/ready。
-- 依赖 Q1/Q5，create_media_sync_request 在父锁下查同域 Session 分配的正常采集和原收据，校验 Node、Device、capture_id 与当前有效来源。无匹配统一隐藏，不靠客户端声明或冲突审计放行。保留 S-manage、用途、首次意图锁定摘要和大小、已有资产复用及读权门槛。
+- 依赖 Q1 批准，create_media_sync_request 在父锁下查同域 Session 分配的正常采集和原收据，校验 Node、Device、capture_id 与当前有效来源。缺失、越域、错来源或仅有冲突收据时建议统一返回 HTTP 404、`detail.code=capture_not_found`，不透露其他来源是否存在。保留 S-manage、用途、首次意图锁定摘要和大小、已有资产复用及读权门槛。
 
 ## Risks / Trade-offs
+
+**BREAKING（Q1）** 单独取消任务后，离线补投的采集只得到 conflict_recorded。即使父 Session 仍有效、原片仍留在场馆，这些采集也不能发起按需同步。取消前已正常接纳的采集仍按现有授权和状态检查。
 
 父锁会串行化同一 Session 的写入。PG17 用两条以上独立连接和屏障交换先提交方，在同一资源运行 API 与 worker，设置有界等待，40P01、锁或测试超时直接失败，禁止重试掩盖。记录最终行数、命令、版本、水位及审计。SQLite 只证兼容。验收从正式 User 分配入口和节点 HTTP 构造状态，禁止直接插入 Inbox、任务投影或采集事实。
 
 ## Migration Plan
 
-在 0005 之后按实际 head 增量建表和约束，旧 Session 保持无任务，既有请求不补造事实。先部署存储与控制，再开放事件和对账，依赖 Q1/Q5 的请求校验最后切换，提前通知调用方先投事实。出现异常先停新增写入，保留日志和收据供重放，非空拒绝破坏性降级。旧版若会绕过请求核验则暂停创建入口至修复。
+在 0005 之后按实际 head 增量建表和约束，旧 Session 保持无任务，既有请求不补造事实。先部署存储与控制，再开放事件和对账，依赖 Q1 的请求校验最后切换，提前通知调用方先投事实。出现异常先停新增写入，保留日志和收据供重放，非空拒绝破坏性降级。旧版若会绕过请求核验则暂停创建入口至修复。
+
+### 实施与归档门槛
+
+任务组 1（PR 1）不依赖 Q5、Q6、Q7，可先 Apply。Q1 批准后，2.5 代码可随 PR 2 合入。Q5 只限制 M4.3 Archive，因 MODIFIED 需要主规格 cloud-media-sync-request 已存在。归档前先归档 define-on-demand-media-sync-boundary，其 1.1 仍待 Mike 评审签认。前置归档时在 S2 补记「同一采集只允许一个未完成传输」由应用层串行化保障，无数据库层兜底，并核对四个原场景。
 
 ## Open Questions
+
+### 双摄拼接的来源与同步
+
+试点同一 Node 下水上、水下两台 Device 各发 capture.recorded，各带自己的 device_id 和不同的 capture_id，现有分配内唯一键可容纳两条事实。同步拼接的合成视频无法归于单台 Device，v1 白名单也没有合成产物事件。如何表示合成来源和发起按需同步，待 Mike 侧拼接方案确定后另案处理。
 
 ### 待负责人决定
 
 以下编号仅用于本 Change，不覆盖 ADR 0004 的同号签认。
 
-- **Q1** AG-M10 同步替换或独立跟进？推荐并入，接纳证据和拒绝测试可共用。依赖 Q5。若分离，保留 MOCK(AG-M10) 与活动登记，不宣称已退出。
+- **Q1** AG-M10 同步替换或独立跟进？推荐并入，接纳证据和拒绝测试可共用。推荐新增 404 capture_not_found，作为 docs/contracts/cloud-capture-media.md 错误表的增量补充，待负责人批准。若分离，保留 MOCK(AG-M10) 与活动登记，不宣称已退出。
 - **Q2** 一个 Change 两个 PR，或下行、上行各一个 Change？推荐前者。先交控制和日志，再交 Inbox 与媒体校验，采集冲突依赖同一任务终态。第二片完成前不开放试点。
 - **Q3** 全量提前、按 D6 分阶段或进一步缩减？推荐按 D6。M4.3 保留全部 Cloud 定向矩阵，尤其 R3/R6、L1–L4、UTC 截止和跨锁到期。35 天整卷模拟、真双端掉线与 M1–M7 交 M4.4，依赖真实适配器。试点后仅考虑额外高扇出长稳压测，已有双向屏障覆盖提交顺序。不得后移正确性断言。
 - **Q4** 为 AnalysisTask/AG-M06 先加扩展位，或另案评审？推荐仅记录此问题，不预留字段或事件，保持 v1 严格白名单。
-- **Q5** main 已合入按需代码，但 define-on-demand-media-sync-boundary 仍未归档，其 cloud-media-sync-request 首场景明确允许无 Inbox 创建。可先归档前置规格再应用本 MODIFIED，或协调前案修订后重做 Delta。推荐前者，保持历史可追踪。未协调前不合入相互矛盾的要求，不改现有契约。
-- **Q6** D2 规定采集业务键唯一，但对新 ID、下一连续号复用同一 capture_id 未单列错误。可按重复业务事实拒绝 422，或明确为 409 完整性冲突。推荐前者，避免扩张 event_conflict 的身份定义。待签认前仅断言不重复投影。
+- **Q5** main 已合入按需代码，但 define-on-demand-media-sync-boundary 仍未归档，其 cloud-media-sync-request 首场景明确允许无 Inbox 创建。可先归档前置规格再应用本 MODIFIED，或协调前案修订后重做 Delta。推荐前者，保持历史可追踪。若到 M4.3 归档前 Mike 仍未签认，另一备选是由负责人决定是否参照前案 2.4 的移交做法，记录「负责人决定、评审意见转后续」后归档前置 Change。该备选尚未批准。
+- **Q6** D2 规定采集业务键唯一，但对新 ID、下一连续号复用同一 capture_id 未单列错误。可按重复业务事实拒绝 422，或明确为 409 完整性冲突。推荐 422 validation_error。services/edge-runtime/src/edge_runtime/runtime.py 第 694–716 行已按 (assignment_id, capture_id) 去重，相同输入复用原事件与序号，异参记录诊断。正常重投不会产生新 ID，出现此情况应按 Edge 缺陷或数据损坏处理。422 不消费序号，按 R5 暂停该分配流待人工诊断。409 event_conflict 保留给事件身份或位置碰撞，使用 conflict_recorded 则需要 v1 尚未定义的新 code。待签认前仅断言不重复投影。负责人批准并授权修改契约后，Apply 时在同步契约错误表补充这一规则，告知 Mike 该 422 会暂停对应分配流。
+
+- **Q7** Cloud 用户如何查看训练进度与可选采集？
+  - **A（推荐）** M4.3 增加按 Session 的只读 User 入口，例如 GET /api/v1/tenants/{tenant_id}/sites/{site_id}/training-sessions/{session_id}/training-task。展示 status、task_version、projection_revision、分配与节点、终态时间、冲突摘要，以及仅含 applied 采集的 capture_id、device_id 与可选时间。沿用 S-read，越域 404，发起同步仍须 S-manage。隐藏其他节点数据、Inbox 原文、指纹和冲突证据细节。该入口超出 D4 已定义的两个 POST，须负责人批准后在 Apply 同步契约与 OpenAPI。
+  - **B** 留给后续管理端或前端 Change。M4.3 对试点第 3 条的 assigned → accepted → completed 和按需同步只能通过协议客户端或数据库观测。Q1 收紧后，用户将没有正式入口获取可用 capture_id。

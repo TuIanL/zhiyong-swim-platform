@@ -4,7 +4,7 @@
 
 ### Requirement: A cloud user requests a specific venue capture
 
-Cloud SHALL 只允许具当前 S-manage 的已认证用户为指定 Session 建立请求，记录发起用户、服务端时间及 `requested` 状态，固定已验证的 tenant/site/session、有效的目标 Node/Device、请求方声明的不透明 `capture_id` 和用途。Cloud MUST 验证 Node 与 Device 在该场馆有效，且 Device 属于目标 Node。用户创建请求的输入 MUST NOT 包含 SHA-256 或大小。客户端不得覆盖归属、主体或状态。以下准入变更依赖 Q1、Q5 批准及按需请求规格先归档。Cloud MUST 核对同 Tenant、Site、Session、Node、Device 和 capture_id 的 capture.recorded 正常投影及 applied 收据。
+Cloud SHALL 只允许具当前 S-manage 的已认证用户为指定 Session 建立请求，记录发起用户、服务端时间及 `requested` 状态，固定已验证的 tenant/site/session、有效的目标 Node/Device、请求方声明的不透明 `capture_id` 和用途。Cloud MUST 验证 Node 与 Device 在该场馆有效，且 Device 属于目标 Node。用户创建请求的输入 MUST NOT 包含 SHA-256 或大小。客户端不得覆盖归属、主体或状态。Cloud MUST 核对同 Tenant、Site、Session、Node、Device 和 capture_id 的 capture.recorded 正常投影及 applied 收据。
 
 #### Scenario: A scoped user requests a declared capture
 
@@ -29,4 +29,4 @@ Cloud SHALL 只允许具当前 S-manage 的已认证用户为指定 Session 建�
 #### Scenario: 缺失或冲突事实不得放行 R2、R8、W3.1
 
 - **WHEN** 缺少正常采集、任一归属或标识不符，或仅有 conflict_recorded 收据
-- **THEN** Cloud MUST 拒绝创建，不泄露异域信息，不产生请求、上传、签名或资产
+- **THEN** Cloud MUST 拒绝创建，统一返回 HTTP 404 和 `detail.code=capture_not_found`，不泄露异域信息，不产生请求、上传、签名或资产

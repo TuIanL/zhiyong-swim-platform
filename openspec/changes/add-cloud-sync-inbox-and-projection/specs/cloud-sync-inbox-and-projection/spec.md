@@ -41,7 +41,7 @@ Cloud MUST 按 D3 只为当前有效节点提供连续命令、单调 ACK 和一
 
 ### Requirement: 不可变信封和原子收据
 
-Cloud MUST 按 D2 的完整规范化 SHA-256 和分配连续序号消费上行，仅在 Inbox、位置、原处置和投影或冲突审计提交后返回收据。依赖 Q4 的范围建议，v1 MUST 只接收 training_task.accepted、capture.recorded、training_task.finished。
+Cloud MUST 按 D2 的完整规范化 SHA-256 和分配连续序号消费上行，仅在 Inbox、位置、原处置和投影或冲突审计提交后返回收据。v1 MUST 只接收 training_task.accepted、capture.recorded、training_task.finished。
 
 #### Scenario: 严格输入 R1、R2
 
@@ -71,3 +71,17 @@ Cloud MUST 按提交顺序裁决终态，保留同分配已消费接单因果，
 
 - **WHEN** 合法连续采集来自已停用的同归属设备，分别测试任务正常、已取消及随后设备恢复重投
 - **THEN** 单冲突返回 conflict_recorded/device_disabled，双冲突只返回 conflict_recorded/task_cancelled 且内部 conflict_reasons 严格为 ["task_cancelled","device_disabled"]。均无正常采集，重放不重写审计
+
+### Requirement: 按会话读取任务与正常采集
+
+Cloud MUST 以当前 Session 的 S-read 校验用户读取权限，仅返回该 Session 所属任务和分配的最小视图及正常接纳的采集。读取 MUST NOT 授予 S-manage、任务控制或媒体传输权限。
+
+#### Scenario: 操作者查看任务进度与来源
+
+- **WHEN** 同机构 Owner/Admin、有当前场馆访问权的创建者 Coach 或持有效 Session read grant 且仍有场馆访问权的 Coach 在任务投影变化前后读取同一 Session
+- **THEN** 返回当前 status、task_version、projection_revision、分配和节点标识、可用的终态时间与冲突摘要。实际投影变化后可见递增的 projection_revision。采集仅列该分配已 applied 的 capture_id、device_id 及可选时间，排除 conflict_recorded，不返回其他节点数据、Inbox 原文、指纹或冲突证据细节
+
+#### Scenario: 读取授权边界
+
+- **WHEN** 用户越域、仅具场馆访问权而无 S-read、仅有 Asset read grant 或已失去 Session 读取权限
+- **THEN** Cloud MUST 返回 404，不暴露任务、采集或节点是否存在。仅有 Session read grant 的用户不得凭此创建同步请求
