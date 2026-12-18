@@ -4,7 +4,7 @@
   "placeholders": [
     {
       "id": "AG-M01",
-      "summary": "Profile 登记表只有 `mock.synthetic@1`，指标键只有 `mock.*`",
+      "summary": "mock.synthetic@1 仅供测试，等待正式 Profile 与样例合入",
       "reason": "首版泳姿、机位、指标、诊断规则未冻结（Q3=A）",
       "replacement": "首版真实 Profile 及指标键登记",
       "exit_criteria": "负责人冻结首版范围，新 Profile 与样例合入，`mock.synthetic` 仅保留为测试 Profile 并在登记表中标为测试专用",
@@ -236,6 +236,53 @@
       "follow_up": {
         "task": "P1｜建立云边 Outbox/Inbox 事件同步",
         "notion_url": "https://app.notion.com/p/410f602574aa8181a19ae87e25b62b4d"
+      },
+      "status": "open",
+      "example_files": []
+    },
+    {
+      "id": "AG-M11",
+      "summary": "RTMO-l 官方 Body7 临时适配器",
+      "reason": "同学训练的正式模型尚未交付",
+      "replacement": "同学模型按 pose-adapter v1 接入",
+      "exit_criteria": "通过一致性和授权样例验证并切换配置，清理活动标记及样例并更新登记。",
+      "owner": "TuIan",
+      "follow_up": {
+        "task": "同学模型按 pose-adapter v1 接入",
+        "notion_url": "https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde"
+      },
+      "status": "open",
+      "example_files": []
+    },
+    {
+      "id": "AG-M12",
+      "summary": "CPU 假适配器与合成协议夹具",
+      "reason": "CI 不下载真实权重",
+      "replacement": "正式调用使用经验证的代码适配器",
+      "exit_criteria": "正式推理接通并将替身限制在登记测试目录，清理活动标记及样例并更新登记。",
+      "owner": "TuIan",
+      "follow_up": {
+        "task": "正式调用使用经验证的代码适配器",
+        "notion_url": "https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde"
+      },
+      "status": "open",
+      "example_files": [
+        "docs/contracts/analysis-gateway/v1/examples/invalid/submit-request--freestyle-parameters.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/result--freestyle.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/submit-request--freestyle.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/task--freestyle.json"
+      ]
+    },
+    {
+      "id": "AG-M13",
+      "summary": "JSONL 文件回放替身",
+      "reason": "模型提供方可在代码接入前验证预测",
+      "replacement": "交付通过一致性检查的代码适配器",
+      "exit_criteria": "实装通过对照，回放仅保留在登记测试目录，清理活动标记及样例并更新登记。",
+      "owner": "TuIan",
+      "follow_up": {
+        "task": "交付通过一致性检查的代码适配器",
+        "notion_url": "https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde"
       },
       "status": "open",
       "example_files": []

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zhiyong-analysis-engine"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = ["numpy>=2.2,<3", "jsonschema==4.26.0", "referencing>=0.36", "rfc3339-validator==0.1.4", "av>=14,<18", "onnxruntime>=1.22,<2"]
+
+[project.optional-dependencies]
+test = ["pytest==9.0.3", "setuptools>=75"]
+
+[project.scripts]
+swim-analysis = "analysis_engine.cli:main"
+
+[tool.setuptools]
+packages = ["analysis_engine"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

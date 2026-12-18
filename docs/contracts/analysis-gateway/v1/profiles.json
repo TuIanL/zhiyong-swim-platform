@@ -20,6 +20,39 @@
       "provenance_kind": "mock",
       "diagnostic_review_threshold": 0.75,
       "engine_build_prefix": "mock-"
+    },
+    {
+      "profile_id": "freestyle.basic",
+      "profile_version": 1,
+      "parameters_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "stroke": {
+            "const": "freestyle"
+          },
+          "view": {
+            "const": "side"
+          }
+        },
+        "required": [
+          "stroke",
+          "view"
+        ],
+        "additionalProperties": false
+      },
+      "metric_keys": [
+        "freestyle.cycle_rate",
+        "freestyle.left_elbow_mean",
+        "freestyle.right_elbow_mean",
+        "freestyle.left_knee_mean",
+        "freestyle.right_knee_mean",
+        "freestyle.speed",
+        "freestyle.stroke_length"
+      ],
+      "provenance_kind": "engine",
+      "diagnostic_review_threshold": 0.8,
+      "engine_build_prefix": "freestyle-"
     }
   ],
   "error_codes": [

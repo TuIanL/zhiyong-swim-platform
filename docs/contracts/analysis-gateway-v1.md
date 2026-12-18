@@ -70,7 +70,7 @@ accepted ──> queued ──> running ──> succeeded
 | 角度 | `deg` |
 | 计数 | `1` 或 `{stroke}` |
 
-首版指标与单位清单仍未冻结，本约定只规定写法。
+自由泳指标与单位见下文「自由泳登记补充」。
 
 [VersionManifest](analysis-gateway/v1/common.schema.json) 是每个运行和结果的必填项，包括 Pipeline ID 和版本、模型列表及 SHA-256、姿态和指标 Schema 版本、诊断规则版本、报告 Schema 版本、`engine_build` 和 `provenance.kind`。Schema 允许未启用的姿态、诊断、报告版本使用 `null`；字段仍须保留。Mock Profile 必须登记 `engine_build_prefix`，`provenance.kind = mock` 的运行和结果必须采用相应前缀。合成 Profile 的前缀为 `mock-`，与真实引擎的前缀区分。 `MOCK(AG-M01)`
 
@@ -155,3 +155,18 @@ Cloud 持有分析任务分派和结果接纳、发布版本与读权限的权�
 新增前先登记内容、原因、替换目标、退出条件、归属及跟进任务，再落地标记。达到退出条件时清理活动标记及过期样例路径，更新为 `replaced`。保留测试夹具时，须在相应条目的 `retained_test_paths` 中登记含 `tests/` 独立路径段的仓库相对目录前缀。只有登记的测试目录、OpenSpec Change 历史和登记说明可以保留已替换条目的标记。取消的条目更新为 `dropped`。根 pytest 检查未登记标记、开放条目跟进信息、已替换标记残留及样例路径。扫描覆盖仓库文本文件，排除 Git 元数据、依赖目录、虚拟环境、二进制及 Git 忽略的根 `var/` 本地运行数据。Edge 与 Workbench 使用同一标记与登记表。
 
 界面或报告展示 `provenance.kind = mock` 的结果须标出“Mock / 非真实分析”及对应登记 ID。里程碑评审和归档时核对开放条目数量及负责人。 [Notion 跟进卡](https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde)
+
+## 自由泳登记补充
+
+当前登记以 profiles.json 为准。mock.synthetic@1 仅供测试。freestyle.basic@1 要求封闭参数 `{"stroke":"freestyle","view":"side"}`，来源 engine，构建前缀 freestyle-，诊断置信度低于 0.80 须 needs_review。等于或超过阈值也不代替人工确认、教练复核和发布授权。
+
+| 指标键 | 单位 | 口径 |
+| --- | --- | --- |
+| freestyle.cycle_rate | {cycle}.min-1 | 同侧腕相对肩纵向峰，60000 除以周期间隔毫秒中位数 |
+| freestyle.left_elbow_mean、freestyle.right_elbow_mean | deg | 肩肘腕二维内角全程有效帧均值 |
+| freestyle.left_knee_mean、freestyle.right_knee_mean | deg | 髋膝踝二维内角全程有效帧均值 |
+| freestyle.speed、freestyle.stroke_length | m.s-1、m | 免标定 unavailable，原因 uncalibrated，不带值 |
+
+七个键各出现一次。near-valid-v1 取有效点比例较高一侧为近侧，持平待复核。远侧角度可选，无法计算时保留键、单位及 unavailable 原因，不单独触发 degraded。Edge 提交单路拼接侧视视频，single_media，role 可为 stitched_side。
+
+MOCK(AG-M12) examples 中带 freestyle 的文件均为结构测试数据，engine 用于校验正式来源约束，禁止提交或发布。不代表真实报告已生成。
