@@ -378,7 +378,9 @@ def patch_session(
             row.completed_at = now
         else:  # cancelled：同一事务内收口未完成上传与其 pending 资产
             from .media_transfer import cancel_session_uploads
+            from .task_control import cancel_for_session
             cancel_session_uploads(db, row, now)
+            cancel_for_session(db, row, now)
             row.status = "cancelled"
             row.cancelled_at = now
         changed = True
@@ -894,16 +896,28 @@ def create_edge_upload_intent(
     idempotency_header: Annotated[str, Header(alias="Idempotency-Key")],
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ):
-    from .media_transfer import end_sync_upload
+    from .media_transfer import _lock_transfer, _terminalize_locked, _sync_for_upload
 
     node, credential = get_edge_identity_unlocked(db, authorization, server_now(request))
     session = _lock_intent_session(db, node.tenant_id, node.site_id, session_id)
     sync = _sync_request_or_404(db, session, payload.media_sync_request_id)
-    now = server_now(request)
-    node, _ = lock_edge_identity(db, node.id, credential.id, now)
+    # 父锁保护同一采集的绑定发现。重放和过期收口都先锁完整媒体链，再锁节点。
+    bound = None
+    pending = []
+    if sync.upload_session_id:
+        bound = _lock_transfer(db, node.tenant_id, node.site_id, sync.upload_session_id)
+    else:
+        for candidate in sorted(capture_open_uploads(db, sync), key=lambda row: row.id):
+            locked = _lock_transfer(db, node.tenant_id, node.site_id, candidate.id)
+            if locked:
+                pending.append(locked)
+    node, credential = lock_edge_identity(db, node.id, credential.id, server_now(request))
     if sync.target_edge_node_id != node.id:
         fail(404, "sync_request_not_found", "媒体同步请求不存在或无访问权限")
     device = target_device(db, session, node.id, str(payload.device_id), require_active=False)
+    now = server_now(request)
+    if as_utc(credential.expires_at) <= now:
+        fail(401, "edge_unauthorized", "节点凭据到期")
     if sync.target_device_id != device.id or sync.capture_id != str(payload.capture_id):
         fail(409, "sync_request_mismatch", "采集标识或来源设备与请求不符")
     if expire_request(sync, now):
@@ -925,9 +939,10 @@ def create_edge_upload_intent(
         if (sync.intent_digest != digest or sync.expected_sha256 != payload.expected_sha256
                 or sync.expected_size_bytes != payload.expected_size_bytes):
             fail(409, "sync_request_mismatch", "上传参数与已绑定的意图不符")
-        upload = lock_upload(db, node.tenant_id, node.site_id, sync.upload_session_id)
-        asset = db.get(VideoAsset, sync.asset_id)
-        error = transfer_binding_error(sync, upload, asset, now, allow_completed=True) if upload and asset else "sync_request_mismatch"
+        if not bound or bound[2].id != sync.asset_id:
+            fail(409, "sync_request_mismatch", "上传绑定与媒体同步请求不符")
+        _, upload, asset, _ = bound
+        error = transfer_binding_error(sync, upload, asset, now, allow_completed=True)
         if error:
             fail(409, error, "上传绑定与媒体同步请求不符")
         if not existing:
@@ -941,10 +956,13 @@ def create_edge_upload_intent(
     if sync.status == "fulfilled" or reuse_ready_asset(db, sync, now):
         db.commit()
         fail(409, "sync_request_fulfilled", "请求已通过现有资产履约")
-    for open_upload in capture_open_uploads(db, sync):
+    for _, open_upload, asset, obj in pending:
         if as_utc(open_upload.expires_at) > now:
             fail(409, "capture_upload_in_progress", "同一采集已有未终结的传输")
-        end_sync_upload(db, session, open_upload.id, "upload_expired", now)
+        previous = _sync_for_upload(db, open_upload)
+        if previous:
+            expire_request(previous, now)
+        _terminalize_locked(db, open_upload, asset, obj, "upload_expired", now)
     return _create_intent(
         db, request=request, tenant_id=node.tenant_id, site_id=node.site_id, session=session,
         payload=payload, origin="edge", initiator_edge_node_id=node.id,
@@ -953,16 +971,16 @@ def create_edge_upload_intent(
     )
 
 
-def _edge_upload(db: Session, node, upload_id: str) -> UploadSession:
-    candidate = get_upload(db, node.tenant_id, node.site_id, UUID(upload_id))
-    if candidate.initiator_edge_node_id != node.id:
-        fail(404, "upload_session_not_found", "上传会话不存在或无访问权限")
-    locked = lock_session_upload(db, node.tenant_id, node.site_id, upload_id)
-    if not locked:
-        fail(404, "upload_session_not_found", "上传会话不存在或无访问权限")
-    _, upload = locked
-    if upload.initiator_edge_node_id != node.id:
-        fail(404, "upload_session_not_found", "上传会话不存在或无访问权限")
+def _edge_upload(db, request, authorization, upload_id, *, abort=False):
+    from .media_transfer import _edge_transfer, _terminalize_locked
+
+    node, credential = get_edge_identity_unlocked(db, authorization, server_now(request))
+    _, upload, asset, obj, now, _ = _edge_transfer(db, node, credential, upload_id, request)
+    expired = as_utc(upload.expires_at) <= now
+    if expired or abort:
+        reason = "upload_expired" if expired else "upload_aborted"
+        if _terminalize_locked(db, upload, asset, obj, reason, now):
+            db.commit()
     return upload
 
 
@@ -971,12 +989,8 @@ def read_edge_upload_session(
     upload_session_id: UUID, request: Request, db: DB,
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ):
-    now = server_now(request)
-    node, credential = get_edge_identity_unlocked(db, authorization, now)
-    upload = _edge_upload(db, node, str(upload_session_id))
-    lock_edge_identity(db, node.id, credential.id, server_now(request))
-    _materialize_expiry(db, upload, now)
-    return upload_read(_edge_upload(db, node, str(upload_session_id)), db)
+    upload = _edge_upload(db, request, authorization, upload_session_id)
+    return upload_read(upload, db)
 
 
 @router.post("/edge/upload-sessions/{upload_session_id}/abort", status_code=204)
@@ -984,15 +998,5 @@ def abort_edge_upload_session(
     upload_session_id: UUID, request: Request, db: DB,
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ):
-    now = server_now(request)
-    node, credential = get_edge_identity_unlocked(db, authorization, now)
-    upload = _edge_upload(db, node, str(upload_session_id))
-    lock_edge_identity(db, node.id, credential.id, server_now(request))
-    if _materialize_expiry(db, upload, now):
-        return Response(status_code=204)
-    if upload.status not in {"uploading", "completing"}:
-        db.rollback()
-        return Response(status_code=204)
-    from .media_transfer import abort_existing_upload
-    abort_existing_upload(db, upload, now)
+    _edge_upload(db, request, authorization, upload_session_id, abort=True)
     return Response(status_code=204)

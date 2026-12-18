@@ -84,6 +84,13 @@ def verify_upgrade(url):
                 assert after[table] == row, table
             if engine.dialect.name == "sqlite":
                 assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+        command.upgrade(config, "head")
+        with engine.connect() as conn:
+            assert conn.scalar(text("SELECT count(*) FROM training_tasks")) == 0
+            assert conn.scalar(text("SELECT count(*) FROM training_sessions")) > 0
+            restored = history(conn)
+            assert restored["video_assets"].pop("source_capture_id") is None
+            assert restored == before
     finally:
         engine.dispose()
 
@@ -122,7 +129,7 @@ def test_postgresql_sync_downgrade_refuses_history(pg_databases, blocker):
             command.downgrade(alembic_config(url), TRANSFER)
         assert f"{blocker}=1" in str(error.value)
         with engine.connect() as conn:
-            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == SYNC
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "20261218_0006"
             assert conn.scalar(text("SELECT count(*) FROM media_sync_requests")) == int(blocker == "media_sync_requests")
             assert conn.scalar(text("SELECT count(source_capture_id) FROM video_assets")) == int(blocker != "media_sync_requests")
     finally:

@@ -3044,6 +3044,366 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/training-tasks": {
+      "post": {
+        "summary": "Assign",
+        "operationId": "assign_api_v1_tenants__tenant_id__sites__site_id__training_tasks_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Site Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Assign"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/training-tasks/{task_id}/cancel": {
+      "post": {
+        "summary": "Cancel",
+        "operationId": "cancel_api_v1_tenants__tenant_id__sites__site_id__training_tasks__task_id__cancel_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Site Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Cancel"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelReceipt"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/edge/sync/commands": {
+      "get": {
+        "summary": "Commands",
+        "operationId": "commands_api_v1_edge_sync_commands_get",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "After"
+            }
+          },
+          {
+            "name": "through",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9007199254740991,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Through"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/edge/sync/command-acks": {
+      "post": {
+        "summary": "Acknowledge",
+        "operationId": "acknowledge_api_v1_edge_sync_command_acks_post",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Ack"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Watermark"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/edge/sync/reconcile": {
+      "get": {
+        "summary": "Reconcile",
+        "operationId": "reconcile_api_v1_edge_sync_reconcile_get",
+        "parameters": [
+          {
+            "name": "assignment_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Assignment Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AssignmentView"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NodeView"
+                    }
+                  ],
+                  "title": "Response Reconcile Api V1 Edge Sync Reconcile Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/upload-sessions/{upload_session_id}/part-urls": {
       "post": {
         "summary": "User Part Urls",
@@ -3825,6 +4185,22 @@
   },
   "components": {
     "schemas": {
+      "Ack": {
+        "properties": {
+          "through": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Through"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "through"
+        ],
+        "title": "Ack"
+      },
       "AssetRead": {
         "properties": {
           "id": {
@@ -4154,6 +4530,173 @@
         ],
         "title": "AssetRead"
       },
+      "Assign": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Session Id"
+          },
+          "edge_node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Edge Node Id"
+          },
+          "work_kind": {
+            "type": "string",
+            "const": "capture_demo",
+            "title": "Work Kind"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session_id",
+          "edge_node_id",
+          "work_kind"
+        ],
+        "title": "Assign"
+      },
+      "AssignedPayload": {
+        "properties": {
+          "work_kind": {
+            "type": "string",
+            "const": "capture_demo",
+            "title": "Work Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "work_kind"
+        ],
+        "title": "AssignedPayload"
+      },
+      "AssignmentView": {
+        "properties": {
+          "acked_through": {
+            "type": "integer",
+            "title": "Acked Through"
+          },
+          "command_head": {
+            "type": "integer",
+            "title": "Command Head"
+          },
+          "assignment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assignment Id"
+          },
+          "next_edge_seq": {
+            "type": "integer",
+            "title": "Next Edge Seq"
+          },
+          "task_version": {
+            "type": "integer",
+            "title": "Task Version"
+          },
+          "projection_revision": {
+            "type": "integer",
+            "title": "Projection Revision"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "acked_through",
+          "command_head",
+          "assignment_id",
+          "next_edge_seq",
+          "task_version",
+          "projection_revision",
+          "status"
+        ],
+        "title": "AssignmentView"
+      },
+      "Cancel": {
+        "properties": {
+          "expected_task_version": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 1.0,
+            "title": "Expected Task Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_task_version"
+        ],
+        "title": "Cancel"
+      },
+      "CancelReceipt": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Task Id"
+          },
+          "assignment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assignment Id"
+          },
+          "task_version": {
+            "type": "integer",
+            "title": "Task Version"
+          },
+          "sequence": {
+            "type": "integer",
+            "title": "Sequence"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "cancelled_at": {
+            "type": "string",
+            "title": "Cancelled At"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "operator_cancelled",
+              "session_cancelled"
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "assignment_id",
+          "task_version",
+          "sequence",
+          "status",
+          "cancelled_at",
+          "reason"
+        ],
+        "title": "CancelReceipt"
+      },
+      "CancelledPayload": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "operator_cancelled",
+              "session_cancelled"
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "CancelledPayload"
+      },
       "CaptureMetadata": {
         "properties": {
           "device_capture_started_at_raw": {
@@ -4302,6 +4845,128 @@
           "video_timebase_kind"
         ],
         "title": "CaptureMetadata"
+      },
+      "CommandEnvelope": {
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event Id"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "training_task.assigned",
+              "training_task.cancelled"
+            ],
+            "title": "Type"
+          },
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version"
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Tenant Id"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Site Id"
+          },
+          "edge_node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Edge Node Id"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Session Id"
+          },
+          "task_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Task Id"
+          },
+          "assignment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assignment Id"
+          },
+          "task_version": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Task Version"
+          },
+          "sequence": {
+            "type": "integer",
+            "title": "Sequence"
+          },
+          "occurred_at": {
+            "type": "string",
+            "title": "Occurred At"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssignedPayload"
+              },
+              {
+                "$ref": "#/components/schemas/CancelledPayload"
+              }
+            ],
+            "title": "Payload"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id",
+          "type",
+          "schema_version",
+          "tenant_id",
+          "site_id",
+          "edge_node_id",
+          "session_id",
+          "task_id",
+          "assignment_id",
+          "task_version",
+          "sequence",
+          "occurred_at",
+          "payload"
+        ],
+        "title": "CommandEnvelope"
+      },
+      "CommandPage": {
+        "properties": {
+          "commands": {
+            "items": {
+              "$ref": "#/components/schemas/CommandEnvelope"
+            },
+            "type": "array",
+            "title": "Commands"
+          },
+          "through": {
+            "type": "integer",
+            "title": "Through"
+          },
+          "next_after": {
+            "type": "integer",
+            "title": "Next After"
+          }
+        },
+        "type": "object",
+        "required": [
+          "commands",
+          "through",
+          "next_after"
+        ],
+        "title": "CommandPage"
       },
       "CompletePart": {
         "properties": {
@@ -5284,6 +5949,24 @@
         ],
         "title": "MemberRole"
       },
+      "NodeView": {
+        "properties": {
+          "acked_through": {
+            "type": "integer",
+            "title": "Acked Through"
+          },
+          "command_head": {
+            "type": "integer",
+            "title": "Command Head"
+          }
+        },
+        "type": "object",
+        "required": [
+          "acked_through",
+          "command_head"
+        ],
+        "title": "NodeView"
+      },
       "Page": {
         "properties": {
           "items": {
@@ -5349,6 +6032,41 @@
           "part_numbers"
         ],
         "title": "PartURLsRequest"
+      },
+      "Receipt": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Task Id"
+          },
+          "assignment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assignment Id"
+          },
+          "task_version": {
+            "type": "integer",
+            "title": "Task Version"
+          },
+          "sequence": {
+            "type": "integer",
+            "title": "Sequence"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "assignment_id",
+          "task_version",
+          "sequence",
+          "status"
+        ],
+        "title": "Receipt"
       },
       "Registration": {
         "properties": {
@@ -5944,6 +6662,19 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "Watermark": {
+        "properties": {
+          "acked_through": {
+            "type": "integer",
+            "title": "Acked Through"
+          }
+        },
+        "type": "object",
+        "required": [
+          "acked_through"
+        ],
+        "title": "Watermark"
       }
     },
     "securitySchemes": {

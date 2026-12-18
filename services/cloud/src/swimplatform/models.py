@@ -969,3 +969,68 @@ class AssetReadGrant(Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_by_user_id: Mapped[str | None] = mapped_column(String(36))
+
+
+class TrainingTask(Base):
+    """v1 的分配和任务一对一，终态保留分配身份。"""
+    __tablename__ = "training_tasks"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "site_id", "session_id", name="uq_task_session"),
+        UniqueConstraint("edge_node_id", "id", name="uq_task_node"),
+        ForeignKeyConstraint(["tenant_id", "site_id", "session_id"],
+                             ["training_sessions.tenant_id", "training_sessions.site_id", "training_sessions.id"]),
+        ForeignKeyConstraint(["tenant_id", "site_id", "edge_node_id"],
+                             ["edge_nodes.tenant_id", "edge_nodes.site_id", "edge_nodes.id"]),
+        CheckConstraint("status in ('assigned','accepted','completed','failed','cancelled')"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    assignment_id: Mapped[str] = mapped_column(String(36), unique=True, default=uid)
+    tenant_id: Mapped[str] = mapped_column(String(36))
+    site_id: Mapped[str] = mapped_column(String(36))
+    session_id: Mapped[str] = mapped_column(String(36))
+    edge_node_id: Mapped[str] = mapped_column(String(36))
+    status: Mapped[str] = mapped_column(String(16), default="assigned")
+
+    @property
+    def task_version(self):
+        return 2 if self.status == "cancelled" else 1
+
+
+class CommandStream(Base):
+    __tablename__ = "command_streams"
+    __table_args__ = (CheckConstraint("acked >= 0 AND acked <= head AND head <= 9007199254740991"),)
+    node_id: Mapped[str] = mapped_column(ForeignKey("edge_nodes.id"), primary_key=True)
+    head: Mapped[int] = mapped_column(BigInteger, default=0)
+    acked: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class TaskCommand(Base):
+    __tablename__ = "task_commands"
+    __table_args__ = (
+        ForeignKeyConstraint(["node_id", "task_id"], ["training_tasks.edge_node_id", "training_tasks.id"]),
+        UniqueConstraint("task_id", "version", name="uq_task_command_version"),
+        CheckConstraint("version IN (1,2) AND sequence BETWEEN 1 AND 9007199254740991"),
+    )
+    node_id: Mapped[str] = mapped_column(ForeignKey("command_streams.node_id"), primary_key=True)
+    sequence: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    task_id: Mapped[str] = mapped_column(String(36))
+    version: Mapped[int] = mapped_column(Integer)
+    event_id: Mapped[str] = mapped_column(String(36), unique=True)
+    envelope: Mapped[dict] = mapped_column(JSON)
+
+
+class ControlReceipt(Base):
+    __tablename__ = "control_receipts"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "site_id", "session_id"],
+                             ["training_tasks.tenant_id", "training_tasks.site_id", "training_tasks.session_id"]),
+        CheckConstraint("operation IN ('assign','cancel')"),
+    )
+    tenant_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    site_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    operation: Mapped[str] = mapped_column(String(8), primary_key=True)
+    key_digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(36))
+    request_digest: Mapped[str] = mapped_column(String(64))
+    result: Mapped[dict] = mapped_column(JSON)
