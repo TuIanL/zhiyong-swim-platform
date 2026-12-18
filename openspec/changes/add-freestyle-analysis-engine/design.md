@@ -14,13 +14,54 @@ TuIan 维护统一分析引擎，断网可执行。杆式水上、水下同步�
 
 ### 给模型提供方的接入说明
 
-第一份交付为独立的 `docs/contracts/pose-adapter-v1.md` 和可离线运行的一致性夹具。提供方只实现两个操作，不需要了解 Worker、任务或报告。
+第一份交付为独立的 `docs/contracts/pose-adapter-v1.md` 和离线一致性夹具。RTMO-l 仅用于先跑通管线。后续整体换成同学用标注数据训练的专门模型时，只需新写一个适配器并修改配置。点位方案不同时随适配器提供版本化映射，Profile、指标、报告和 Worker 调用均保持不变。
 
-1. `describe()` 返回接口版本、模型名与版本、实际加载权重文件 SHA-256（64 位小写十六进制）、关键点方案及顺序、预处理版本、运行库及版本、执行提供程序、设备与精度。声明所需系统、依赖和内存条件。装载前校验文件摘要，实际环境随运行留档。
-2. `infer(frames)` 接收非空有序帧批次，单帧也可调用。每帧含零基源帧号、相对视频起点的显示时间戳 t_ms、width、height 和已按显示方向解码的 RGB uint8 H×W×3。片段按帧批次送入，批次间沿用原时间轴，不用采样序号推算时间。
-3. 等长同序返回帧号、t_ms、方案 ID 和 persons 数组。无人返回空数组，多人全部返回，各人含帧内唯一序号和定长 points。COCO-17 依次为鼻、左右眼、左右耳、左右肩、左右肘、左右腕、左右髋、左右膝、左右踝，每对先人体左侧。其他方案须附版本化映射，无法对应的点显式缺失。
-4. 点为 `{x,y,confidence,missing}`。坐标为原显示帧像素，左上原点，向右、向下为正，适配器逆转缩放和补边。非缺失坐标须有限，置信度在 [0,1]。无预测时坐标为 null，missing 为 true，置信度无输出可为 null。有预测即保留原值和缺失标志，低分与越界另作质量标志。禁止补零、交换左右、在原数组上平滑或只返回最佳人。
-5. 用已知几何和时间戳夹具检查逆变换、空帧、多人、缺点、左右顺序和跨批次一致性。漏帧、非有限值、未知映射、摘要不符或推理异常终止执行并返回脱敏 engine_error，不能伪装成无人。
+#### Python 接口与加载
+
+```python
+from pathlib import Path
+from typing import Protocol, TypedDict
+import numpy as np
+
+class Frame(TypedDict):
+    frame_index: int
+    t_ms: int
+    width: int
+    height: int
+    rgb: np.ndarray
+
+class PoseAdapterV1(Protocol):
+    def __init__(self, *, weights_path: Path) -> None: ...
+    def describe(self) -> dict[str, object]: ...
+    def reset(self) -> None: ...
+    def infer(self, frames: list[Frame]) -> list[dict[str, object]]: ...
+```
+
+推荐由部署方在可信本机配置指定 `pose_adapter = "module:Class"`、`weights_path` 和预期 `weights_sha256`。引擎导入已安装模块，按类名取类，核验文件摘要后以关键字参数构造实例，再比对 describe 声明。权重身份只认 SHA-256，路径不进入任务、报告或日志。禁止从任务参数动态导入代码。
+
+每次运行独占实例，允许同一运行跨批次保留时序或跟踪状态。引擎在每次运行开始和每次检查点恢复时调用 `reset()`，清空历史、跟踪及回放游标，无状态模型实现空操作。恢复时从头按原批次顺序重放到已提交位置以重建状态，丢弃重放输出，再继续推进，避免重复累计。
+
+#### 输入与返回字段
+
+`infer` 接收非空、按显示顺序排列的帧列表，单帧也装入列表。`frame_index` 为零基源帧号，`t_ms` 为相对视频起点的非负整数毫秒显示时间戳，跨批次沿用原时间轴。`rgb` 为已按显示方向解码的 C 连续 `numpy.ndarray`，形状 H×W×3 与 height、width 一致，dtype 为 uint8，通道顺序 RGB。输入只读，原帧仅供本地调用。
+
+两个数据返回方法均使用可直接 JSON 序列化的 Python 字典（infer 返回字典列表），不得返回 NumPy 标量、数组、NaN 或无穷值。除注明可选外，字段必填。
+
+| 对象 | 字段与约束 |
+| --- | --- |
+| describe 版本与身份 | `pose_adapter_version: 1`（整数）、`model_name`、`model_version`、`weights_sha256`（64 位小写十六进制）、`preprocess_version`，后四项为字符串 |
+| describe 点位 | `keypoint_schema` 为方案字符串，`keypoint_names` 为按输出顺序排列的名称字符串数组。非 COCO-17 另交 `mapping_version` 字符串和 `coco17_indices`，后者按 COCO-17 顺序列 17 个零基源索引，无法对应填 null |
+| describe 环境 | `runtime` 对象含字符串 `name`、`version`、`provider`、`device`、`precision`、`os`，`dependencies` 为依赖名到版本字符串的字典，`min_memory_mb` 为正整数 |
+| infer 每帧 | `frame_index`、`t_ms` 原样返回，`keypoint_schema` 与 describe 一致，`persons` 为全部人员数组，无人用空数组。结果与输入等长同序 |
+| persons 每人 | `person_index` 为帧内唯一非负整数，`points` 按 keypoint_names 顺序等长排列，保留原方案数据，另映射为 COCO-17 |
+| persons 可选项 | `bbox` 为原图像素 [x,y,w,h]，左上角加正宽高，`person_score` 为 [0,1] 数值，`track_id` 为运行内跟踪标识字符串。无跟踪返回 null，省略的可选项按 null 处理。引擎留档，选人和计算不依赖这三项 |
+| points 每点 | `x`、`y` 为原图像素数值，`confidence` 为 [0,1] 数值，`missing` 为布尔值。无预测时 missing 为 true，坐标均为 null，无分数可填 null。有预测则保留原值和缺失标记 |
+
+COCO-17 依次为鼻、左右眼、左右耳、左右肩、左右肘、左右腕、左右髋、左右膝、左右踝，每对先人体左侧。原图左上为原点，向右、向下为正。适配器逆转缩放和补边。低分、越界另记质量标志，禁止补零、交换左右或原地平滑。版本不支持、摘要不符、漏帧、非有限值、映射非法或推理异常均返回脱敏 engine_error，不得伪装成无人。
+
+#### 离线交换与回放
+
+提供方可先交 UTF-8 `predictions.jsonl` 和配套 `describe.json`，后者与 describe 返回完全一致。每行是 infer 返回列表中的一个完整帧对象，无数组外壳，无人帧也占一行。双方用同一视频摘要和采样帧清单核对来源与顺序。验证工具中的文件回放适配器按请求批次逐行读取，核对帧号、时间戳、方案与字段，拒绝缺行、错序、重复和尾部多余行。回放仅验证接口和下游计算，不证明实际模型加载或推理。正式运行只允许代码推理适配器，禁止选择回放或提交回放结果。
 
 临时实现采用 [冻结配置](../../../configs/public_pose_baseline.json) 的 RTMO-l Large，官方 Body7，`rtmo-l_16xb16-600e_body7-640x640-b37118ce_20231211`，ONNX Runtime，640×640。部署前离线准备 end2end.onnx，按配置中 onnx_file_sha256 校验，不在运行时下载。原始点、置信度与缺失按运行独立存为受控产物，派生平滑轨迹若启用须另记方法、版本与参数。
 
@@ -50,8 +91,8 @@ TuIan 维护统一分析引擎，断网可执行。杆式水上、水下同步�
 | 候选键（计算项待 Q2） | 单位 | 含义 |
 | --- | --- | --- |
 | freestyle.cycle_rate | {cycle}.min-1 | 同侧完整周期频率 |
-| freestyle.left_elbow_mean、freestyle.right_elbow_mean | deg | 分侧有效帧肘角均值 |
-| freestyle.left_knee_mean、freestyle.right_knee_mean | deg | 分侧有效帧膝角均值 |
+| freestyle.left_elbow_mean、freestyle.right_elbow_mean | deg | 分侧有效帧肘角均值，远侧可选 |
+| freestyle.left_knee_mean、freestyle.right_knee_mean | deg | 分侧有效帧膝角均值，远侧可选 |
 | freestyle.speed、freestyle.stroke_length | m.s-1、m | 均 unavailable，reason_code 为 uncalibrated，省略 value |
 
 建议在 v1 下新增独立 report-data.schema.json，封闭对象，复用 v1 类型。仅新 Profile 成功时要求 report_data_ref。先写 UTF-8 JSON 产物，按实际字节取 SHA-256，再生成含 artifact_id、sha256、report_schema_version 的引用，避免循环摘要。
@@ -74,14 +115,14 @@ Apply 先复核编号和登记再写活动标记。占位的是供应实现，�
 
 ## Risks / Trade-offs
 
-拼接缝、反光和侧面遮挡可产生假峰与左右错配，需保留证据供复核。没有授权真值时只报告可用率、样本量及未评估原因。CI 验证逻辑及契约，现场硬件实测补充耗时。授权样例、模型文件与目标机可用性影响验收，缺项不得记为通过。
+拼接画面的识别效果由后续专门模型解决，本次 RTMO 仅跑通管线，不做真实样例识别效果探针，也不增加水下单路兜底任务。没有授权真值时只报告可用率、样本量及未评估原因。CI 不下载权重，仓库不提交权重，使用按任务 1.3 登记的假适配器跑全链路，真实 RTMO 推理仅在本机或目标机运行并留档，不作为 CI 必过项。授权样例、模型文件与目标机可用性影响验收，缺项不得记为通过。
 
 ## 待负责人决定
 
 以下全部未批准。选项改变时先修订受影响的 Delta、样例和估时。
 
 - **Q1 包位置与隔离**。A 独立 Python 包 services/analysis-engine，独立虚拟环境、锁文件、CPU CI job，依赖 PyAV、NumPy、ONNX Runtime、jsonschema。B 独立发行的内部库由 Edge 环境安装。推荐 A，减少视频及推理依赖冲突，两者均不改变 Cloud 依赖。
-- **Q2 指标口径**。A 分左右肘（肩肘腕）、膝（髋膝踝）取二维内角 0–180°，剔除缺点和零长度向量，全程有效帧均值。以同侧腕相对肩的纵向轨迹找重复峰，按显著度及最小峰距去噪，取有效周期最多的一侧，至少两个完整间隔，60000 除以间隔毫秒中位数。B 增肩、髋并按周期统计极值，用双臂交替入水事件计单次划手频率。推荐 A，易用几何夹具复核，避免单双臂倍数混淆。峰参数随规则版本登记。
+- **Q2 指标口径**。A 分左右肘（肩肘腕）、膝（髋膝踝）取二维内角 0–180°，剔除缺点和零长度向量，全程有效帧均值。以同侧腕相对肩的纵向轨迹找重复峰，按显著度及最小峰距去噪，取有效周期最多的一侧，至少两个完整间隔，60000 除以间隔毫秒中位数。B 增肩、髋并按周期统计极值，用双臂交替入水事件计单次划手频率。推荐 A，易用几何夹具复核，避免单双臂倍数混淆。峰参数随规则版本登记。建议将易受遮挡的远侧肘、膝角度列为可选项，缺失时标 unavailable 并带原因码，不单独触发 degraded。近侧判定方法待 Apply 时结合新模型确定。
 - **Q3 拼接边界与声明**。A Edge 拼接后交一路视频，single_media，role 可标 stitched_side，原双机证据由 Edge 留存。B 两路由引擎拼接，按证据用 declared 或 verified，每路带 role、view_label，快照带 alignment_evidence_ref。推荐 A，符合现有分工。单文件不能声明多媒体对齐，unaligned 不推导同步。B 需重新评估工作量。
 - **Q4 AG-M01**。A 保留 mock.synthetic@1 仅供测试，与业务 Profile 并存。B 分阶段下线，迁移消费者和历史夹具，删除须升主版本。推荐 A，保留回归覆盖和禁止发布约束。
 - **Q5 主机与耗时**。A 有可用 GPU 时验证加速提供程序。B 纯 CPU 离线批处理。硬件待核实，推荐先保证 B。估时约为启动及解码汇总时间加视频秒数 × 每秒采样数 × 单帧推理时间。假设每帧 200 ms，60 秒视频每秒采 10 帧，仅推理约 120 秒，非实测。先在目标机预热计时，再决定是否降低采样率或排队；记录实际采样，周期证据不足则降级，禁止静默换模型。
