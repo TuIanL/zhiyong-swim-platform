@@ -146,6 +146,11 @@ def test_first_intent_locks_fingerprint_and_replays_same_pair(client, app, seede
     assert read["expected_sha256"] == SHA and read["expected_size_bytes"] == 4096
     assert read["upload_session_id"] == first.json()["upload_session"]["id"]
 
+    conflict = edge_intent(client, token, session["id"], device["id"], key="edge-lock-1",
+                           sync=request, expected_size_bytes=8192)
+    assert conflict.status_code == 409 and conflict.json()["detail"]["code"] == "idempotency_conflict"
+    assert first.json()["asset"]["id"] not in conflict.text
+    assert first.json()["upload_session"]["id"] not in conflict.text
     # 同参换键重放复用同一对记录。
     replay = edge_intent(client, token, session["id"], device["id"], key="edge-lock-2", sync=request)
     assert replay.status_code == 201, replay.text
@@ -158,6 +163,8 @@ def test_first_intent_locks_fingerprint_and_replays_same_pair(client, app, seede
                           expected_size_bytes=8192)
     assert resized.status_code == 409
     after = client.get(requests_url(org, session) + f"/{request['id']}", headers=org["oh"]).json()
+    assert after["asset_id"] == first.json()["asset"]["id"]
+    assert after["upload_session_id"] == first.json()["upload_session"]["id"]
     assert after["expected_sha256"] == SHA and after["expected_size_bytes"] == 4096
     assert count(app, UploadSession) == 1
 
@@ -198,6 +205,10 @@ def test_revoking_bound_request_fails_open_upload(client, app, seeded_account):
     assert created.status_code == 201, created.text
     revoked = client.post(requests_url(org, session) + f"/{request['id']}/revoke", headers=org["oh"])
     assert revoked.json()["status"] == "revoked"
+    replay = edge_intent(client, token, session["id"], device["id"], key="edge-revoke-open-1", sync=request)
+    assert replay.status_code == 409 and replay.json()["detail"]["code"] == "sync_request_inactive"
+    assert created.json()["upload_session"]["id"] not in replay.text
+    assert created.json()["asset"]["id"] not in replay.text
     upload = client.get(f"/api/v1/edge/upload-sessions/{created.json()['upload_session']['id']}",
                         headers={"Authorization": f"Bearer {token}"})
     assert upload.status_code == 200
@@ -219,8 +230,12 @@ def test_same_capture_allows_only_one_open_transfer(client, app, seeded_account)
 
     # ready 复用在隔离 RustFS 用例 test_sync_request_reuses_ready_edge_asset 中以真实 M3 提交验证。
     distinct = sync_request(client, org["oh"], org["base"], session["id"], node["id"], device["id"])
-    assert edge_intent(client, token, session["id"], device["id"], key="edge-capture-3",
-                       sync=distinct).status_code == 201
+    independent = edge_intent(client, token, session["id"], device["id"], key="edge-capture-3", sync=distinct)
+    assert independent.status_code == 201
+    assert independent.json()["asset"]["source_capture_id"] == distinct["capture_id"] != capture
+    assert independent.json()["upload_session"]["expected_sha256"] == opened.json()["upload_session"]["expected_sha256"]
+    for resource in ("asset", "upload_session"):
+        assert independent.json()[resource]["id"] != opened.json()[resource]["id"]
 
 
 def test_request_does_not_grant_media_read(client, app, seeded_account):
@@ -342,3 +357,173 @@ def test_resign_refuses_when_locked_fingerprint_drifts(client, app, seeded_accou
     with app.state.sessions() as db:
         assert db.get(UploadSession, upload_id).status == "uploading"
         assert db.get(MediaSyncRequest, request["id"]).status == "requested"
+
+
+def test_cloud_openapi_snapshot(app):
+    import json
+    from swimplatform.config import ROOT
+
+    assert app.openapi() == json.loads((ROOT / "docs/contracts/openapi.json").read_text())
+
+
+def test_sync_persistence_constraints(client, app, seeded_account):
+    from sqlalchemy import update
+    from sqlalchemy.exc import IntegrityError
+    from test_media_foundation import create_intent
+
+    org, node, token, device, session = scope(client, seeded_account)
+    other, _ = activate_node(client, org["oh"], org["base"], name="other", key="other-node")
+    request = sync_request(client, org["oh"], org["base"], session["id"], node["id"], device["id"])
+    target = update(MediaSyncRequest).where(MediaSyncRequest.id == request["id"])
+    with app.state.sessions() as db:
+        row = db.get(MediaSyncRequest, request["id"])
+        assert (row.expected_sha256, row.expected_size_bytes, row.asset_id, row.upload_session_id) == (None,) * 4
+        assert row.requested_by_user_id == org["owner"]["id"]
+        start = row.created_at
+
+    def rejects(name, statement=target, **changes):
+        with app.state.sessions() as db, pytest.raises(IntegrityError) as caught:
+            db.execute(statement.values(**changes))
+        error = caught.value.orig
+        if name == "requested_by_user_id":
+            assert name in str(error)
+        elif app.state.engine.dialect.name == "postgresql":
+            assert error.diag.constraint_name == name
+        elif name.startswith("fk_"):
+            assert "FOREIGN KEY constraint failed" in str(error)
+        elif name == "uq_media_sync_upload":
+            assert "UNIQUE constraint failed: media_sync_requests.upload_session_id" in str(error)
+        else:
+            assert name in str(error)
+
+    rejects("ck_media_sync_purpose", purpose="invalid")
+    rejects("ck_media_sync_status", status="unknown", terminal_at=start)
+    rejects("ck_media_sync_status", terminal_at=start)
+    for status in ("expired", "revoked", "fulfilled"):
+        rejects("ck_media_sync_status", status=status)
+    rejects("ck_media_sync_status", status="fulfilled", terminal_at=start)
+    rejects("ck_media_sync_times", expires_at=start)
+    rejects("ck_media_sync_times", status="revoked", terminal_at=start - timedelta(seconds=1))
+    rejects("requested_by_user_id", requested_by_user_id=None)
+    rejects("fk_media_sync_requester", requested_by_user_id=str(uuid4()))
+    # 父资源真实存在，但不属于请求所在场馆或机构。
+    for tenant_id, slug in ((org["tenant"]["id"], "other-site"), (None, "other-tenant")):
+        if not tenant_id:
+            tenant_id = client.post("/api/v1/tenants", headers=org["oh"],
+                                    json={"name": "Elsewhere", "slug": slug}).json()["id"]
+        sites = f"/api/v1/tenants/{tenant_id}/sites"
+        site_id = client.post(sites, headers=org["oh"], json={"name": "Elsewhere"}).json()["id"]
+        base = f"{sites}/{site_id}"
+        foreign = make_session(client, {"base": base, "ch": org["oh"]}, key=f"session-{slug}")
+        foreign_node, _ = activate_node(client, org["oh"], base, key=f"node-{slug}")
+        foreign_device = make_device(client, org["oh"], base, foreign_node["id"], key=f"device-{slug}")
+        rejects("fk_media_sync_session", session_id=foreign["id"])
+        rejects("fk_media_sync_device", target_edge_node_id=foreign_node["id"],
+                target_device_id=foreign_device["id"])
+    rejects("fk_media_sync_device", target_edge_node_id=other["id"])
+    rejects("fk_media_sync_device", target_device_id=str(uuid4()))
+    rejects("ck_media_sync_fingerprint", expected_sha256=SHA)
+    rejects("ck_media_sync_fingerprint", expected_size_bytes=4096)
+    rejects("ck_media_sync_fingerprint", expected_sha256=SHA, expected_size_bytes=4096)
+    rejects("ck_media_sync_intent", intent_digest=SHA)
+
+    sibling = make_session(client, org, key="second-session")
+    manual = create_intent(client, org, sibling["id"]).json()
+    manual_id = manual["asset"]["id"]
+    rejects("ck_video_assets_capture_origin", update(VideoAsset).where(VideoAsset.id == manual_id),
+            source_capture_id=request["capture_id"])
+    rejects("fk_media_sync_asset", asset_id=manual_id, expected_sha256=SHA, expected_size_bytes=2048)
+    pair = edge_intent(client, token, session["id"], device["id"], sync=request).json()
+    for sha, size in ((None, 4096), (SHA, None), (SHA.upper(), 4096), (SHA[:-1], 4096), (SHA, 0)):
+        rejects("ck_media_sync_fingerprint", expected_sha256=sha, expected_size_bytes=size)
+    rejects("ck_media_sync_intent", intent_digest=None)
+    rejects("ck_media_sync_intent", intent_digest="short")
+    rejects("fk_media_sync_upload", upload_session_id=manual["upload_session"]["id"])
+    second = sync_request(client, org["oh"], org["base"], session["id"], node["id"], device["id"])
+    rejects("uq_media_sync_upload", update(MediaSyncRequest).where(MediaSyncRequest.id == second["id"]),
+            asset_id=pair["asset"]["id"], upload_session_id=pair["upload_session"]["id"],
+            intent_digest=SHA, expected_sha256=SHA, expected_size_bytes=4096)
+
+
+def test_first_sync_intent_rollback_and_retry(client, app, seeded_account, monkeypatch):
+    from dataclasses import replace
+    from unittest.mock import Mock
+    from swimplatform import media
+    from swimplatform.models import IdempotencyRecord, MediaJob, MediaObject
+
+    org, node, token, device, session = scope(client, seeded_account)
+    request = sync_request(client, org["oh"], org["base"], session["id"], node["id"], device["id"])
+    app.state.settings = replace(app.state.settings, media_enabled=True)
+    provider = app.state.storage_provider = Mock()
+    before = count(app, IdempotencyRecord)
+    original = media._add_intent_record
+
+    def fail_after_flush(db, upload, key_digest, digest):
+        original(db, upload, key_digest, digest)
+        db.flush()
+        row = db.get(MediaSyncRequest, request["id"], populate_existing=True)
+        assert (row.asset_id, row.upload_session_id) == (upload.asset_id, upload.id)
+        assert (row.expected_sha256, row.expected_size_bytes, row.intent_digest) == (SHA, 4096, digest)
+        assert db.scalar(select(IdempotencyRecord.resource_id).where(
+            IdempotencyRecord.resource_id == upload.id)) == upload.id
+        raise RuntimeError("injected after sync flush")
+
+    def submit():
+        return edge_intent(client, token, session["id"], device["id"], key="atomic-sync", sync=request)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(media, "_add_intent_record", fail_after_flush)
+        with pytest.raises(RuntimeError, match="injected after sync flush"):
+            submit()
+    with app.state.sessions() as db:
+        row = db.get(MediaSyncRequest, request["id"])
+        assert row.status == "requested"
+        assert (row.asset_id, row.upload_session_id, row.intent_digest,
+                row.expected_sha256, row.expected_size_bytes) == (None,) * 5
+    assert count(app, IdempotencyRecord) == before
+    assert all(count(app, model) == 0 for model in (UploadSession, VideoAsset, MediaObject, MediaJob))
+    assert not provider.mock_calls
+    retry = submit()
+    assert retry.status_code == 201
+    pair = retry.json()
+    assert submit().json() == pair
+    with app.state.sessions() as db:
+        row = db.get(MediaSyncRequest, request["id"])
+        assert (row.asset_id, row.upload_session_id) == (pair["asset"]["id"], pair["upload_session"]["id"])
+        assert (row.expected_sha256, row.expected_size_bytes) == (SHA, 4096)
+        assert row.intent_digest == db.scalar(select(IdempotencyRecord.request_hash).where(
+            IdempotencyRecord.resource_id == row.upload_session_id))
+    assert count(app, IdempotencyRecord) == before + 1
+    assert count(app, UploadSession) == count(app, VideoAsset) == 1
+    assert not provider.mock_calls
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_distinct_keys_concurrently_pin_one_pair(client, app, seeded_account, mixed):
+    from pg_support import run_concurrently
+
+    org, node, token, device, session = scope(client, seeded_account)
+    request = sync_request(client, org["oh"], org["base"], session["id"], node["id"], device["id"])
+    fingerprints = [(SHA, 4096), ("b" * 64, 8192) if mixed else (SHA, 4096)]
+
+    def job(index):
+        sha, size = fingerprints[index]
+        return lambda c: edge_intent(c, token, session["id"], device["id"], key=f"race-key-{index}",
+                                     sync=request, expected_sha256=sha, expected_size_bytes=size)
+
+    results = run_concurrently(app, [job(0), job(1)])
+    assert sorted(r.status_code for r in results) == ([201, 409] if mixed else [201, 201])
+    with app.state.sessions() as db:
+        row = db.get(MediaSyncRequest, request["id"])
+        upload = db.scalars(select(UploadSession)).one()
+        assert row.upload_session_id == upload.id
+        assert row.asset_id == upload.asset_id == db.scalars(select(VideoAsset.id)).one()
+        assert (row.expected_sha256, row.expected_size_bytes) == (upload.expected_sha256, upload.expected_size_bytes)
+        for fingerprint, result in zip(fingerprints, results, strict=True):
+            if result.status_code == 201:
+                assert fingerprint == (row.expected_sha256, row.expected_size_bytes)
+                assert result.json()["asset"]["id"] == row.asset_id
+                assert result.json()["upload_session"]["id"] == row.upload_session_id
+            else:
+                assert result.json()["detail"]["code"] == "sync_request_mismatch"
+                assert row.asset_id not in result.text and row.upload_session_id not in result.text

@@ -936,12 +936,12 @@ def _list_parts(*, db: Session, request: Request, provider: StorageProvider,
         db.rollback()
         return _part_page(rows, generation, tenant_id=tenant_id, site_id=site_id,
                           upload_id=upload_id, limit=limit, cursor=cursor)
+    if identity_recheck:
+        _require_sync_transfer(db, session, upload, asset, obj, now)
     if not obj or not obj.provider_upload_id or obj.phase != "uploading":
         db.rollback()
         return _part_page(rows, obj.generation if obj else 1, tenant_id=tenant_id,
                           site_id=site_id, upload_id=upload_id, limit=limit, cursor=cursor)
-    if identity_recheck:
-        _require_sync_transfer(db, session, upload, asset, obj, now)
     generation, object_id, key, provider_id = obj.generation, obj.id, obj.object_key, obj.provider_upload_id
     db.commit()
     try:

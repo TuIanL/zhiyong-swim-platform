@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import httpx
 import pytest
 from sqlalchemy import select
 
@@ -1099,11 +1100,19 @@ def test_sync_request_reuses_ready_edge_asset(client, app, seeded_account, confi
     node, token = activate_node(client, org["oh"], org["base"], key="edge-sync-reuse-node")
     device = make_device(client, org["oh"], org["base"], node["id"], key="edge-sync-reuse-device")
     session = new_edge_session(client, org, key="edge-sync-reuse-session")
-    first = sync_request(client, org["oh"], org["base"], session["id"], node["id"], device["id"])
+    # 用非 Session 创建者发起请求，履约后撤去管理角色，保留场馆成员身份。
+    requester, rh = seeded_account("sync-requester")
+    members = f"/api/v1/tenants/{org['tenant']['id']}/members"
+    assert client.post(members, headers=org["oh"],
+                       json={"user_id": requester["id"], "role": "admin"}).status_code == 201
+    assert client.post(org["base"] + "/members", headers=org["oh"],
+                       json={"user_id": requester["id"]}).status_code == 201
+    first = sync_request(client, rh, org["base"], session["id"], node["id"], device["id"])
     created = edge_intent(
         client, token, session["id"], device["id"], key="edge-sync-reuse-intent", sync=first,
         expected_size_bytes=len(content), expected_sha256=digest,
     )
+    assert first["requested_by_user_id"] == requester["id"]
     assert created.status_code == 201, created.text
     upload = created.json()["upload_session"]
     asset = created.json()["asset"]
@@ -1128,13 +1137,20 @@ def test_sync_request_reuses_ready_edge_asset(client, app, seeded_account, confi
     assert complete.status_code == 202, complete.text
     drain_worker(app)
     with app.state.sessions() as db:
-        assert db.get(VideoAsset, asset["id"]).status == "ready"
+        ready = db.get(VideoAsset, asset["id"])
+        assert ready.status == "ready" and ready.source_capture_id == first["capture_id"]
+        original = FIXTURE.read_bytes()
+        assert original == content
+        assert (ready.checksum_sha256, ready.verified_size_bytes) == (hashlib.sha256(original).hexdigest(), len(original))
+        assert db.get(UploadSession, upload["id"]).status == "completed"
+        version = db.get(MediaObject, ready.storage_object_ref).object_version
     requests_url = org["base"] + f"/training-sessions/{session['id']}/media-sync-requests"
     fulfilled = client.get(requests_url + f"/{first['id']}", headers=org["oh"]).json()
     assert fulfilled["status"] == "fulfilled" and fulfilled["asset_id"] == asset["id"]
 
     again = sync_request(client, org["oh"], org["base"], session["id"], node["id"], device["id"],
                          capture_id=first["capture_id"], purpose="export")
+    assert again["id"] != first["id"] and again["capture_id"] == first["capture_id"]
     assert again["status"] == "fulfilled" and again["asset_id"] == asset["id"]
     assert again["upload_session_id"] is None
     assert (again["expected_sha256"], again["expected_size_bytes"]) == (digest, len(content))
@@ -1149,11 +1165,63 @@ def test_sync_request_reuses_ready_edge_asset(client, app, seeded_account, confi
     for kind in ("playback-url", "download-url"):
         denied = client.post(org["base"] + f"/video-assets/{asset['id']}/{kind}", headers=xh)
         assert denied.status_code == 404, denied.text
-    played = client.post(org["base"] + f"/video-assets/{asset['id']}/playback-url", headers=org["oh"])
-    assert played.status_code == 200, played.text
+    asset_url = org["base"] + f"/video-assets/{asset['id']}"
+    assert client.patch(f"{members}/{requester['id']}", headers=org["oh"],
+                        json={"role": "coach"}).status_code == 200
+    for kind in ("playback-url", "download-url"):
+        denied = client.post(f"{asset_url}/{kind}", headers=rh)
+        assert denied.status_code == 404 and "url" not in denied.json()
+    assert client.put(f"{asset_url}/read-grants/{requester['id']}", headers=org["oh"], json={}).status_code == 204
+
+    # 保留 Owner 正向路径，并验证原发起人仅凭当前 A-read 获取两种短时签名。
+    played = client.post(asset_url + "/playback-url", headers=org["oh"])
+    assert played.status_code == 200
     ranged = urllib.request.Request(played.json()["url"], headers={"Range": "bytes=0-63"})
     with urllib.request.urlopen(ranged, timeout=20) as response:
         assert response.status == 206 and len(response.read()) == 64
+
+    for kind in ("playback-url", "download-url"):
+        signed_read = client.post(f"{asset_url}/{kind}", headers=rh)
+        assert signed_read.status_code == 200
+        assert signed_read.headers["cache-control"] == "private, no-store"
+        url = signed_read.json()["url"]
+        parsed = urlparse(url)
+        query = parse_qs(parsed.query)
+        assert bool(query.get("X-Amz-Signature"))
+        assert 0 < int(query["X-Amz-Expires"][0]) <= 300
+        assert query["versionId"] == [version]
+        if kind == "playback-url":
+            response = httpx.get(url, headers={"Range": "bytes=0-63"}, timeout=20)
+            assert response.status_code == 206
+            assert len(response.content) == 64 and response.content == content[:64]
+            assert_private_paths(client, asset_url, parsed, version, content)
+        else:
+            assert query["response-content-disposition"][0].startswith("attachment")
+            response = httpx.get(url, timeout=20)
+            assert response.status_code == 200
+            assert response.headers["content-disposition"].startswith("attachment")
+            assert response.content == content
+
+
+def assert_private_paths(client, asset_url, parsed, version, content):
+    # 拒绝响应可以有 JSON/XML 错误正文。禁止返回媒体、Content-Range 或跳转。
+    for path in (asset_url + "/file", "/media" + parsed.path, "/static" + parsed.path, parsed.path):
+        denied = client.get(path, follow_redirects=False)
+        assert denied.status_code == 404
+        assert denied.json() == {"detail": "Not Found"}
+        assert "location" not in denied.headers and "content-range" not in denied.headers
+    unsigned = parsed._replace(query="", fragment="").geturl()
+    for params in ({}, {"versionId": version}):
+        denied = httpx.get(unsigned, params=params, follow_redirects=False, timeout=20)
+        assert denied.status_code in (401, 403)
+        assert "location" not in denied.headers and "content-range" not in denied.headers
+        assert not denied.headers.get("content-type", "").startswith("video/")
+        assert content[:16] not in denied.content
+        if denied.content:
+            from xml.etree import ElementTree
+
+            error = ElementTree.fromstring(denied.content)
+            assert error.tag.split("}")[-1] == "Error"
 
 
 @pytest.mark.storage
