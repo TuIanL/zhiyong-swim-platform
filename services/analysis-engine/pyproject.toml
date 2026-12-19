@@ -12,6 +12,7 @@ dependencies = ["numpy>=2.2,<3", "jsonschema==4.26.0", "referencing>=0.36", "rfc
 test = ["pytest==9.0.3", "setuptools>=75"]
 
 [project.scripts]
+swim-pose-check = "analysis_engine.conformance:main"
 swim-analysis = "analysis_engine.cli:main"
 
 [tool.setuptools]

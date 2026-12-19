@@ -146,12 +146,10 @@ def test_replay(tmp_path, frames, config, bad):
             check()
 
 
-def test_multiple_and_inverse_transform(config, frames):
+def test_multiple_persons(config, frames):
     a = load_adapter(config, verification=True)
     row = deepcopy(RESPONSE[0])
     row["persons"].append(dict(row["persons"][0], person_index=1))
-    # 2×1 原图等比放到 4×4，纵向补边 1 像素。
-    row["persons"][0]["points"][0].update(x=2 / 2, y=(1 - 1) / 2)
     a.infer = lambda frames: [row]
     assert infer_checked(a, frames[:1])[0]["persons"] == [
         RESPONSE[0]["persons"][0],

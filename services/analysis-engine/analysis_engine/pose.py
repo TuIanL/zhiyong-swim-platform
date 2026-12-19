@@ -105,6 +105,7 @@ def coco_points(description, person):
 def load_adapter(config, *, verification=False):
     """配置仅来自本机部署方，禁止使用任务提供的模块名。"""
     path = Path(config["weights_path"])
+    require(path.is_file(), "权重必须是单个普通文件")
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     require(config["weights_sha256"] == digest, "weights_digest")
@@ -114,6 +115,12 @@ def load_adapter(config, *, verification=False):
         verification or not getattr(cls, "verification_only", False),
         "verification_only",
     )
+    if "replay_path" in config:
+        from .replay import Replay
+
+        require(verification and cls is Replay, "verification_only")
+        # 校验的是模型文件，回放文件仅提供预测和配套的原模型描述。
+        path = Path(config["replay_path"])
     instance = cls(weights_path=path)
     d = instance.describe()
     validate_description(d)
@@ -136,7 +143,12 @@ def validate_person(person, count):
     require(score is None or number(score) and 0 <= score <= 1)
     require(person.get("track_id") is None or text(person["track_id"]))
     require(isinstance(person["points"], list) and len(person["points"]) == count)
+    require(
+        set(person) <= {"person_index", "bbox", "person_score", "track_id", "points"},
+        "人员字段未登记",
+    )
     for point in person["points"]:
+        require(set(point) == {"x", "y", "confidence", "missing"}, "关键点字段错误")
         x, y, c, missing = (point[k] for k in ("x", "y", "confidence", "missing"))
         require(type(missing) is bool)
         require((missing and x is None and y is None) or (number(x) and number(y)))
@@ -170,10 +182,15 @@ def infer_checked(adapter, frames):
     require(isinstance(rows, list) and len(rows) == len(ids))
     json.dumps(rows, allow_nan=False)
     for row, identity in zip(rows, ids, strict=True):
+        require(
+            set(row) == {"frame_index", "t_ms", "keypoint_schema", "persons"},
+            "帧字段错误",
+        )
         require(type(row["frame_index"]) is int and type(row["t_ms"]) is int)
         require(
             (row["frame_index"], row["t_ms"]) == identity
-            and row["keypoint_schema"] == d["keypoint_schema"]
+            and row["keypoint_schema"] == d["keypoint_schema"],
+            "输出帧号、时间戳或方案不匹配",
         )
         people = row["persons"]
         require(isinstance(people, list))

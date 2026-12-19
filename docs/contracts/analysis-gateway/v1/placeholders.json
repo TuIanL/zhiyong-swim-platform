@@ -4,7 +4,7 @@
   "placeholders": [
     {
       "id": "AG-M01",
-      "summary": "mock.synthetic@1 仅供测试，等待正式 Profile 与样例合入",
+      "summary": "新 Profile 与样例已合入 PR 分支，但 freestyle 样例为 AG-M12 合成数据。profiles.schema.json 的条目禁止额外属性，尚无字段将 mock.synthetic 标为测试专用。新增字段属于共享契约变更，留待任务 4.3 或负责人决定。",
       "reason": "首版泳姿、机位、指标、诊断规则未冻结（Q3=A）",
       "replacement": "首版真实 Profile 及指标键登记",
       "exit_criteria": "负责人冻结首版范围，新 Profile 与样例合入，`mock.synthetic` 仅保留为测试 Profile 并在登记表中标为测试专用",

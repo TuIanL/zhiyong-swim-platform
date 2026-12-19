@@ -13,6 +13,19 @@ python -m venv .venv
 .venv/bin/python -m pytest -q
 ```
 
+## 模型提供方自检
+
+在 services/analysis-engine 中按上述步骤安装引擎，再将提供方的独立包安装到同一虚拟环境。把模块名、权重路径和 SHA-256 换成本机实际值。
+
+```sh
+.venv/bin/swim-pose-check --adapter provider.pose:Adapter \
+  --weights "$WEIGHTS" --weights-sha256 "$SHA256" --report check.json
+```
+
+默认生成六帧，覆盖 64×48、65×49 和 320×180。可追加 `--frames sample.npz` 或 `--replay DIR`，也可同时使用。NPZ 至少两帧，键为 uint8 的 rgb[N,H,W,3]、严格递增的整数 frame_index[N] 和非递减的整数 t_ms[N]，帧号与时间均非负。回放目录放置 describe.json 和 predictions.jsonl，须使用同一权重、同一采样序列。
+
+工具按正式模式加载提供方代码，检查描述与摘要、单帧和多帧推理、批次切分、重置确定性、检查点恢复、严格 JSON 序列化和点位映射。仅指定 --replay 时加载验证专用回放类，逐帧比较并检查尾部。--report 可省略，指定时写入各项 pass/fail 与原因。退出码 0 表示全部通过，1 表示检查失败，2 表示参数、加载或报告写入失败。合成帧只验证接口行为，不评估识别效果。
+
 ## ES-05 调用样例（待 Mike 确认）
 
 MOCK(AG-M12) 下列命令以临时字节流验证文件交接。真实调用方应先从受信分派与本地授权记录取得上下文绑定，再单独解析媒体。禁止将任务传入的路径或其自行声明的授权用作 grant。
