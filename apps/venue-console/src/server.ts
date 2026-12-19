@@ -1,9 +1,10 @@
 import { createConsoleServer } from "./app.js";
-import { consolePort, loopbackHost } from "./config.js";
+import { consolePort, edgePort, loopbackHost } from "./config.js";
 import { operatorKey } from "./session.js";
 
 try {
-  const server = createConsoleServer(operatorKey(process.env.VENUE_CONSOLE_OPERATOR_KEY));
+  const runtimePort = edgePort(process.env.VENUE_CONSOLE_EDGE_PORT);
+  const server = createConsoleServer(operatorKey(process.env.VENUE_CONSOLE_OPERATOR_KEY), undefined, runtimePort);
   server.on("error", () => {
     process.stderr.write("场馆控制台启动失败，请检查回环端口配置\n");
     process.exitCode = 1;
@@ -11,7 +12,8 @@ try {
   server.listen(consolePort(process.env.VENUE_CONSOLE_PORT), loopbackHost, () => {
     const address = server.address();
     if (address && typeof address !== "string") {
-      process.stdout.write(`Venue Console Mock: http://${address.address}:${address.port}\n`);
+      const mode = runtimePort === undefined ? " Mock" : "";
+      process.stdout.write(`Venue Console${mode}: http://${address.address}:${address.port}\n`);
     }
   });
 } catch (error) {

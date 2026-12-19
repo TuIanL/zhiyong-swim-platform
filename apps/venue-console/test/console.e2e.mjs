@@ -3,7 +3,6 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { readFile, readdir } from "node:fs/promises";
-import { createServer } from "node:net";
 import { networkInterfaces } from "node:os";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
@@ -18,18 +17,13 @@ test("独立进程仅在回环监听，Mock 登录和退出通过，凭据及会
   const key = randomBytes(32).toString("hex");
   const edgeToken = randomBytes(32).toString("hex");
   const secrets = [key, edgeToken];
-  let edgeConnections = 0;
-  const edge = createServer((socket) => { edgeConnections++; socket.destroy(); });
-  edge.listen(0, "127.0.0.1");
-  t.after(() => new Promise((resolve) => edge.close(resolve)));
-  await once(edge, "listening");
 
   const child = spawn(process.execPath, ["dist/server.js"], {
     env: {
       ...process.env,
       VENUE_CONSOLE_PORT: "0",
       VENUE_CONSOLE_OPERATOR_KEY: key,
-      VENUE_CONSOLE_EDGE_PORT: String(edge.address().port),
+      VENUE_CONSOLE_EDGE_PORT: undefined,
       EDGE_LOCAL_MEDIA_TOKEN: edgeToken,
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -42,7 +36,6 @@ test("独立进程仅在回环监听，Mock 登录和退出通过，凭据及会
     child.kill();
     await closed;
     excludes(log, secrets);
-    assert.equal(edgeConnections, 0);
   });
 
   const lines = createInterface({ input: child.stdout });
@@ -90,6 +83,7 @@ test("独立进程仅在回环监听，Mock 登录和退出通过，凭据及会
   const headers = { Cookie: cookie };
   assert.match((await checked("/", { headers }, 200)).body, /Mock 模式 · 本机只读/);
   await checked(`${api}/mock-status`, { headers }, 200);
+  await checked(`${api}/status`, { headers }, 200);
   await checked(`${api}/recordings/mock/content`, { headers: { ...headers, "Sec-Fetch-Site": "cross-site" } }, 403);
   await checked(`${api}/recordings`, { headers }, 404);
   await checked(`${api}/session`, { method: "DELETE", headers: { ...headers, Origin: origin } }, 204);

@@ -1,23 +1,17 @@
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { loopbackHost } from "./config.js";
+import { healthErrorStatus, healthView } from "./health-view.js";
+import { type HealthReading, mockHealth, readHealth } from "./health.js";
 import { LocalSessions, readSessionCookie, sessionCookie } from "./session.js";
 
 const api = "/api/v1/console/";
 const sessionPath = `${api}session`;
-const mockStatus = { alive: true, ready: true, state: "ready", sync: "paused" };
 const bodyLimit = 1024;
 const browserJs = readFileSync(new URL("./browser.js", import.meta.url));
 
-function homepage(authorized: boolean): string {
-  const content = authorized ? `
-    <p>Mock 模式 · 本机只读</p>
-    <dl>
-      <dt>运行状态</dt><dd>运行中</dd>
-      <dt>本地账本</dt><dd>就绪</dd>
-      <dt>云同步</dt><dd>已暂停</dd>
-    </dl>
-    <button id="logout" type="button">退出</button>` : `
+function homepage(reading?: HealthReading, mock = false): string {
+  const content = reading ? healthView(reading, mock) : `
     <form id="login" method="post" action="${sessionPath}">
       <label for="key">本机操作密钥</label>
       <input id="key" name="key" type="password" required maxlength="128" autocomplete="current-password">
@@ -38,8 +32,15 @@ function homepage(authorized: boolean): string {
 }
 
 function error(response: ServerResponse, status: number, code: string): void {
-  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
-  response.end(JSON.stringify({ error: code }));
+  json(response, status, { error: code });
+}
+
+function json(response: ServerResponse, status: number, body: object): void {
+  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(body));
+}
+
+function html(response: ServerResponse, body: string): void {
+  response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(body);
 }
 
 function limited(response: ServerResponse, seconds: number): void {
@@ -84,9 +85,23 @@ async function login(request: IncomingMessage, response: ServerResponse, session
   response.writeHead(204, { "Set-Cookie": sessionCookie(result.id) }).end();
 }
 
-export function createConsoleServer(key: string, now?: () => number) {
+export function createConsoleServer(key: string, now?: () => number, runtimePort?: number) {
   const sessions = new LocalSessions(key, now);
   const server = createServer({ headersTimeout: 5_000, requestTimeout: 10_000, connectionsCheckingInterval: 1_000 });
+
+  async function sendHealth(response: ServerResponse, sessionId: string | undefined, page: boolean): Promise<void> {
+    const controller = new AbortController();
+    response.once("close", () => controller.abort());
+    const reading = await readHealth(runtimePort, controller.signal);
+    if (response.destroyed) return;
+    if (!sessions.authorized(sessionId)) {
+      if (page) return html(response, homepage());
+      return error(response, 401, "session_required");
+    }
+    if (page) return html(response, homepage(reading, runtimePort === undefined));
+    json(response, "error" in reading ? healthErrorStatus[reading.error] : 200, reading);
+  }
+
   server.on("request", (request, response) => {
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
@@ -105,10 +120,12 @@ export function createConsoleServer(key: string, now?: () => number) {
     const sameOrigin = origin === canonical.origin && !extraOrigin;
     const crossOrigin = (origin !== undefined && !sameOrigin) || extraFetchSite !== undefined
       || (fetchSite !== undefined && fetchSite !== "same-origin" && fetchSite !== "none");
-    const authorized = sessions.authorized(readSessionCookie(request.headers.cookie));
+    const sessionId = readSessionCookie(request.headers.cookie);
+    const authorized = sessions.authorized(sessionId);
 
     if (request.method === "GET" && path === "/") {
-      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(homepage(authorized && !crossOrigin));
+      if (authorized && !crossOrigin) void sendHealth(response, sessionId, true);
+      else html(response, homepage());
       return;
     }
     if (request.method === "GET" && path === "/console.js") {
@@ -131,8 +148,12 @@ export function createConsoleServer(key: string, now?: () => number) {
       return;
     }
     if (!authorized) return error(response, 401, "session_required");
-    if (request.method === "GET" && path === `${api}mock-status`) {
-      response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(mockStatus));
+    if (request.method === "GET" && path === `${api}status`) {
+      void sendHealth(response, sessionId, false);
+      return;
+    }
+    if (request.method === "GET" && path === `${api}mock-status` && runtimePort === undefined) {
+      json(response, 200, mockHealth);
       return;
     }
     error(response, 404, "not_found");

@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc",
     "pretest": "npm run build --silent",
-    "test": "node --test test/config.test.mjs test/session.test.mjs",
+    "test": "node --test test/config.test.mjs test/session.test.mjs test/health.test.mjs",
     "pretest:e2e": "npm run build --silent",
     "test:e2e": "node --test test/console.e2e.mjs",
     "start": "node dist/server.js"

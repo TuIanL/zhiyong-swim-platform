@@ -28,7 +28,7 @@ Venue Console 使用独立 TypeScript 项目，在 `apps/venue-console/` 管理�
 | 控制台入口 | 数据来源与行为 |
 | --- | --- |
 | `POST /api/v1/console/session`，`DELETE /api/v1/console/session` | 建立或撤销控制台会话，退出清除 Cookie。 |
-| `GET /api/v1/console/status` | 从 `/healthz` 和 `/readyz` 投影存活、就绪、同步状态。仅返回显式允许的字段，连接失败与响应校验失败均进入可重新检查的错误状态。 |
+| `GET /api/v1/console/status` | 从 `/healthz` 和 `/readyz` 投影存活、就绪、同步状态。只投影 `alive`、`ready`、`state`、`sync`。上游响应使用共享 1 秒预算和 32 KiB 单份限制。合法 `/readyz` 503 对应控制台 `200` 和 `ready=false`。连接失败、无效响应和超时分别返回脱敏的 `503 runtime_unavailable`、`502 runtime_invalid_response` 和 `504 runtime_timeout`。界面从同一健康读取逻辑渲染，失败时清除旧值，重新检查读取新值。 |
 | `GET /api/v1/console/recordings` | 转发上游 `limit` 和 `cursor` 约束，提供 `file_id`、设备标识、账本时间、预期大小和同源回放地址。界面沿原顺序加载下一页，空页与错误分开呈现。 |
 | `GET /api/v1/console/recordings/{file_id}/content` | 通过 ES-04 固定内容路径流式回放，保留上游完整与单区间响应。 |
 
