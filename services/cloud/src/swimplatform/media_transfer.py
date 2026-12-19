@@ -136,8 +136,10 @@ def _edge_transfer(db: Session, node, credential, upload_id, request):
     locked = _lock_transfer(db, node.tenant_id, node.site_id, str(upload_id))
     if not locked or locked[1].initiator_edge_node_id != node.id:
         fail(404, "upload_session_not_found", "上传会话不存在或无访问权限")
+    _, credential = lock_edge_identity(db, node.id, credential.id, server_now(request))
     now = server_now(request)
-    _, credential = lock_edge_identity(db, node.id, credential.id, now)
+    if as_utc(credential.expires_at) <= now:
+        fail(401, "edge_unauthorized", "节点凭据到期")
     return (*locked, now, credential)
 
 
@@ -270,6 +272,9 @@ def abort_existing_upload(db: Session, upload: UploadSession, now: datetime) -> 
 
 def cancel_session_uploads(db: Session, session: TrainingSession, now: datetime):
     """Cancel all not-yet-ready uploads, locking each entity level in order."""
+    db.scalars(select(MediaSyncRequest).filter_by(
+        tenant_id=session.tenant_id, site_id=session.site_id, session_id=session.id,
+    ).order_by(MediaSyncRequest.id).with_for_update()).all()
     query = select(UploadSession).where(
         UploadSession.tenant_id == session.tenant_id,
         UploadSession.site_id == session.site_id,

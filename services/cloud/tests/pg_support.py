@@ -45,6 +45,7 @@ APPROVED_APP_TABLES = (
     "edge_nodes", "devices", "edge_credentials", "idempotency_records",
     "training_sessions", "video_assets", "upload_sessions", "session_read_grants", "asset_read_grants",
     "media_objects", "upload_parts", "media_jobs", "media_cleanup_candidates", "media_sync_requests",
+    "training_tasks", "command_streams", "task_commands", "control_receipts",
 )
 
 # 连接池配置按用途分开：顺序复用与真实并发不能共用同一组参数。
