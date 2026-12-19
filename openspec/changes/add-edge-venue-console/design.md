@@ -21,6 +21,8 @@ Venue Console 使用独立 TypeScript 项目，在 `apps/venue-console/` 管理�
 
 在路由入口检查本机 `Host`，登录和退出要求精确匹配的 `Origin`。浏览器媒体请求接受同源上下文，拒绝跨源 Fetch Metadata，媒体响应设置 `Cross-Origin-Resource-Policy: same-origin`。界面禁止外部嵌入，受保护响应禁用缓存，控制台服务端才构造发往 Runtime 的授权头。部署说明把此模式限定为可信同机 Debian 台架。首次局域网部署单独评审身份、授权和 TLS。
 
+2.1 的规范地址为 `http://127.0.0.1:<port>`，`localhost` 拒绝。Mock 会话在内存中只保留一份，新登录替换旧会话。登录和退出必须携带精确同源 `Origin`，受保护的 GET 拒绝非同源 Fetch Metadata。每累计五次无效密钥等待 30 秒，之后每组退避翻倍，最多 300 秒。成功登录或满 15 分钟没有失败时重置。登录请求体限 1 KiB，操作密钥以固定长度摘要作常量时间比较。Mock 服务不加载 Runtime Token，健康样例仅在会话通过后返回。
+
 ### 3. 版本化读接口与状态映射
 
 | 控制台入口 | 数据来源与行为 |
