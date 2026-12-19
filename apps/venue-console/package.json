@@ -1,0 +1,24 @@
+{
+  "name": "@zhiyong/venue-console",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "biome lint src test",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "pretest": "npm run build --silent",
+    "test": "node --test test/config.test.mjs",
+    "pretest:e2e": "npm run build --silent",
+    "test:e2e": "node --test test/console.e2e.mjs",
+    "start": "node dist/server.js"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.3.8",
+    "@types/node": "22.19.3",
+    "typescript": "5.9.3"
+  }
+}
