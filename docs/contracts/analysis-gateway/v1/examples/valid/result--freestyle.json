@@ -1,0 +1,138 @@
+{
+  "contract": "analysis-gateway",
+  "contract_version": 1,
+  "analysis_task_id": "10000000-0000-4000-8000-000000000002",
+  "input": {
+    "input_id": "00000000-0000-0000-0000-000000000001",
+    "input_revision": 1
+  },
+  "analysis_profile": {
+    "profile_id": "freestyle.basic",
+    "profile_version": 1
+  },
+  "version_manifest": {
+    "pipeline": {
+      "id": "freestyle.basic",
+      "version": "1"
+    },
+    "models": [
+      {
+        "name": "fixture",
+        "version": "1",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    ],
+    "pose_schema": "COCO-17",
+    "metrics_schema_version": "1",
+    "diagnostics_rule_version": "1",
+    "report_schema_version": "1",
+    "engine_build": "freestyle-example",
+    "provenance": {
+      "kind": "engine"
+    }
+  },
+  "quality_gate": {
+    "status": "passed",
+    "checks": [
+      {
+        "check_key": "freestyle.core",
+        "status": "passed",
+        "detail_code": "sufficient"
+      }
+    ]
+  },
+  "metrics": [
+    {
+      "metric_key": "freestyle.cycle_rate",
+      "unit": "{cycle}.min-1",
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "availability": "available",
+      "value": 30
+    },
+    {
+      "metric_key": "freestyle.left_elbow_mean",
+      "unit": "deg",
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "availability": "available",
+      "value": 115
+    },
+    {
+      "metric_key": "freestyle.right_elbow_mean",
+      "unit": "deg",
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "availability": "unavailable",
+      "reason_code": "occluded"
+    },
+    {
+      "metric_key": "freestyle.left_knee_mean",
+      "unit": "deg",
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "availability": "available",
+      "value": 155
+    },
+    {
+      "metric_key": "freestyle.right_knee_mean",
+      "unit": "deg",
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "availability": "unavailable",
+      "reason_code": "occluded"
+    },
+    {
+      "metric_key": "freestyle.speed",
+      "unit": "m.s-1",
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "availability": "unavailable",
+      "reason_code": "uncalibrated"
+    },
+    {
+      "metric_key": "freestyle.stroke_length",
+      "unit": "m",
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "availability": "unavailable",
+      "reason_code": "uncalibrated"
+    }
+  ],
+  "diagnostics": [
+    {
+      "diagnostic_key": "freestyle.visibility",
+      "rule_version": "1",
+      "severity": "minor",
+      "confidence": 0.4,
+      "review_state": "needs_review",
+      "metric_refs": [
+        "freestyle.right_elbow_mean"
+      ],
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "00000000-0000-0000-0000-000000000046",
+      "kind": "time_range",
+      "media_ref_id": "00000000-0000-0000-0000-00000000000a",
+      "start_ms": 0,
+      "end_ms": 10000
+    }
+  ],
+  "report_data_ref": {
+    "artifact_id": "00000000-0000-0000-0000-000000000047",
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "report_schema_version": "1"
+  }
+}

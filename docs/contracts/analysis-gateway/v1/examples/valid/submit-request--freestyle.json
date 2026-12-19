@@ -1,0 +1,24 @@
+{
+  "contract": "analysis-gateway",
+  "contract_version": 1,
+  "idempotency_key": "10000000-0000-4000-8000-000000000001",
+  "input": {
+    "input_id": "00000000-0000-0000-0000-000000000001",
+    "input_revision": 1
+  },
+  "analysis_profile": {
+    "profile_id": "freestyle.basic",
+    "profile_version": 1
+  },
+  "parameters": {
+    "stroke": "freestyle",
+    "view": "side"
+  },
+  "requested_outputs": [
+    "metrics",
+    "diagnostics",
+    "evidence",
+    "report_data"
+  ],
+  "rerun_of_task_id": null
+}

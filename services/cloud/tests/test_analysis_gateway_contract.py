@@ -259,7 +259,9 @@ def test_invalid_example(path, validators, profiles):
     kind, reason = path.stem.split("--", 1)
     document = read_json(path)
     errors = list(validators[kind].iter_errors(document))
-    if reason in PROFILE_ERRORS:
+    if reason == "freestyle-parameters":
+        assert not errors and profile_errors(document, profiles) == ["bad-parameters"]
+    elif reason in PROFILE_ERRORS:
         assert not errors, errors
         assert profile_errors(document, profiles) == [reason]
     else:
@@ -429,6 +431,8 @@ def test_event_history_rejects_transition_after_terminal(example_events, validat
 def validate_manifest_profile(manifest, profile):
     provenance = manifest["provenance"]["kind"]
     assert provenance == profile["provenance_kind"], "provenance.kind 与 Profile 登记不一致"
+    if profile["profile_id"] == "freestyle.basic":
+        assert manifest["engine_build"].startswith(profile["engine_build_prefix"]), "自由泳构建前缀错误"
     if provenance == "mock":
         prefix = profile["engine_build_prefix"]
         assert manifest["engine_build"].startswith(prefix), f"Mock engine_build 必须以登记前缀 {prefix} 开头"
@@ -446,6 +450,15 @@ def validate_result_semantics(result, profiles):
     validate_manifest_profile(result["version_manifest"], entry)
     unregistered = {metric["metric_key"] for metric in result["metrics"]} - set(entry["metric_keys"])
     assert not unregistered, f"指标键未登记: {', '.join(sorted(unregistered))}"
+    if entry["profile_id"] == "freestyle.basic":
+        assert len(result["metrics"]) == len(FREESTYLE_UNITS)
+        assert {m["metric_key"] for m in result["metrics"]} == set(FREESTYLE_UNITS)
+        for metric in result["metrics"]:
+            key = metric["metric_key"]
+            assert metric["unit"] == FREESTYLE_UNITS[key], "自由泳单位错误"
+            if key in ("freestyle.speed", "freestyle.stroke_length"):
+                assert metric["availability"] == "unavailable"
+                assert metric["reason_code"] == "uncalibrated" and "value" not in metric
     for diagnostic in result["diagnostics"]:
         if diagnostic["confidence"] < entry["diagnostic_review_threshold"]:
             assert diagnostic["review_state"] == "needs_review", "低置信度诊断必须标为 needs_review"
@@ -677,3 +690,54 @@ def test_retained_mock_path_requires_relative_tests_directory(validators, replac
         validators["placeholders"].validate(replaced_workbench_registration)
     assert tuple(failure.value.absolute_path) == ("placeholders", 0, "retained_test_paths", 0)
     assert failure.value.validator == "pattern"
+
+
+FREESTYLE_UNITS = {
+    "freestyle.cycle_rate": "{cycle}.min-1",
+    "freestyle.left_elbow_mean": "deg",
+    "freestyle.right_elbow_mean": "deg",
+    "freestyle.left_knee_mean": "deg",
+    "freestyle.right_knee_mean": "deg",
+    "freestyle.speed": "m.s-1",
+    "freestyle.stroke_length": "m",
+}
+
+
+def test_freestyle_registration(profiles):
+    entry = profiles["freestyle.basic", 1]
+    assert set(entry["metric_keys"]) == set(FREESTYLE_UNITS)
+    assert entry["engine_build_prefix"] == "freestyle-"
+    assert entry["diagnostic_review_threshold"] == 0.80
+    assert entry["provenance_kind"] == "engine"
+    assert profiles["mock.synthetic", 1]["provenance_kind"] == "mock"
+    schema = validator(entry["parameters_schema"])
+    for bad in ({}, {"stroke": "freestyle"}, {"view": "side"},
+                {"stroke": "back", "view": "side"},
+                {"stroke": "freestyle", "view": "side", "extra": 1}):
+        assert not schema.is_valid(bad)
+
+
+@pytest.mark.parametrize("case", ["unit", "source", "build", "threshold", "speed", "key"])
+def test_freestyle_semantic_errors(profiles, case):
+    # MOCK(AG-M12): 本地构造的契约样例，不是实际运行。
+    result = read_json(CONTRACT / "examples/valid/result--freestyle.json")
+    manifest = result["version_manifest"]
+    diagnostic = result["diagnostics"][0]
+    diagnostic["review_state"] = "auto_confirmed"
+    for confidence in (0.80, 0.81):
+        diagnostic["confidence"] = confidence
+        validate_result_semantics(result, profiles)
+    if case == "unit":
+        result["metrics"][0]["unit"] = "deg"
+    elif case == "source":
+        manifest["provenance"]["kind"] = "mock"
+    elif case == "build":
+        manifest["engine_build"] = "mock-test"
+    elif case == "threshold":
+        diagnostic["confidence"] = 0.79
+    elif case == "speed":
+        result["metrics"][-2]["reason_code"] = "unknown"
+    else:
+        result["metrics"][0]["metric_key"] = "freestyle.unknown"
+    with pytest.raises(AssertionError):
+        validate_result_semantics(result, profiles)
