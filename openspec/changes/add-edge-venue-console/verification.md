@@ -58,3 +58,31 @@ npm run test:e2e
 使用临时操作密钥从环境执行 `VENUE_CONSOLE_PORT=0 npm start`，实际监听 `127.0.0.1:63618`，宿主机 `netstat.exe -ano -p TCP` 对该端口只记录一条回环监听。独立请求得到登录页 `200`、匿名读取 `401`、登录 `204`、已授权读取 `200`、退出 `204`、旧 Cookie `401`。E2E 对来宾可见的非回环 IPv4 连接尝试全部失败，手动停服后回环端口关闭。
 
 在 Windows worktree 运行 `openspec validate add-edge-venue-console --strict`、`openspec validate --specs --strict` 和 Git diff 检查，变更与 9 份主规格全部通过。真实 Runtime 接入和 Chromium 播放整链验收分别由后续任务覆盖。TG 原回复链接继续待补。
+
+## 任务 2.2 Edge 健康状态
+
+2026-12-19（北京时间），在 WSL 1 Debian 13.8 amd64 的 Linux 文件系统中，由 `guest` 从 Git bundle 干净检出候选 `1005057392e99debf87062df41d4adb83f049bd2`。控制台模块树为 `e3d09044e72f1bfe79d6dc4006402e499cbe6b14`，未改动的 Edge 模块树为 `5766eca88014ee617dcc2641d4e48b07dfd41f44`，基线为 `main@640b4c4`。验证前后工作区均干净。使用 Node.js 22.24.0、npm 10.9.9、Python 3.13.5 和 Git 2.47.3。Edge 从同一检出的源码安装到独立 venv，按 `services/edge-runtime/requirements-dev.lock` 安装，`pip check` 通过。
+
+在 `apps/venue-console/` 执行以下命令，使用新建的 `$work/npm-cache`。锁文件与 2.1 的 SHA-256 相同。17 项模块测试和 1 项 HTTP E2E 全过，0 失败、0 跳过。
+
+```sh
+npm ci --cache "$work/npm-cache" --no-fund --no-audit
+npm run lint
+npm run typecheck
+npm run build
+npm test
+npm run test:e2e
+```
+
+| 验收项 | 实测结果 |
+| --- | --- |
+| 存活和未就绪 | 实际 `edge-runtime serve --port 0` 在无账本时 `/healthz` 为 `200`，`/readyz` 为 `503`。控制台状态接口返回 `200`，仅含 `alive=true`、`ready=false`、`state=recovery_required`、`sync=paused`。页面同时显示「存活」和「未就绪」。 |
+| 连接失败 | 停止同一 Edge 进程，保留控制台原会话。状态接口返回 `503 runtime_unavailable`，页面显示连接失败，旧的存活、账本和同步值改为「未确认」。 |
+| 无效响应与超时 | 回环 HTTP 夹具的非 JSON、坏 JSON、无效状态、状态码与 `ready` 矛盾、重定向和超限正文统一返回 `502 runtime_invalid_response`。读取超时返回 `504 runtime_timeout`，上游连接关闭。错误详情未进入响应。 |
+| 本地就绪但同步暂停 | 在原端口重启实际 Runtime，使用隔离合成账本和原隔离身份。`/readyz` 变为 `200`，控制台返回 `alive=true`、`ready=true`、`state=ready`、`sync=paused`。 |
+| 恢复后重新检查 | 从停服页面读取「重新检查」表单的 `GET /` 目标，使用原会话请求。新页面显示「存活」「就绪」「已暂停」，连接失败提示消失。通过 HTTP 验证页面更新，Chromium 播放整链由 4.1 验收。 |
+| 访问与字段边界 | 未登录和跨源访问没有触发健康上游请求。已授权请求只访问 `/healthz` 和 `/readyz`，不转发浏览器的 Authorization 或 Cookie，响应去除诊断字段与标识。 |
+
+真实联测中，控制台以 `VENUE_CONSOLE_EDGE_PORT=<实际回环端口>` 启动，Edge 全程使用 `EDGE_PROFILE=isolated`。WSL 1 的 `renameat2(RENAME_NOREPLACE)` 对正式初始化的发布步骤返回 `EINVAL`。验收脚本使用成功完成迁移和身份校验的暂存 SQLite 文件，另以只读方式复核账本与 `PRAGMA integrity_check`，仅为隔离测试布置账本后启动原有 Runtime。没有调整产品的发布或存储逻辑。
+
+Windows 实施 worktree 的 `openspec validate add-edge-venue-console --strict`、`openspec validate --specs --strict` 和 `git diff --check` 全通过，主规格 9 通过、0 失败。TG 原回复链接继续待补。
