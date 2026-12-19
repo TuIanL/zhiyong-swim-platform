@@ -86,3 +86,33 @@ npm run test:e2e
 真实联测中，控制台以 `VENUE_CONSOLE_EDGE_PORT=<实际回环端口>` 启动，Edge 全程使用 `EDGE_PROFILE=isolated`。WSL 1 的 `renameat2(RENAME_NOREPLACE)` 对正式初始化的发布步骤返回 `EINVAL`。验收脚本使用成功完成迁移和身份校验的暂存 SQLite 文件，另以只读方式复核账本与 `PRAGMA integrity_check`，仅为隔离测试布置账本后启动原有 Runtime。没有调整产品的发布或存储逻辑。
 
 Windows 实施 worktree 的 `openspec validate add-edge-venue-console --strict`、`openspec validate --specs --strict` 和 `git diff --check` 全通过，主规格 9 通过、0 失败。TG 原回复链接继续待补。
+
+## 任务 3.1 ES-04 录像目录
+
+2026-12-19（北京时间），在 WSL 1 Debian 13.8 amd64 的 Linux 文件系统中，以 `guest` 从 Git bundle 干净检出候选 `6e770d31064c1dba3ec14198453a3a9817901c9f`。控制台模块树为 `6df6721985296c314684ca7836dd8cf27c4862ad`，Edge 模块树为 `5766eca88014ee617dcc2641d4e48b07dfd41f44`，基线 `main@640b4c4`。运行前后工作区均干净。使用 Node.js 22.24.0、npm 10.9.9 和 Python 3.13.5。Edge 从同一检出的源码安装到隔离 venv，使用 `services/edge-runtime/requirements-dev.lock`，`pip check` 通过。
+
+在 `apps/venue-console/` 执行下列命令，`$work/npm-cache` 为本次新建的安装缓存。锁定安装 6 个包，锁文件 SHA-256 仍为 `eb7cc280ff2102c64cbfcb2272e4dc3526f5230de9aff2547bcd16506cd7c1e3`。24 项模块测试和 1 项 HTTP E2E 通过，0 失败、0 跳过。
+
+```sh
+npm ci --cache "$work/npm-cache" --no-fund --no-audit
+npm run lint
+npm run typecheck
+npm run build
+npm test
+npm run test:e2e
+```
+
+实际 ES-04 以 `EDGE_PROFILE=isolated edge-runtime serve --local-media --port 0` 首次启动，控制台通过 `VENUE_CONSOLE_EDGE_PORT` 连接分配的回环端口。操作员登录密钥与媒体 Token 都是本次生成的合成值，经环境变量传给对应进程。保留同一个控制台会话，在原端口切换 ES-04 的媒体模式和 Token。
+
+| 验收项 | 实测结果 |
+| --- | --- |
+| 分页和排序 | 实际 ES-04 返回 3 条合成发布记录，包含相同账本时间及小数秒。`limit=1` 读取三页，控制台每页顺序与游标和 ES-04 直接响应一致，保留设备、账本时间、预期字节数；3 个标识无重复，末页 `next_cursor=null`。模块测试也验证下一页链接及末页停止。 |
+| 空列表 | 空账本返回 `200`、`items=[]` 和 `next_cursor=null`。控制台目录显示「暂无已发布录像」。 |
+| 媒体关闭 | 实际 Edge 未传 `--local-media` 时固定目录路由返回 `404`，控制台返回 `503 media_unavailable`，目录提示媒体服务不可用。 |
+| Token 失配 | 实际 Edge 返回 `401`，控制台返回 `502 media_unavailable`，无 `WWW-Authenticate`，原控制台会话仍可读取健康状态。 |
+| 同源回放地址 | 三条记录的 `content_url` 都由 `file_id` 生成，解析后与控制台同源。模块测试验证恶意上游路径被舍弃，访问保留内容地址返回 `404` 且不触发上游内容访问。 |
+| 请求与脱敏 | 模块测试验证匿名、跨源和无效分页的拒绝，默认 20 条，缺配置、连接失败和上游未就绪分流。目录代理只向固定上游发送服务端 Bearer，浏览器 Cookie、Authorization、上游诊断及凭据均不透传。 |
+
+WSL 1 对 `renameat2(RENAME_NOREPLACE)` 返回 `EINVAL`。隔离台架使用 2.2 的账本夹具方式。合成文件先经过真实 FileStore 暂存校验，单进程夹具将暂存对象移入隔离对象目录，再由现有恢复检查和发布逻辑核对文件身份并提交 CaptureFact、FileRecord 和 Outbox。ES-04 的目录服务和 SQLite 查询使用未改动的产品代码。该夹具用于元数据验收，现场录制和流式播放按后续任务验证。
+
+Windows 实施 worktree 的 `openspec validate add-edge-venue-console --strict`、`openspec validate --specs --strict` 和 `git diff --check` 均通过。主规格 9 通过、0 失败。TG 原回复链接继续待补。
