@@ -3,6 +3,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { loopbackHost } from "./config.js";
 import { healthErrorStatus, healthView } from "./health-view.js";
 import { type HealthReading, mockHealth, readHealth } from "./health.js";
+import { recordingsView } from "./recordings-view.js";
+import { readRecordings, recordingsApi, recordingsPage } from "./recordings.js";
 import { LocalSessions, readSessionCookie, sessionCookie } from "./session.js";
 
 const api = "/api/v1/console/";
@@ -10,13 +12,16 @@ const sessionPath = `${api}session`;
 const bodyLimit = 1024;
 const browserJs = readFileSync(new URL("./browser.js", import.meta.url));
 
-function homepage(reading?: HealthReading, mock = false): string {
-  const content = reading ? healthView(reading, mock) : `
+function homepage(): string {
+  return documentPage(`
     <form id="login" method="post" action="${sessionPath}">
       <label for="key">本机操作密钥</label>
       <input id="key" name="key" type="password" required maxlength="128" autocomplete="current-password">
       <button type="submit">登录</button>
-    </form>`;
+    </form>`);
+}
+
+function documentPage(content: string): string {
   return `<!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
@@ -39,8 +44,8 @@ function json(response: ServerResponse, status: number, body: object): void {
   response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(body));
 }
 
-function html(response: ServerResponse, body: string): void {
-  response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(body);
+function html(response: ServerResponse, body: string, status = 200): void {
+  response.writeHead(status, { "Content-Type": "text/html; charset=utf-8" }).end(body);
 }
 
 function limited(response: ServerResponse, seconds: number): void {
@@ -85,21 +90,40 @@ async function login(request: IncomingMessage, response: ServerResponse, session
   response.writeHead(204, { "Set-Cookie": sessionCookie(result.id) }).end();
 }
 
-export function createConsoleServer(key: string, now?: () => number, runtimePort?: number) {
+export function createConsoleServer(key: string, now?: () => number, runtimePort?: number, token?: string) {
   const sessions = new LocalSessions(key, now);
   const server = createServer({ headersTimeout: 5_000, requestTimeout: 10_000, connectionsCheckingInterval: 1_000 });
 
-  async function sendHealth(response: ServerResponse, sessionId: string | undefined, page: boolean): Promise<void> {
+  async function sendRead<T>(
+    response: ServerResponse,
+    sessionId: string | undefined,
+    page: boolean,
+    read: (signal: AbortSignal) => Promise<T>,
+    render: (result: T) => void,
+  ): Promise<void> {
     const controller = new AbortController();
     response.once("close", () => controller.abort());
-    const reading = await readHealth(runtimePort, controller.signal);
+    const reading = await read(controller.signal);
     if (response.destroyed) return;
     if (!sessions.authorized(sessionId)) {
       if (page) return html(response, homepage());
       return error(response, 401, "session_required");
     }
-    if (page) return html(response, homepage(reading, runtimePort === undefined));
-    json(response, "error" in reading ? healthErrorStatus[reading.error] : 200, reading);
+    render(reading);
+  }
+
+  function sendHealth(response: ServerResponse, sessionId: string | undefined, page: boolean): Promise<void> {
+    return sendRead(response, sessionId, page, (signal) => readHealth(runtimePort, signal), (reading: HealthReading) => {
+      if (page) return html(response, documentPage(healthView(reading, runtimePort === undefined)));
+      json(response, "error" in reading ? healthErrorStatus[reading.error] : 200, reading);
+    });
+  }
+
+  function sendDirectory(response: ServerResponse, sessionId: string | undefined, page: boolean, query: string): Promise<void> {
+    return sendRead(response, sessionId, page, (signal) => readRecordings(runtimePort, token, query, signal), ({ result, limit }) => {
+      if (page) return html(response, documentPage(recordingsView(result, limit)), result.status);
+      json(response, result.status, result.body);
+    });
   }
 
   server.on("request", (request, response) => {
@@ -114,7 +138,10 @@ export function createConsoleServer(key: string, now?: () => number, runtimePort
     const [host, extraHost] = request.headersDistinct.host ?? [];
     if (host !== canonical.host || extraHost) return error(response, 400, "invalid_host");
 
-    const path = request.url?.split("?", 1)[0];
+    const target = request.url ?? "";
+    const separator = target.indexOf("?");
+    const path = separator < 0 ? target : target.slice(0, separator);
+    const query = separator < 0 ? "" : target.slice(separator + 1);
     const [origin, extraOrigin] = request.headersDistinct.origin ?? [];
     const [fetchSite, extraFetchSite] = request.headersDistinct["sec-fetch-site"] ?? [];
     const sameOrigin = origin === canonical.origin && !extraOrigin;
@@ -132,7 +159,13 @@ export function createConsoleServer(key: string, now?: () => number, runtimePort
       response.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" }).end(browserJs);
       return;
     }
-    if (!path?.startsWith(api)) return error(response, 404, "not_found");
+    if (request.method === "GET" && path === recordingsPage) {
+      if (crossOrigin) return error(response, 403, "invalid_origin");
+      if (authorized) void sendDirectory(response, sessionId, true, query);
+      else html(response, homepage());
+      return;
+    }
+    if (!path.startsWith(api)) return error(response, 404, "not_found");
     if (crossOrigin) return error(response, 403, "invalid_origin");
     if (path === sessionPath && (request.method === "POST" || request.method === "DELETE")) {
       if (!sameOrigin) return error(response, 403, "invalid_origin");
@@ -150,6 +183,10 @@ export function createConsoleServer(key: string, now?: () => number, runtimePort
     if (!authorized) return error(response, 401, "session_required");
     if (request.method === "GET" && path === `${api}status`) {
       void sendHealth(response, sessionId, false);
+      return;
+    }
+    if (request.method === "GET" && path === recordingsApi) {
+      void sendDirectory(response, sessionId, false, query);
       return;
     }
     if (request.method === "GET" && path === `${api}mock-status` && runtimePort === undefined) {

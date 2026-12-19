@@ -43,5 +43,6 @@ export function healthView(reading: HealthReading, mock: boolean): string {
         <button type="submit">重新检查</button>
       </form>
     </section>
+    <p><a href="/recordings">打开录像目录</a></p>
     <button id="logout" type="button">退出</button>`;
 }

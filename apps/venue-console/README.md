@@ -32,7 +32,7 @@ VENUE_CONSOLE_PORT=8080 npm start
 | 凭据 | 配置职责 |
 | --- | --- |
 | `VENUE_CONSOLE_OPERATOR_KEY` | 控制台从服务进程环境读取，由操作员在本机登录页输入。需 32–128 个可见 ASCII 字符，建议用 32 个随机字节生成十六进制值。缺失或不合法时启动失败。 |
-| `EDGE_LOCAL_MEDIA_TOKEN` | Edge 回放服务的 Bearer 凭据。接入真实 Runtime 后由 Edge 和控制台服务端分别从部署环境读取同一个值。Mock 模式无需配置该项。 |
+| `EDGE_LOCAL_MEDIA_TOKEN` | Edge 媒体服务的 Bearer 凭据。启用录像目录时，在 Edge 和控制台的服务端环境分别配置同一个值。Mock 与只接健康状态的场景可以留空。 |
 
 两种凭据独立生成。通过进程环境注入，部署工具可从权限为 `0600` 的文件加载环境变量。部署命令行、日志、错误响应和前端产物都不应带凭据。轮换媒体 Token 时，先停止控制台，更新 Edge 与控制台的环境配置，再启动 Edge、启动控制台并验收一次同机回放。轮换操作员密钥后重启控制台，重新登录。
 
@@ -44,7 +44,7 @@ VENUE_CONSOLE_PORT=8080 npm start
 VENUE_CONSOLE_EDGE_PORT=8765 VENUE_CONSOLE_PORT=8080 npm start
 ```
 
-未配置 `VENUE_CONSOLE_EDGE_PORT` 时进入 Mock 模式。配置值须为 1–65535，主机固定为 `127.0.0.1`。真实模式只请求 `/healthz` 和 `/readyz`，共用 1 秒预算，单份响应限制为 32 KiB。两条请求均使用独立连接，无浏览器 Cookie 或媒体 Token，响应只投影 `alive`、`ready`、`state` 和 `sync`。
+未配置 `VENUE_CONSOLE_EDGE_PORT` 时进入 Mock 模式。配置值须为 1–65535，主机固定为 `127.0.0.1`。健康读取只请求 `/healthz` 和 `/readyz`，共用 1 秒预算，单份响应限制为 32 KiB。两条请求均使用独立连接，无浏览器 Cookie 或媒体 Token，响应只投影 `alive`、`ready`、`state` 和 `sync`。
 
 | 条件 | 控制台显示与接口 |
 | --- | --- |
@@ -53,4 +53,15 @@ VENUE_CONSOLE_EDGE_PORT=8765 VENUE_CONSOLE_PORT=8080 npm start
 | 连接失败 | 状态为未确认，接口返回 `503 runtime_unavailable`。 |
 | 上游响应无效或超时 | 状态为未确认，接口分别返回 `502 runtime_invalid_response` 或 `504 runtime_timeout`。 |
 
-登录后点击「重新检查」会重新获取两项状态，恢复后显示新值。录像目录和浏览器回放见 [OpenSpec 任务清单](../../openspec/changes/add-edge-venue-console/tasks.md)。
+登录后点击「重新检查」会重新获取两项状态，恢复后显示新值。
+
+## ES-04 录像目录
+
+在同一 Edge 上设置媒体 Token 后，以 `edge-runtime serve --local-media --port 8765` 启动。控制台使用同一 Token 和 `VENUE_CONSOLE_EDGE_PORT=8765`。登录后从健康页打开「录像目录」。目录显示 `file_id`、设备、账本时间和预期字节数，按上游顺序分页。
+
+`GET /api/v1/console/recordings` 默认每页 20 条，允许 1–50 条。继续读取时把返回的 `next_cursor` 原样作为下一次的 `cursor`，末页返回 `null`。条目中的 `content_url` 由控制台依据 `file_id` 构造为同源路径。回放入口待 3.2 和 Runtime 前置验收完成后启用。
+
+- 成功空页显示「暂无已发布录像」。未配置 Token、上游关闭或连接失败时显示「媒体服务不可用」。Token 失配也显示同一提示，控制台登录会话继续有效。
+- 无效分页返回 `400 invalid_recording_query`。`502 media_unavailable` 表示上游凭据失配，`503 media_unavailable` 覆盖关闭、缺配置或连接失败。`503 runtime_not_ready` 表示 Edge 未就绪。上游格式无效和超时分别返回 `502 invalid_recording_response` 和 `504 media_unavailable`。
+
+回放接入与台架验收见 [OpenSpec 任务清单](../../openspec/changes/add-edge-venue-console/tasks.md)。

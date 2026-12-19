@@ -1,0 +1,51 @@
+import { get, type IncomingMessage } from "node:http";
+import { loopbackHost } from "./config.js";
+
+type RuntimePath = "/healthz" | "/readyz" | `/v1/local/recordings?${string}`;
+
+interface RuntimeRequest {
+  port: number;
+  path: RuntimePath;
+  signal: AbortSignal;
+  maxBytes: number;
+  bodyStatuses: readonly number[];
+  bearer?: string;
+}
+
+export class InvalidRuntimeResponse extends Error {}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export async function readRuntimeJson({ port, path, signal, maxBytes, bodyStatuses, bearer }: RuntimeRequest) {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (bearer !== undefined) headers.Authorization = `Bearer ${bearer}`;
+  const response = await new Promise<IncomingMessage>((resolve, reject) => {
+    const request = get({ hostname: loopbackHost, port, path, signal, agent: false, headers }, resolve);
+    request.once("error", reject);
+  });
+
+  try {
+    const status = response.statusCode;
+    if (status === undefined) throw new InvalidRuntimeResponse();
+    if (!bodyStatuses.includes(status)) return { status, body: undefined };
+    const type = response.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
+    if (type !== "application/json" || Number(response.headers["content-length"]) > maxBytes) {
+      throw new InvalidRuntimeResponse();
+    }
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    for await (const chunk of response) {
+      bytes += chunk.length;
+      if (bytes > maxBytes) throw new InvalidRuntimeResponse();
+      chunks.push(chunk);
+    }
+    const body: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+    return { status, body };
+  } catch {
+    throw new InvalidRuntimeResponse();
+  } finally {
+    response.destroy();
+  }
+}

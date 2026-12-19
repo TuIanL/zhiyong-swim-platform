@@ -85,7 +85,7 @@ test("独立进程仅在回环监听，Mock 登录和退出通过，凭据及会
   await checked(`${api}/mock-status`, { headers }, 200);
   await checked(`${api}/status`, { headers }, 200);
   await checked(`${api}/recordings/mock/content`, { headers: { ...headers, "Sec-Fetch-Site": "cross-site" } }, 403);
-  await checked(`${api}/recordings`, { headers }, 404);
+  await checked(`${api}/recordings`, { headers }, 503);
   await checked(`${api}/session`, { method: "DELETE", headers: { ...headers, Origin: origin } }, 204);
   await checked(`${api}/mock-status`, { headers }, 401);
 
