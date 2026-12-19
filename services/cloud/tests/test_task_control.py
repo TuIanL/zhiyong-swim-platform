@@ -294,8 +294,67 @@ def test_parent_cancel_failure_rolls_back_task_and_media(client, app, seeded_acc
     with app.state.sessions() as db:
         assert db.get(TrainingSession, session["id"]).status == "planned"
         assert db.get(TrainingTask, task["task_id"]).status == "assigned"
+        assert db.get(TrainingTask, task["task_id"]).projection_revision == 1
         assert db.get(UploadSession, upload["upload_session"]["id"]).status == "uploading"
         assert db.get(VideoAsset, upload["asset"]["id"]).status == "pending_upload"
         assert db.get(CommandStream, node["id"]).head == 1
     assert parent(client, org, session).status_code == 200
     assert cancel(client, org, task).json()["sequence"] == 2
+
+
+@pytest.mark.parametrize("via_parent", [False, True], ids=["operator", "session"])
+def test_reconcile_projection_revision(client, seeded_account, via_parent):
+    org, node, token, _, session = scope(client, seeded_account)
+    task = assign(client, org, node, session).json()
+    url = SYNC + "/reconcile?assignment_id=" + task["assignment_id"]
+    headers = auth(token)
+
+    def check(expected, previous=None):
+        response = client.get(url, headers=headers)
+        assert response.status_code == 200
+        view = response.json()
+        assert view["next_edge_seq"] == 1
+        state = view["status"], view["task_version"]
+        revision = view["projection_revision"]
+        assert (*state, revision) == expected
+        if previous:
+            # Edge apply_projection：不接受修订号或命令版本回退，同修订号的状态须一致。
+            assert revision >= previous["projection_revision"]
+            assert view["task_version"] >= previous["task_version"]
+            if revision == previous["projection_revision"]:
+                assert state == (previous["status"], previous["task_version"])
+        return view
+
+    assigned = ("assigned", 1, 1)
+    cancelled = ("cancelled", 2, 2)
+    before = check(assigned)
+    assert assign(client, org, node, session).json() == task
+    assert client.get(SYNC + "/commands?after=0", headers=headers).is_success
+    assert client.post(SYNC + "/command-acks", headers=headers, json={"through": 1}).is_success
+    before = check(assigned, before)
+    if via_parent:
+        assert parent(client, org, session).is_success
+    else:
+        assert cancel(client, org, task).is_success
+    after = check(cancelled, before)
+    if via_parent:
+        assert parent(client, org, session).is_success
+        after = check(cancelled, after)
+    for key, version in (("cancel-01", 1), ("retry-v1", 1), ("retry-v2", 2)):
+        assert cancel(client, org, task, version, key).is_success
+        after = check(cancelled, after)
+    assert client.get(SYNC + "/commands?after=1", headers=headers).is_success
+    assert client.post(SYNC + "/command-acks", headers=headers, json={"through": 2}).is_success
+    check(cancelled, after)
+
+
+def test_projection_revision_constraints(client, app, seeded_account):
+    org, node, _, _, session = scope(client, seeded_account)
+    task_id = assign(client, org, node, session).json()["task_id"]
+    with app.state.sessions() as db:
+        for value in (0, 2**53, None):
+            with pytest.raises(IntegrityError):
+                db.get(TrainingTask, task_id).projection_revision = value
+                db.flush()
+            db.rollback()
+        assert db.get(TrainingTask, task_id).projection_revision == 1

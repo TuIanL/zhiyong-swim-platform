@@ -195,11 +195,18 @@ def append_command(db, task, now, reason=None):
     return event
 
 
+def change_task_status(task: TrainingTask, status: str) -> None:
+    """调用方持有任务锁。v1 命令版本由状态派生，一次状态转换只推进一次投影。"""
+    if task.status != status:
+        task.status = status
+        task.projection_revision += 1
+
+
 def cancel_for_session(db, session, now):
     task = task_for(db, session)
     if task and task.status in ("assigned", "accepted"):
         lock_node(db, session, task.edge_node_id)
-        task.status = "cancelled"
+        change_task_status(task, "cancelled")
         append_command(db, task, now, "session_cancelled")
 
 
@@ -214,7 +221,7 @@ def cancel_task(db, task, version, now):
     check_cancel(task.status, version)
     if task.status == "cancelled":
         return required(db, select(TaskCommand).filter_by(task_id=task.id, version=2)).envelope
-    task.status = "cancelled"
+    change_task_status(task, "cancelled")
     return append_command(db, task, now, "operator_cancelled")
 
 
@@ -342,5 +349,6 @@ def reconcile(request: Request, db: DB, assignment_id: UUID | None = None, autho
     task = required(db, select(TrainingTask).filter_by(
         tenant_id=node.tenant_id, site_id=node.site_id, edge_node_id=node.id, assignment_id=str(assignment_id),
     ))
-    return AssignmentView(**view, assignment_id=assignment_id, next_edge_seq=1, projection_revision=1,
+    return AssignmentView(**view, assignment_id=assignment_id, next_edge_seq=1,
+                          projection_revision=task.projection_revision,
                           task_version=task.task_version, status=task.status)

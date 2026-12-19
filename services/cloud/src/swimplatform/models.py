@@ -982,6 +982,7 @@ class TrainingTask(Base):
         ForeignKeyConstraint(["tenant_id", "site_id", "edge_node_id"],
                              ["edge_nodes.tenant_id", "edge_nodes.site_id", "edge_nodes.id"]),
         CheckConstraint("status in ('assigned','accepted','completed','failed','cancelled')"),
+        CheckConstraint("projection_revision BETWEEN 1 AND 9007199254740991", name="ck_task_projection_revision"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     assignment_id: Mapped[str] = mapped_column(String(36), unique=True, default=uid)
@@ -990,6 +991,7 @@ class TrainingTask(Base):
     session_id: Mapped[str] = mapped_column(String(36))
     edge_node_id: Mapped[str] = mapped_column(String(36))
     status: Mapped[str] = mapped_column(String(16), default="assigned")
+    projection_revision: Mapped[int] = mapped_column(BigInteger, server_default=text("1"))
 
     @property
     def task_version(self):

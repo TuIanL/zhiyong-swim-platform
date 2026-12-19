@@ -17,6 +17,8 @@ def upgrade():
         sa.Column('session_id', sa.String(length=36), nullable=False),
         sa.Column('edge_node_id', sa.String(length=36), nullable=False),
         sa.Column('status', sa.String(length=16), nullable=False),
+        sa.Column('projection_revision', sa.BigInteger(), server_default=sa.text('1'), nullable=False),
+        sa.CheckConstraint("projection_revision BETWEEN 1 AND 9007199254740991", name="ck_task_projection_revision"),
         sa.CheckConstraint("status in ('assigned','accepted','completed','failed','cancelled')"),
         sa.ForeignKeyConstraint(['tenant_id', 'site_id', 'edge_node_id'], ['edge_nodes.tenant_id', 'edge_nodes.site_id', 'edge_nodes.id']),
         sa.ForeignKeyConstraint(['tenant_id', 'site_id', 'session_id'], ['training_sessions.tenant_id', 'training_sessions.site_id', 'training_sessions.id']),

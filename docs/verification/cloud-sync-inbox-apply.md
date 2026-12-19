@@ -21,6 +21,7 @@
 | 用例 | 交换先提交方的组合 | 核对结果 |
 | --- | --- | --- |
 | test_l2_assignment | 同键分配、异键分配、父取消分别与分配竞争，3 × 2 | 同键收据相等，异键只成功一次。父先取消则无任务，分配先提交则命令为连续 1、2 |
+| test_concurrent_cancellations（S1） | 单任务取消与同键取消、异键取消、父 Session 取消分别竞争，3 × 2 | 仅有序号 1、2，取消命令唯一，修订号为 2。两个单任务响应完全相同。父取消竞争时以先提交方确定原因，收据时间和原因与命令一致 |
 | test_l1_l3_same_session | 父取消、单任务取消分别与请求创建、请求撤回、首次意图、意图重放、查询、中止、worker 终结竞争，2 × 7 × 2 | 唯一取消命令。父取消阻止新请求和意图并终结活动上传，已提交 ready 不回退。单任务取消保留请求及上传原语义 |
 | test_l1_edge_and_worker | Edge 重放、查询、中止分别与 worker 最终发布竞争，3 × 2 | 中止先提交保留 aborted/failed，其余合法完成保留 completed/ready 与 fulfilled |
 
@@ -28,7 +29,7 @@
 
 ## 待负责人决定
 
-- 按 PR 1 指示，指定分配时 next_edge_seq、projection_revision 均返回 1，取消后 status 与 task_version 变为 cancelled、2。现有 Edge Runtime 会把同 revision 下变化的状态或版本判为 cloud_projection_conflict。建议 PR 2 统一实现投影修订号递增，双端正式联调前确认取消路径，不用本次对账结果证明双端已收敛。
+- **F1 已在 PR 1 修复。** 对账读取 training_tasks.projection_revision，分配初始值为 1。单任务取消及父 Session 取消均通过 change_task_status 在原事务中将状态派生的命令版本和投影修订号推进到 2。幂等重放、换键重试、重复父取消、拉取及 ACK 不推进。test_reconcile_projection_revision 覆盖两条路径，test_parent_cancel_failure_rolls_back_task_and_media 验证回滚。next_edge_seq 仍为 1，PR 2 的 Inbox 接管后按消费位置推进，后续任务状态变化复用同一函数。
 - accepted、completed、failed 需上行事实才能从正式入口产生。PR 1 对这些状态验证取消判定函数，数据库全生命周期唯一约束不按状态过滤。通过真实上行验证 T6–T8 全部状态、R6 执行完成与取消竞争留在 PR 2。本轮 worker 完成指媒体发布。
 - Q5 对 Archive 的限制仍在。前置按需同步 Change 归档前不能归档本 Change。
 
@@ -65,7 +66,7 @@ export GIT_CONFIG_COUNT=0; git diff --check
 
 本机 `python scripts/test-rustfs.py` 的 JUnit 为 19 项，8 通过、11 失败、0 跳过。系统 ffprobe 8.1.2 不符合固定版本，使用临时构建的官方 6.1.1 通过 SWIM_MEDIA_FFPROBE_PATH 再跑仍为 8 通过、11 失败。独立调用现有 _probe_limits 复现 macOS 对 RLIMIT_AS 设置 512 MiB 抛出 ValueError，子进程在执行探测前报 SubprocessError。依赖验证发布的用例留在 completing 或 pending_upload。未绕开版本或资源限制。Linux 结果应查看 PR 的 Isolated media transfer (RustFS) 作业，不据本机 PG 终态测试推断存储验收通过。
 
-### 最终完整 PostgreSQL 17 验证
+### 独立复核前的完整 PostgreSQL 17 验证（ea392a2）
 
 ```text
 python scripts/test-postgresql.py --junit var/m43-junit.xml --run-file var/m43-run.json --summary var/m43-summary.json --basetemp var/m43-temp --instance-log var/m43-instance.log
@@ -73,4 +74,35 @@ python scripts/test-postgresql.py --junit var/m43-junit.xml --run-file var/m43-r
 {"run_id": "3152ddc49d1b63d1", "result": "passed", "cleanup": "removed"}
 ```
 
-PostgreSQL 17.11，退出码 0。仅自定义证据输出路径，没有使用 --dev-select。JUnit 中上述 40 个竞争用例全部通过，各例均有两个不同业务 PID、独立监控 PID 和 Lock 等待证据，未见死锁或超时。临时实例已移除。
+PostgreSQL 17.11，退出码 0。仅自定义证据输出路径，没有使用 --dev-select。JUnit 中当时的 40 个竞争用例全部通过，各例均有两个不同业务 PID、独立监控 PID 和 Lock 等待证据，未见死锁或超时。临时实例已移除。
+
+
+## 独立复核修订 F1、S1、S2
+
+- F1 在本分支未合并的 0006 和 ORM 增加非空 BIGINT 修订号，数据库默认 1，范围为 1 至 9007199254740991。test_sqlite_sync_upgrade_preserves_verified_history、test_postgresql_sync_upgrade_preserves_verified_history 反射检查列、类型、默认值和可空性，test_projection_revision_constraints 拒绝 0、越界及空值。沿用原降级守卫。已运行旧版 0006 的临时库不会因同编号迁移自动补列，本轮使用全新隔离库。
+- Cloud 独立环境直接导入 edge_runtime 报 ModuleNotFoundError。共享测试按 apply_projection 的规则核对修订号及命令版本不回退，同修订号必须同状态、同版本。另以临时 PYTHONPATH 只读加载仓库 Edge 源码，使用已有测试绑定和独立临时账本，将 Cloud TestClient 返回的真实命令页及对账视图交给 Runtime.receive_page、Runtime.apply_projection。操作者和父会话两条路径的首次对账、取消后对账、原视图重放均依次返回 applied、applied、duplicate。此检查没有真实网络传输。
+- S1 复用原 PG 屏障和超时设置，新增 6 例，见上表。S2 在 test_published_migrations_are_unchanged 登记 0005，工作树与 origin/main 的 SHA-256 均为 `b2ed445a6d6f5bf83bb432505419d9a47cdb66f0ecb065aae0d776729a9ac2bb`。0006 未登记。接口结构未变，OpenAPI 保持原样。
+
+### 修订后全量检查
+
+以下命令退出码均为 0。OpenSpec 两项输出与上文一致，Q5 的 INFO 仍只约束归档。差异检查无输出。
+
+```text
+OPENSPEC_TELEMETRY=0 openspec validate add-cloud-sync-inbox-and-projection --strict
+Change 'add-cloud-sync-inbox-and-projection' is valid
+ℹ [INFO] cloud-media-sync-request/spec.md: Archive would refuse this delta: cloud-media-sync-request: target spec does not exist; only ADDED requirements are allowed for new specs. MODIFIED and RENAMED operations require an existing spec.
+
+OPENSPEC_TELEMETRY=0 openspec validate --specs --strict
+Totals: 9 passed, 0 failed (9 items)
+
+python -m pytest
+420 passed, 154 skipped, 203 warnings in 73.74s (0:01:13)
+
+python scripts/test-postgresql.py
+388 passed, 186 skipped, 1 warning in 158.96s (0:02:38)
+{"run_id": "fa0102efe2e9e3c7", "result": "passed", "cleanup": "removed"}
+
+export GIT_CONFIG_COUNT=0; git diff --check
+```
+
+PG 17.11 的 test_postgresql_task_control.py 现有 46 个竞争用例（6 + 28 + 6 + 6）。逐例检查 var/postgresql-junit.xml，全部通过且均记录两个独立业务 PID、独立监控 PID 和实际 Lock 等待。新增 test_concurrent_cancellations 的 same、different、parent 三组都交换先提交方，6/6 通过，无重试、死锁或超时。另有降级守卫与锁顺序检查，不计入竞争用例。

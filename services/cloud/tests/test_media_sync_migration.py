@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 from alembic import command
-from sqlalchemy import create_engine, text
+from sqlalchemy import BigInteger, create_engine, inspect, text
 
 from swimplatform.models import (
     AssetReadGrant, Device, EdgeNode, IdempotencyRecord, MediaObject, SessionReadGrant,
@@ -86,6 +86,10 @@ def verify_upgrade(url):
                 assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
         command.upgrade(config, "head")
         with engine.connect() as conn:
+            revision = next(col for col in inspect(conn).get_columns("training_tasks")
+                            if col["name"] == "projection_revision")
+            assert isinstance(revision["type"], BigInteger)
+            assert not revision["nullable"] and revision["default"] == "1"
             assert conn.scalar(text("SELECT count(*) FROM training_tasks")) == 0
             assert conn.scalar(text("SELECT count(*) FROM training_sessions")) > 0
             restored = history(conn)

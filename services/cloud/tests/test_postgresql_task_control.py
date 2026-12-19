@@ -209,3 +209,41 @@ def test_l1_edge_and_worker(controlled, action, reverse):
         else:
             assert pair == ("completed", "ready")
             assert db.get(MediaSyncRequest, request["id"]).status == "fulfilled"
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("action", ["same", "different", "parent"])
+def test_concurrent_cancellations(controlled, action, reverse):
+    app, ordered, org, node, _, _, session, _, _ = controlled
+    with TestClient(app) as client:
+        task = assign(client, org, node, session).json()
+
+    def operator(client):
+        return cancel(client, org, task)
+
+    def competing(client):
+        if action == "parent":
+            return parent(client, org, session)
+        return cancel(client, org, task, key="cancel-01" if action == "same" else "cancel-02")
+
+    left, right = ordered(operator, competing, reverse)
+    assert left.status_code == right.status_code == 200
+    receipt = left.json()
+    reason = "session_cancelled" if action == "parent" and reverse else "operator_cancelled"
+    assert receipt["reason"] == reason
+    assert receipt["sequence"] == receipt["task_version"] == 2
+    if action != "parent":
+        assert receipt == right.json()
+    else:
+        assert right.json()["status"] == "cancelled"
+    with app.state.sessions() as db:
+        stored = db.get(TrainingTask, task["task_id"])
+        assert (stored.status, stored.task_version, stored.projection_revision) == ("cancelled", 2, 2)
+        assert db.get(CommandStream, node["id"]).head == 2
+        commands = db.scalars(select(TaskCommand).where(
+            TaskCommand.node_id == node["id"]).order_by(TaskCommand.sequence)).all()
+        assert [(row.sequence, row.version) for row in commands] == [(1, 1), (2, 2)]
+        event_body = commands[1].envelope
+        assert event_body["type"] == "training_task.cancelled"
+        assert event_body["payload"]["reason"] == reason
+        assert event_body["occurred_at"] == receipt["cancelled_at"]
