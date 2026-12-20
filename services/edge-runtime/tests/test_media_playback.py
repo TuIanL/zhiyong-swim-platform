@@ -3,14 +3,15 @@ import os
 import socket
 import struct
 import subprocess
-from contextlib import closing
+import time
+from contextlib import ExitStack, closing
 from http.client import HTTPConnection
 from pathlib import Path
 
 import pytest
 
 from support import run, service_process
-from test_media_http import AUTH, DIRECTORY, probe_ready, request
+from test_media_http import AUTH, DIRECTORY, TOKEN_ENV, probe_ready, request
 from test_media_verification import check_ledger, local_media, publish_bytes
 from test_recording import sealed_mp4
 
@@ -101,6 +102,87 @@ def descriptor_is_open(pid, path):
         except FileNotFoundError:
             continue
     return False
+
+
+def wait_until(predicate, timeout=2):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return predicate()
+
+
+def open_slow_stream(stack, port, file_id, start, auth):
+    peer = stack.enter_context(closing(socket.socket()))
+    peer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    peer.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    peer.settimeout(3)
+    peer.connect(("127.0.0.1", port))
+    connection = stack.enter_context(closing(HTTPConnection("127.0.0.1", port, timeout=3)))
+    connection.sock = peer
+    connection.request("GET", resource(file_id), headers={"Authorization": auth, "Range": f"bytes={start}-"})
+    response = stack.enter_context(closing(connection.getresponse()))
+    assert response.status == 206
+    return response.read(128)
+
+
+def test_media_playback_saturates_only_media_and_drains_threads(root, sealed_mp4, local_media):
+    original = sealed_mp4.read_bytes()
+    padding = 15 * 1024 * 1024 - len(original)
+    data = original + struct.pack(">I4s", padding, b"free") + bytes(padding - 8)
+    file_id, path, captures, envelope_ids = publish_bytes(root, data)
+    token = "synthetic-media-concurrency-token-1"
+    auth = f"Bearer {token}"
+    media_config = {**local_media, "extra_env": {**local_media["extra_env"], TOKEN_ENV: token}}
+
+    with service_process(root, **media_config) as (server, port):
+        assert probe_ready(port, "ready")[0] == 200
+        proc = Path(f"/proc/{server.pid}")
+
+        def threads():
+            return len(list((proc / "task").iterdir()))
+
+        assert wait_until(lambda: threads() == 2)
+        health_times = []
+        with ExitStack() as streams:
+            for start in (0, 512):
+                assert open_slow_stream(streams, port, file_id, start, auth) == data[start:start + 128]
+            assert threads() == 4 and descriptor_is_open(server.pid, path)
+            for endpoint in ("/healthz", "/readyz") * 3:
+                start = time.monotonic()
+                status, _, _ = request(port, endpoint, timeout=1)
+                health_times.append(time.monotonic() - start)
+                assert status == 200 and health_times[-1] <= 1
+            start = time.monotonic()
+            status, _, body = request(port, resource(file_id), auth, ranges=("bytes=0-0",), timeout=1)
+            overflow = time.monotonic() - start
+            assert (status, body) == (503, {"error": "media_busy"}) and overflow <= 1
+            assert request(port, DIRECTORY, auth, timeout=1)[0] == 503
+            assert descriptor_is_open(server.pid, path)
+        start = time.monotonic()
+        assert wait_until(lambda: threads() == 2 and not descriptor_is_open(server.pid, path))
+        disconnect = time.monotonic() - start
+        assert request(port, resource(file_id), auth, ranges=("bytes=-16",))[2] == data[-16:]
+
+        with ExitStack() as streams:
+            for offset in (0, 512):
+                assert open_slow_stream(streams, port, file_id, offset, auth) == data[offset:offset + 128]
+            assert threads() == 4 and descriptor_is_open(server.pid, path)
+            start = time.monotonic()
+            server.terminate()
+            assert server.wait(timeout=8) == 0
+            shutdown = time.monotonic() - start
+        print(f"health_max={max(health_times):.3f}s media_busy={overflow:.3f}s "
+              f"disconnect={disconnect:.3f}s shutdown={shutdown:.3f}s")
+
+    assert not proc.exists()
+    with closing(socket.socket()) as probe:
+        assert probe.connect_ex(("127.0.0.1", port)) == errno.ECONNREFUSED
+    assert path.read_bytes() == data
+    with run(root) as runtime:
+        assert runtime.diagnostics()["ready"]
+    check_ledger(root, captures, envelope_ids, blocked=False)
 
 
 @pytest.mark.parametrize("stop_service", [False, True], ids=["disconnect", "stop"])

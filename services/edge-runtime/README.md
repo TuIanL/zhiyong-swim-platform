@@ -83,6 +83,13 @@ printf 'header = "Authorization: Bearer %s"\n' "$EDGE_LOCAL_MEDIA_TOKEN" |
 
 回放支持 `bytes=起点-终点`、`bytes=起点-` 和 `bytes=-长度`。部分响应返回 `206`，并在 `Content-Range` 标明起止位置、在 `Content-Length` 标明实际发送字节数。全越界或多区间请求返回 `416` 与 `Content-Range: bytes */文件总字节数`。客户端断开时服务关闭文件引用，后续请求可继续使用同一录像。 [HTTP Range 语义](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.2)
 
+### 本机媒体并发与关闭顺序
+
+- 目录、核验和回放在鉴权及就绪检查后共用两个媒体名额。名额用尽立即返回 `503 media_busy`，媒体请求不在应用内排队。服务同时最多运行六个 HTTP 请求处理线程，为健康、就绪等非媒体请求保留容量。连接层达到上限时返回 `503 server_busy`。
+- Runtime 由单个协调线程进入、驱动并退出。健康请求只读取在锁内置换的快照，序列化和网络输出在锁外进行。停服先关闭监听和请求连接，等待请求线程结束，再通知协调线程关闭 Runtime。协调线程运行故障时先发布未就绪状态，保留目录和账本描述符到请求线程结束。
+- 每次 SQLite 读取和写入在执行线程打开并关闭自己的连接。运行账本使用 WAL，故障诊断等写入沿用 `BEGIN IMMEDIATE` 和有限的 `SQLITE_BUSY` 重试。媒体传输期间没有持有 SQLite 事务。
+- 每个媒体请求打开自己的 FileStore 文件描述符，保留现有的共享目录描述符固定、独立文件偏移、对象身份及摘要校验。请求在上下文退出时关闭引用，再归还媒体名额。断开连接、IO 超时或服务关闭均走该释放路径。
+
 ## ES-02 合成流台架
 
 在 Debian 13 amd64 来宾的仓库根目录运行以下命令。台架使用同一个合成 H.264 视频，通过 MediaMTX 提供回环 RTSP 和 SRT。FFmpeg 和 ffprobe 随 Debian 的 `ffmpeg=7:7.1.6-0+deb13u1` 安装。MediaMTX 固定为 v1.22.1，脚本在解包前核对官方发布资产的 SHA-256。 [Debian FFmpeg 包](https://packages.debian.org/trixie/amd64/ffmpeg) · [MediaMTX 发布页](https://github.com/bluenviron/mediamtx/releases/tag/v1.22.1)
