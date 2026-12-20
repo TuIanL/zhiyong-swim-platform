@@ -160,3 +160,42 @@ WSL 1 对 `renameat2(RENAME_NOREPLACE)` 返回 `EINVAL`。本轮只对独占临�
 | 原账本复核 | 以只读 SQLite 事务比较验收前后全量行，2 条 FileRecord、2 条 CaptureFact、4 条 Outbox 完全一致。两个原始对象 SHA-256 一致。原账本快照摘要为 `a8dc39f5592a9ee77571420d52ef3539599d3d978d5f237c34f485b25cb2a3d2`。 |
 
 OpenSpec 变更及主规格在实施工作树执行 strict 校验。控制台和 Edge 全量回归的最终复跑属于 4.2。
+
+## 任务 4.2 Debian 回归与回退验收
+
+在 Debian 13.8 amd64 QEMU 的 ext4 上分别用 Git bundle 新克隆，验收前后均检查 `git status --porcelain --untracked-files=all`。远端基线 `main@49d7ab30bdb468c526ba4c11223acc23fe3a81be`，控制台与场馆运行说明候选 `568e5cd863e9638519b57f6aedd87857b7f99289`。控制台模块树 `6da373f49bb958f9ffc0e286f7097d129341af16`。PR 检出的 Edge 树 `be251d55523ac10f311ac62f0887169a41cd5a03`，独立有界并发候选 `9fc0e32ab155d32f3812667f71bc90449852d562` 的 Edge 树 `f84a57b4ac67011f563c12e9f0f79b4f04ca30d4`。两个候选均包含当时最新 `main`。
+
+工具版本为 Node.js 22.24.0、npm 10.9.9、Python 3.13.5、Chromium 156.0.8078.159、FFmpeg 7.1.6 与 OpenSpec 2.1.1。
+
+在 `apps/venue-console` 使用临时 npm 缓存执行 `npm ci --cache "$work/npm-cache" --no-fund --no-audit`，按原锁文件安装。锁文件 SHA-256 为 `eb7cc280ff2102c64cbfcb2272e4dc3526f5230de9aff2547bcd16506cd7c1e3`。
+
+```sh
+npm run lint
+npm run typecheck
+npm run build
+npm test
+npm run test:e2e
+```
+
+lint、类型检查和构建均通过。模块测试 29 项，HTTP E2E 1 项，均无失败或跳过。
+
+在两个 Edge 检出分别核对模块锁定依赖与 `pip check`。从对应检出构建并安装到各自独立目录，确认 `edge_runtime` 从安装包导入。对两个检查目录都以 `python -m pytest -q -ra -p no:cacheprovider -o junit_family=xunit1 --basetemp "$work/$candidate-pytest" --junitxml "$work/$candidate-edge.xml" services/edge-runtime/tests` 运行全套测试。
+
+| Edge 被测版本 | 通过 | 失败 | 跳过 | 用时 |
+| --- | ---: | ---: | ---: | ---: |
+| PR #22 携带的已合入 Edge 基线 | 201 | 0 | 0 | 434.69 秒 |
+| 独立媒体有界并发候选 `9fc0e32` | 202 | 0 | 0 | 416.77 秒 |
+
+在 Debian 上运行 `openspec validate add-edge-venue-console --strict`、`openspec validate --changes --strict`、`openspec validate --specs --strict`。ES-03 变更有效，6 项变更与 9 项主规格通过。全仓检查报告一条既有 Cloud 变更的归档提示，`add-cloud-sync-inbox-and-projection` 的 `cloud-media-sync-request` 目标主规格尚未建立。该提示没有导致 strict 失败。
+
+### Chromium 与账本复验
+
+沿用 4.1 的 ES-02 `bench.sh` 和 `publication_smoke.py`，用有界并发候选再次实际发布两段 H.264 RTSP 录像，时长 10.00 秒和 2.52 秒，大小 2,322,567 和 598,331 字节。启动回放前，确认录制进程、推流和 MediaMTX 已退出。
+
+`publication_smoke.py` 结束时主动撤销录制任务。首次启动 Edge 后协调线程补写预期的 `training_task.finished`（序号 4），原两条 FileRecord、两条 CaptureFact 和三条已有 Outbox 未变。确认任务已完结后重新取只读账本快照，再执行 Chromium 及故障复验。
+
+Chromium 登录后看到两条目录记录，健康状态为本地就绪并同步暂停。两段均产生有效 `206` 且成功解码，原生拖动分别从 `1.599` 秒跳到 `7.248` 秒、从 `0.363` 秒跳到 `1.827` 秒。退出后健康、目录、回放和旧 Cookie 的 Range 请求均返回 `401`。独立故障夹具仍返回 `409` 后 `404`，无媒体字节，恢复记录为 `file_unavailable`。完成所有请求后，对照原账本的两条 FileRecord、两条 CaptureFact、四条 Outbox 和两个对象摘要，均与任务完结后的基线一致。账本快照 SHA-256 为 `91d1836973f5ccdc5cbbdfbb781e7535f2d5a79b15e3f8d1fdf9305a90c189c6`。
+
+### 开发启动与回退
+
+用独立隔离账本复核 [场馆启动与回退说明](../../../deploy/venue/README.md)。从 PR 候选安装的 Edge 执行 `serve --local-media`，控制台执行 `npm start`，均分配临时回环端口。登录查到录像，经控制台请求 32 字节获 `206`。仅停止控制台后，其回环端口拒绝连接，Edge `/readyz` 仍为 `200`，直连同一录像 Range 仍为 `206`。使用原数据目录重新运行 Edge `serve`，去掉 `--local-media` 后仍就绪，目录返回 `404`。停服后 `edge-runtime verify-files` 退出码为 `0`，原 FileRecord、CaptureFact、Outbox 和录像 SHA-256 与启动前一致。以带清单和证据的最终提交再次在 Debian 检出复核 strict 和代码树一致性。

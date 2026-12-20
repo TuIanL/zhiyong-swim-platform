@@ -20,7 +20,7 @@
 ## 4. Debian 13 整链验收
 
 - [x] 4.1 用 ES-02 合成 RTSP 源发布至少两段录像。停止录制后，以同一数据目录运行 ES-04 和控制台。在 Debian 13 Chromium 中验证登录、健康状态、目录、播放、拖动和退出后请求拒绝。使用独立故障夹具验证不可用录像被拒绝，并对照原账本的 FileRecord、CaptureFact 和 Outbox。记录版本、实际命令与脱敏结果。
-- [ ] 4.2 在干净 Debian 13 检出中重跑控制台 lint、类型检查、构建、模块测试与 E2E，运行 Edge 回归及 OpenSpec 变更和主规格 strict。复核场馆开发启动与回退说明，在独立 PR 中回链实测证据、基线和候选提交。
+- [x] 4.2 在干净 Debian 13 检出中重跑控制台 lint、类型检查、构建、模块测试与 E2E，运行 Edge 回归及 OpenSpec 变更和主规格 strict。复核场馆开发启动与回退说明，在独立 PR 中回链实测证据、基线和候选提交。
 
 ## Workflow follow-up
 
