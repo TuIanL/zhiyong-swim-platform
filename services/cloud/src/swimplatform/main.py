@@ -10,6 +10,7 @@ from .config import Settings
 from .database import database
 from .edge_registry import router as edge_registry_router
 from .media import router as media_router
+from .sync_inbox import router as sync_inbox_router
 from .task_control import router as task_control_router
 from .media_transfer import router as media_transfer_router
 from .storage import S3StorageProvider
@@ -47,6 +48,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(edge_registry_router)
     app.include_router(media_router)
     app.include_router(task_control_router)
+    app.include_router(sync_inbox_router)
     app.include_router(media_transfer_router)
 
     @app.get("/health")

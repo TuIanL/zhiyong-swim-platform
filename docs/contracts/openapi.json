@@ -2701,6 +2701,9 @@
               }
             }
           },
+          "404": {
+            "description": "capture_not_found"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -3390,6 +3393,152 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/training-sessions/{session_id}/training-task": {
+      "get": {
+        "summary": "Session Task",
+        "operationId": "session_task_api_v1_tenants__tenant_id__sites__site_id__training_sessions__session_id__training_task_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Site Id"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionTaskView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/edge/sync/events": {
+      "post": {
+        "summary": "Consume",
+        "operationId": "consume_api_v1_edge_sync_events_post",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Acceptance"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Recording"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Completion"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "type",
+                  "mapping": {
+                    "training_task.accepted": "#/components/schemas/Acceptance",
+                    "capture.recorded": "#/components/schemas/Recording",
+                    "training_task.finished": "#/components/schemas/Completion"
+                  }
+                },
+                "title": "Event"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "event_too_large"
+          },
+          "409": {
+            "description": "event_conflict / sequence_gap"
           },
           "422": {
             "description": "Validation Error",
@@ -4185,6 +4334,93 @@
   },
   "components": {
     "schemas": {
+      "Acceptance": {
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event Id"
+          },
+          "schema_version": {
+            "type": "integer",
+            "maximum": 1.0,
+            "minimum": 1.0,
+            "title": "Schema Version"
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Tenant Id"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Site Id"
+          },
+          "edge_node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Edge Node Id"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Session Id"
+          },
+          "task_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Task Id"
+          },
+          "assignment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assignment Id"
+          },
+          "task_version": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 1.0,
+            "title": "Task Version"
+          },
+          "sequence": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 1.0,
+            "title": "Sequence"
+          },
+          "occurred_at": {
+            "type": "string",
+            "title": "Occurred At"
+          },
+          "type": {
+            "type": "string",
+            "const": "training_task.accepted",
+            "title": "Type"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/Empty"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event_id",
+          "schema_version",
+          "tenant_id",
+          "site_id",
+          "edge_node_id",
+          "session_id",
+          "task_id",
+          "assignment_id",
+          "task_version",
+          "sequence",
+          "occurred_at",
+          "type",
+          "payload"
+        ],
+        "title": "Acceptance"
+      },
       "Ack": {
         "properties": {
           "through": {
@@ -4697,6 +4933,36 @@
         ],
         "title": "CancelledPayload"
       },
+      "Capture": {
+        "properties": {
+          "capture_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Capture Id"
+          },
+          "device_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Device Id"
+          },
+          "captured_at_utc": {
+            "type": "string",
+            "title": "Captured At Utc"
+          },
+          "device_observed_at_raw": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Device Observed At Raw"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "capture_id",
+          "device_id"
+        ],
+        "title": "Capture"
+      },
       "CaptureMetadata": {
         "properties": {
           "device_capture_started_at_raw": {
@@ -4845,6 +5111,48 @@
           "video_timebase_kind"
         ],
         "title": "CaptureMetadata"
+      },
+      "CaptureView": {
+        "properties": {
+          "capture_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Capture Id"
+          },
+          "device_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Device Id"
+          },
+          "captured_at_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At Utc"
+          },
+          "device_observed_at_raw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Observed At Raw"
+          }
+        },
+        "type": "object",
+        "required": [
+          "capture_id",
+          "device_id"
+        ],
+        "title": "CaptureView"
       },
       "CommandEnvelope": {
         "properties": {
@@ -5009,6 +5317,93 @@
           "parts"
         ],
         "title": "CompleteRequest"
+      },
+      "Completion": {
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event Id"
+          },
+          "schema_version": {
+            "type": "integer",
+            "maximum": 1.0,
+            "minimum": 1.0,
+            "title": "Schema Version"
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Tenant Id"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Site Id"
+          },
+          "edge_node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Edge Node Id"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Session Id"
+          },
+          "task_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Task Id"
+          },
+          "assignment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assignment Id"
+          },
+          "task_version": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 1.0,
+            "title": "Task Version"
+          },
+          "sequence": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 1.0,
+            "title": "Sequence"
+          },
+          "occurred_at": {
+            "type": "string",
+            "title": "Occurred At"
+          },
+          "type": {
+            "type": "string",
+            "const": "training_task.finished",
+            "title": "Type"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/Finish"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event_id",
+          "schema_version",
+          "tenant_id",
+          "site_id",
+          "edge_node_id",
+          "session_id",
+          "task_id",
+          "assignment_id",
+          "task_version",
+          "sequence",
+          "occurred_at",
+          "type",
+          "payload"
+        ],
+        "title": "Completion"
       },
       "Credentials": {
         "properties": {
@@ -5560,6 +5955,80 @@
         ],
         "title": "EdgeUploadIntentCreate"
       },
+      "Empty": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Empty"
+      },
+      "EventReceipt": {
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event Id"
+          },
+          "assignment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assignment Id"
+          },
+          "sequence": {
+            "type": "integer",
+            "title": "Sequence"
+          },
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "conflict_recorded"
+            ],
+            "title": "Disposition"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "task_cancelled",
+                  "device_disabled"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id",
+          "assignment_id",
+          "sequence",
+          "disposition"
+        ],
+        "title": "EventReceipt"
+      },
+      "Finish": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "failed",
+              "stopped_by_cancel"
+            ],
+            "title": "Outcome"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "outcome"
+        ],
+        "title": "Finish"
+      },
       "GrantPut": {
         "properties": {
           "expires_at": {
@@ -6068,6 +6537,93 @@
         ],
         "title": "Receipt"
       },
+      "Recording": {
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event Id"
+          },
+          "schema_version": {
+            "type": "integer",
+            "maximum": 1.0,
+            "minimum": 1.0,
+            "title": "Schema Version"
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Tenant Id"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Site Id"
+          },
+          "edge_node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Edge Node Id"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Session Id"
+          },
+          "task_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Task Id"
+          },
+          "assignment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assignment Id"
+          },
+          "task_version": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 1.0,
+            "title": "Task Version"
+          },
+          "sequence": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 1.0,
+            "title": "Sequence"
+          },
+          "occurred_at": {
+            "type": "string",
+            "title": "Occurred At"
+          },
+          "type": {
+            "type": "string",
+            "const": "capture.recorded",
+            "title": "Type"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/Capture"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event_id",
+          "schema_version",
+          "tenant_id",
+          "site_id",
+          "edge_node_id",
+          "session_id",
+          "task_id",
+          "assignment_id",
+          "task_version",
+          "sequence",
+          "occurred_at",
+          "type",
+          "payload"
+        ],
+        "title": "Recording"
+      },
       "Registration": {
         "properties": {
           "email": {
@@ -6182,6 +6738,72 @@
           "user"
         ],
         "title": "SessionRead"
+      },
+      "SessionTaskView": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Task Id"
+          },
+          "assignment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assignment Id"
+          },
+          "edge_node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Edge Node Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "task_version": {
+            "type": "integer",
+            "title": "Task Version"
+          },
+          "projection_revision": {
+            "type": "integer",
+            "title": "Projection Revision"
+          },
+          "terminal_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminal At"
+          },
+          "conflict_count": {
+            "type": "integer",
+            "title": "Conflict Count"
+          },
+          "captures": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureView"
+            },
+            "type": "array",
+            "title": "Captures"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "assignment_id",
+          "edge_node_id",
+          "status",
+          "task_version",
+          "projection_revision",
+          "conflict_count",
+          "captures"
+        ],
+        "title": "SessionTaskView"
       },
       "SiteCreate": {
         "properties": {

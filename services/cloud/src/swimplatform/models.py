@@ -14,6 +14,7 @@ from sqlalchemy import (
     Numeric,
     String,
     UniqueConstraint,
+    select,
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -976,6 +977,8 @@ class TrainingTask(Base):
     __tablename__ = "training_tasks"
     __table_args__ = (
         UniqueConstraint("tenant_id", "site_id", "session_id", name="uq_task_session"),
+        Index("uq_task_assignment_scope", "tenant_id", "site_id", "edge_node_id", "session_id", "id",
+              "assignment_id", unique=True),
         UniqueConstraint("edge_node_id", "id", name="uq_task_node"),
         ForeignKeyConstraint(["tenant_id", "site_id", "session_id"],
                              ["training_sessions.tenant_id", "training_sessions.site_id", "training_sessions.id"]),
@@ -1036,3 +1039,58 @@ class ControlReceipt(Base):
     session_id: Mapped[str] = mapped_column(String(36))
     request_digest: Mapped[str] = mapped_column(String(64))
     result: Mapped[dict] = mapped_column(JSON)
+
+
+class AssignmentStream(Base):
+    """第一条事实提交时建立。不存在即期望 1，兼容 0006 已有的分配。"""
+    __tablename__ = "assignment_streams"
+    __table_args__ = (CheckConstraint("next_edge_seq BETWEEN 2 AND 9007199254740991"),)
+    assignment_id: Mapped[str] = mapped_column(ForeignKey("training_tasks.assignment_id"), primary_key=True)
+    next_edge_seq: Mapped[int] = mapped_column(BigInteger)
+
+
+class SyncInbox(Base):
+    """不可变收据。采集投影直接取 applied 子集，杜绝投影与收据分离。"""
+    __tablename__ = "sync_inbox"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "site_id", "edge_node_id", "session_id", "task_id", "assignment_id"],
+            ["training_tasks." + c for c in ("tenant_id", "site_id", "edge_node_id", "session_id", "id", "assignment_id")],
+        ),
+        ForeignKeyConstraint(["tenant_id", "site_id", "edge_node_id", "device_id"],
+                             ["devices.tenant_id", "devices.site_id", "devices.edge_node_id", "devices.id"]),
+        UniqueConstraint("assignment_id", "sequence", name="uq_inbox_position"),
+        UniqueConstraint("assignment_id", "capture_id", name="uq_inbox_capture"),
+        Index("uq_inbox_once", "assignment_id", "kind", unique=True,
+              sqlite_where=text("kind <> 'capture.recorded'"), postgresql_where=text("kind <> 'capture.recorded'")),
+        CheckConstraint("sequence BETWEEN 1 AND 9007199254740991 AND task_version IN (1,2)"),
+        CheckConstraint("disposition IN ('applied','conflict_recorded')"),
+        CheckConstraint("kind IN ('training_task.accepted','training_task.finished','capture.recorded')"),
+        CheckConstraint("(kind = 'capture.recorded') = (capture_id IS NOT NULL) "
+                        "AND (kind = 'capture.recorded') = (device_id IS NOT NULL)"),
+        CheckConstraint("(kind = 'training_task.finished') = (outcome IS NOT NULL)"),
+    )
+    event_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(36))
+    site_id: Mapped[str] = mapped_column(String(36))
+    edge_node_id: Mapped[str] = mapped_column(String(36))
+    session_id: Mapped[str] = mapped_column(String(36))
+    task_id: Mapped[str] = mapped_column(String(36))
+    assignment_id: Mapped[str] = mapped_column(ForeignKey("assignment_streams.assignment_id"))
+    sequence: Mapped[int] = mapped_column(BigInteger)
+    task_version: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(32))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    disposition: Mapped[str] = mapped_column(String(24))
+    conflict_reasons: Mapped[list] = mapped_column(JSON)
+    outcome: Mapped[str | None] = mapped_column(String(24))
+    cancel_event_id: Mapped[str | None] = mapped_column(ForeignKey("task_commands.event_id"))
+    capture_id: Mapped[str | None] = mapped_column(String(36))
+    device_id: Mapped[str | None] = mapped_column(String(36))
+    captured_at_utc: Mapped[str | None] = mapped_column(String(32))
+    device_observed_at_raw: Mapped[str | None] = mapped_column(JSON(none_as_null=True))
+
+    @classmethod
+    def captures(cls, assignment_id):
+        return select(cls).filter_by(assignment_id=assignment_id, kind="capture.recorded", disposition="applied")
