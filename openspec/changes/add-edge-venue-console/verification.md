@@ -116,3 +116,22 @@ npm run test:e2e
 WSL 1 对 `renameat2(RENAME_NOREPLACE)` 返回 `EINVAL`。隔离台架使用 2.2 的账本夹具方式。合成文件先经过真实 FileStore 暂存校验，单进程夹具将暂存对象移入隔离对象目录，再由现有恢复检查和发布逻辑核对文件身份并提交 CaptureFact、FileRecord 和 Outbox。ES-04 的目录服务和 SQLite 查询使用未改动的产品代码。该夹具用于元数据验收，现场录制和流式播放按后续任务验证。
 
 Windows 实施 worktree 的 `openspec validate add-edge-venue-console --strict`、`openspec validate --specs --strict` 和 `git diff --check` 均通过。主规格 9 通过、0 失败。TG 原回复链接继续待补。
+
+## 任务 3.2 同源 MP4 回放
+
+Edge Token 最短长度变更在 PR #23 合入 `main`，合并提交为 `49d7ab30bdb468c526ba4c11223acc23fe3a81be`。合并时分支包含最新 `main`，三项必需 CI 全部通过。使用已有本地有界并发分支，将该 `main` 合入后得到组合候选 `9fc0e32ab155d32f3812667f71bc90449852d562`，Edge 模块树为 `f84a57b4ac67011f563c12e9f0f79b4f04ca30d4`。 [PR #23](https://github.com/TuIanL/zhiyong-swim-platform/pull/23) · [TG 对 Token 变更的批准](https://github.com/TuIanL/zhiyong-swim-platform/pull/23#issuecomment-7877625204)
+
+组合复验在 WSL 1 Debian 13.8 amd64 的 Linux 文件系统中从 Git bundle 干净检出。Edge 由 Python 3.13.5 按模块锁文件装入独立 venv，`pip check` 通过。合成 MP4 使用 FFmpeg 7.1.6。先用安装后的 `edge-runtime` 跑短凭据等 4 项启动拒绝用例，包含 31 字符边界。再运行 `test_media.py`、`test_media_http.py`、`test_media_playback.py` 和 `test_media_verification.py`，32 项通过。使用 32 字符 Token 启动后目录可访问。两条慢媒体流占满名额时，六次 `/healthz` 和 `/readyz` 最慢 `0.001` 秒，额外媒体请求在 `0.001` 秒返回 `503 media_busy`。客户端断开后约 `4.997` 秒回收媒体槽位、请求线程和文件描述符，停服在 `0.217` 秒内结束。Runtime 与 SQLite、FileStore 的关闭顺序和并发约束见 Edge README 的「本机媒体并发与关闭顺序」。
+
+控制台从独立 Git bundle 干净检出 `962a7a4da9b471528512471f4e9aa601a50720b5`，模块树 `6da373f49bb958f9ffc0e286f7097d129341af16`。Node.js 22.24.0、npm 10.9.9。执行 `npm ci --cache "$work/npm-cache" --no-fund --no-audit`、`npm run lint`、`npm run typecheck`、`npm run build`、`npm test` 和 `npm run test:e2e`，29 项模块测试及 1 项 HTTP E2E 全过。锁文件 SHA-256 为 `eb7cc280ff2102c64cbfcb2272e4dc3526f5230de9aff2547bcd16506cd7c1e3`。
+
+实际联测启动上述两个候选的回环进程，Edge 使用 `edge-runtime serve --local-media --port 0`，控制台经 `VENUE_CONSOLE_EDGE_PORT` 使用同一个上游。由 FFmpeg 生成合成 H.264 MP4，附加标准 `free` box 后发布到隔离 Runtime，大小 15 MiB。真实 HTTP 联测 1 项通过，两个 Git 检出在测试前后均干净。
+
+| 验收项 | 实测结果 |
+| --- | --- |
+| 同源播放与完整字节 | 目录按 `file_id` 提供同源地址，播放页包含原生 `<video>` 控件。完整 `200` 的 15,728,640 字节摘要与合成源一致，响应体经 FFmpeg 解码成功。 |
+| 单区间与越界 | `bytes=31-511` 返回 `206`，`Content-Range` 为 `bytes 31-511/15728640`，481 字节逐字节一致。越界 `416` 保留 `Content-Range: bytes */15728640`。 |
+| 错误与会话 | 未登录和跨源请求返回 `401`、`403`。未知 ID 为 `404`。修改合成录像末字节后，第一次读取返回 `409 recording_unavailable`，阻断后返回 `404`，既有 CaptureFact 与 Outbox 保持一致，Edge 留下 `file_unavailable` 恢复记录。Edge Token 失配 `401` 映射为控制台 `502 media_unavailable`，无认证挑战头，同一会话仍可读健康状态。 |
+| 断开与背压 | 主动断开后 `5.010` 秒收回 Edge 文件描述符。慢客户端保持连接且不继续读，上游在 `5.012` 秒因写入背压释放文件，控制台中止已发送 `206` 的下游连接。处理慢流期间控制台健康状态仍返回 `200`。模块测试另覆盖 `200/206` 上游截断及浏览器断开取消上游。 |
+
+WSL 1 对 `renameat2(RENAME_NOREPLACE)` 返回 `EINVAL`。本轮只对独占临时夹具的账本初始化和合成文件发布使用已有兼容层。安装后的 Runtime 服务进程和控制台均使用产品代码。4.1 仍需用 ES-02 RTSP 录像和 Debian Chromium 实测解码、拖动与退出。
