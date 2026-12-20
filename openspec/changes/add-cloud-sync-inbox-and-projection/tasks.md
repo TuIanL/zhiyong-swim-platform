@@ -14,14 +14,14 @@ PR 1 不依赖 Q5、Q6、Q7，可先 Apply。
 
 ## 2. 上行、对账与验收（依赖 Q2，约三日）
 
-- [ ] 2.1 （R1–R3、S1.1–S1.2，依赖 Q4）增加 Inbox、分配位置、采集唯一约束和严格解析。契约样例指纹一致，8192 字节合法边界可过，多一字节 413，重复键、非法类型、越白名单与结果注入 422，无投影或收据。
-- [ ] 2.2 （R2–R5、S1-R1–R4、S3.1–S4.3）实现消费和分配对账。PG17 双连接并发重复仅一次效果，提交前失败全回滚，提交后丢响应重投同收据，身份碰撞与缺序各为对应 409，补序后恢复。客户端验证错域、错 ID、错序号、非法处置不确认，其他分配继续。依赖 Q6 批准并取得契约修改授权后，在 docs/contracts/cloud-edge-sync-v1.md 错误表澄清新 ID、连续新号复用已消费采集键返回 422 validation_error。验证不消费序号、不重复投影，并告知 Mike，Edge 按 R5 暂停该分配流待人工诊断。
-- [ ] 2.3 （R6、S6.1–S6.3、L3、W1.1–W1.7、W3.1）交换完成与两类取消顺序，验证任务先完成则单取消 409、父取消保留历史，取消先提交则冲突链推进至 4。覆盖无 ACK 停止、第二终态、跨分配因果、同轮两命令顺序和双冲突固定数组，重放审计不变。
-- [ ] 2.4 （R1、R7、C1–C4、L4）复用现行节点身份并与结果授权隔离。PG17 屏障覆盖首次消费和重放等待期间撤钥、停用、UTC 跨截止，失效 401 零写入且无旧收据，接收先提交保留审计。同节点恢复可对账，异节点 404，结果入口原授权测试不变。
-- [ ] 2.5 （R2、R8、W1.3、W3.1、L1，依赖 Q1）替换 media.py 的 MOCK(AG-M10)，逐项改变六个绑定值并测试缺失、错来源、冲突收据均返回 404 capture_not_found。正常接纳且具 S-manage 才可创建，首次意图仍锁指纹。同步 docs/contracts/cloud-capture-media.md 第 92、95 行附近的创建前提、AG-M10 说明及错误表，更新 OpenAPI 快照。契约测试通过后移除活动标记，更新 docs/contracts/analysis-gateway/v1/placeholders.md 和同目录 placeholders.json（原项改为 replaced），登记检查通过。通知负责人更新 Notion「AG-M 登记表」。代码可在 PR 2 合入，Q5 不阻塞合并。
-- [ ] 2.6 （R3、R6、R8、L1–L4、S8.1–S8.2）用 SQLite、隔离 PG17 与 RustFS 回归 Registry、Session、媒体读权、请求、上传及真实 worker 发布。提交前 completing 不可读，校验成功三态同提交，失败无 pending 残留。留存双连接双顺序行数与水位，零死锁、零超时且无重试掩盖。
-- [ ] 2.7 （R1–R8、A1–A2、C1–C4、S1-R1–R4，依赖 Q3、Q4）更新 Apply 的 API 快照与协议测试，检查五个调用映射和 v1 白名单，主规格与受影响 Change strict 通过。交接 M4.4 的双服务重连、35 天整卷、停机解挂、真实丢响应及人工批准 M1–M7，逐项区分 Cloud 已测与联调待测。
-- [ ] 2.8 （R1、R2、R8、T2，依赖 Q7 选项 A）实现「按会话读取任务与正常采集」，同步云边契约与 OpenAPI。验证同机构 Owner/Admin、有场馆访问权的创建者 Coach、仅持有效 Session read grant 且有场馆访问权的 Coach 可读，读 grant 不授予管理权。仅有 Asset grant、仅有场馆访问权或越域均 404。跟踪 assigned → accepted → completed，实际投影变化后可见递增的 projection_revision。只列本分配 applied 采集，排除 conflict_recorded，不泄露其他节点数据、Inbox 原文、指纹或冲突证据细节。
+- [x] 2.1 （R1–R3、S1.1–S1.2，依赖 Q4）增加 Inbox、分配位置、采集唯一约束和严格解析。契约样例指纹一致，8192 字节合法边界可过，多一字节 413，重复键、非法类型、越白名单与结果注入 422，无投影或收据。
+- [x] 2.2 （R2–R5、S1-R1–R4、S3.1–S4.3）实现消费和分配对账。PG17 双连接并发重复仅一次效果，提交前失败全回滚，提交后丢响应重投同收据，身份碰撞与缺序各为对应 409，补序后恢复。客户端验证错域、错 ID、错序号、非法处置不确认，其他分配继续。依赖 Q6 批准并取得契约修改授权后，在 docs/contracts/cloud-edge-sync-v1.md 错误表澄清新 ID、连续新号复用已消费采集键返回 422 validation_error。验证不消费序号、不重复投影，并告知 Mike，Edge 按 R5 暂停该分配流待人工诊断。
+- [x] 2.3 （R6、S6.1–S6.3、L3、W1.1–W1.7、W3.1）交换完成与两类取消顺序，验证任务先完成则单取消 409、父取消保留历史，取消先提交则冲突链推进至 4。覆盖无 ACK 停止、第二终态、跨分配因果、同轮两命令顺序和双冲突固定数组，重放审计不变。
+- [x] 2.4 （R1、R7、C1–C4、L4）复用现行节点身份并与结果授权隔离。PG17 屏障覆盖首次消费和重放等待期间撤钥、停用、UTC 跨截止，失效 401 零写入且无旧收据，接收先提交保留审计。同节点恢复可对账，异节点 404，结果入口原授权测试不变。
+- [x] 2.5 （R2、R8、W1.3、W3.1、L1，依赖 Q1）替换 media.py 的 MOCK(AG-M10)，逐项改变六个绑定值并测试缺失、错来源、冲突收据均返回 404 capture_not_found。正常接纳且具 S-manage 才可创建，首次意图仍锁指纹。同步 docs/contracts/cloud-capture-media.md 第 92、95 行附近的创建前提、AG-M10 说明及错误表，更新 OpenAPI 快照。契约测试通过后移除活动标记，更新 docs/contracts/analysis-gateway/v1/placeholders.md 和同目录 placeholders.json（原项改为 replaced），登记检查通过。通知负责人更新 Notion「AG-M 登记表」。代码可在 PR 2 合入，Q5 不阻塞合并。
+- [x] 2.6 （R3、R6、R8、L1–L4、S8.1–S8.2）用 SQLite、隔离 PG17 与 RustFS 回归 Registry、Session、媒体读权、请求、上传及真实 worker 发布。提交前 completing 不可读，校验成功三态同提交，失败无 pending 残留。留存双连接双顺序行数与水位，零死锁、零超时且无重试掩盖。
+- [x] 2.7 （R1–R8、A1–A2、C1–C4、S1-R1–R4，依赖 Q3、Q4）更新 Apply 的 API 快照与协议测试，检查五个调用映射和 v1 白名单，主规格与受影响 Change strict 通过。交接 M4.4 的双服务重连、35 天整卷、停机解挂、真实丢响应及人工批准 M1–M7，逐项区分 Cloud 已测与联调待测。
+- [x] 2.8 （R1、R2、R8、T2，依赖 Q7 选项 A）实现「按会话读取任务与正常采集」，同步云边契约与 OpenAPI。验证同机构 Owner/Admin、有场馆访问权的创建者 Coach、仅持有效 Session read grant 且有场馆访问权的 Coach 可读，读 grant 不授予管理权。仅有 Asset grant、仅有场馆访问权或越域均 404。跟踪 assigned → accepted → completed，实际投影变化后可见递增的 projection_revision。只列本分配 applied 采集，排除 conflict_recorded，不泄露其他节点数据、Inbox 原文、指纹或冲突证据细节。
 
 ## Archive 前置条件（依赖 Q5，仅限归档）
 
