@@ -74,3 +74,18 @@ jobs:
             var/rustfs-junit.xml
           if-no-files-found: warn
           retention-days: 14
+  analysis-engine:
+    name: Analysis engine CPU
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/analysis-engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m venv .venv
+      - run: .venv/bin/python -m pip install -r requirements-dev.lock
+      - run: .venv/bin/python -m pip install --no-deps --no-build-isolation -e .
+      - run: .venv/bin/python -m pytest -q
