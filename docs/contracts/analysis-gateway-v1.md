@@ -55,7 +55,7 @@ accepted ──> queued ──> running ──> succeeded
 | `metrics` | `metric_key` 由 Profile 登记，使用命名空间。 `available` 必须带 `value`。 `unavailable` 或 `blocked` 必须带 `reason_code`，禁止带值。 `unit` 采用下述 UCUM 风格写法 |
 | `diagnostics` | 分开记录 `severity`、`confidence`、规则版本和 `review_state`。低于 Profile 阈值的诊断须以 `needs_review` 保留 |
 | `evidence` | 使用媒体 ID、帧时间、时间范围或带 SHA-256 的产物 ID。时间范围使用毫秒；结束时间不得早于开始时间 |
-| `report_data_ref` | 可选，含产物 ID、SHA-256 和报告 Schema 版本。报告内容结构、渲染与发布规则待后续定义。 `MOCK(AG-M08)` |
+| `report_data_ref` | 可选，含产物 ID、SHA-256 和报告 Schema 版本。自由泳正文见下文。渲染与发布由 Web 承接。 `MOCK(AG-M08)` |
 
 ### 指标单位
 
@@ -170,3 +170,19 @@ Cloud 持有分析任务分派和结果接纳、发布版本与读权限的权�
 七个键各出现一次。near-valid-v1 取有效点比例较高一侧为近侧，持平待复核。远侧角度可选，无法计算时保留键、单位及 unavailable 原因，不单独触发 degraded。Edge 提交单路拼接侧视视频，single_media，role 可为 stitched_side。
 
 MOCK(AG-M12) examples 中带 freestyle 的文件均为结构测试数据，engine 用于校验正式来源约束，禁止提交或发布。不代表真实报告已生成。
+
+## 自由泳报告数据 v1
+
+[报告正文](analysis-gateway/v1/report-data.schema.json) 为封闭的独立文档。freestyle.basic@1 成功时先将正文写为 UTF-8 JSON，再按文件字节计算 SHA-256，最后向结果添加 report_data_ref。正文不反向引用结果摘要。
+
+| 字段 | 校验约定 |
+| --- | --- |
+| contract、contract_version、report_schema_version | analysis-gateway、整数 1、字符串 1，报告版本与清单和引用相同 |
+| analysis_task_id、analysis_run_id、attempt、input、analysis_profile、version_manifest | 与分派、运行和结果对应，保留模型摘要和版本 |
+| annotation_ref、model_notice | 原始预标注的 artifact_id 和 sha256，临时基线模型（AG-M11）须明确展示 |
+| quality_gate、metrics、diagnostics、evidence | 与结果同值。证据按媒体 ID 和毫秒区间定位，引用闭合，指标值仅允许数值 |
+| confirmation_state、review_state、publication_state | 初始只允许 pending_confirmation、pending_review、unpublished |
+
+先人工确认预标注，再由教练独立复核和授权发布。更正影响指标的点须新建输入修订和任务。报告不含媒体路径、URL、凭据、原帧或身份数据。MOCK(AG-M12) 合成报告仅验证结构，mock 来源禁止作为正式 Profile 结果上行。
+
+torso-v1 仅使用未缺失、在画内且置信度至少 0.3 的点。候选需至少一组同侧肩髋，按肩髋有效比例减去相对上一帧的躯干中心位移（以躯干长度归一）排序。位移超过 1.2、分差不超过 0.12、失去目标或时间间隔超过采样步长的 2.5 倍时切段。未平滑原始坐标。near-valid-v1 比较两侧六个点的有效比例，持平时待复核并对两侧角度保守检查。角度剔除零向量并记数。wrist-v1 以腕减肩纵坐标局部峰计时，左邻严格较低，右邻不高，最小峰距 300 ms，至少两个有效间隔，缺点处重启。优先取有效间隔最多的一侧，平局取有效率更高侧。节奏与近侧肘膝全有为 passed，部分为 degraded，全缺为 blocked。诊断置信度仅用于复核分流，不代表准确率。

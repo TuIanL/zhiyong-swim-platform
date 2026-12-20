@@ -314,3 +314,7 @@ MOCK(AG-M12) 仅用于接口测试。样例摘要对应三个 ASCII 字节 abc�
 MOCK(AG-M13) 回放仅用于验证，不能用作正式推理提供方。
 
 批次切分、重置确定性、检查点恢复和 JSONL 回放逐帧比较。结构、顺序、标识、缺失和 null 位置严格一致。x、y、bbox 允许绝对差 ≤ 1e-3 像素，confidence 和 person_score ≤ 1e-4。全部帧无人时「检测覆盖」为 warn，不改变退出码，请用 --frames 提供含人的真实帧再测。
+
+## 临时官方适配器
+
+MOCK(AG-M11) 使用 analysis_engine.adapters.rtmo:RtmoBody7Adapter，按 configs/public_pose_baseline.json 离线准备官方 Body7 的 end2end.onnx。CPUExecutionProvider 逐帧运行，输入为 BGR、FP32、640×640，等比缩放后居中补 114，不另作归一化。按实际整数缩放尺寸分别逆变换水平与垂直坐标。describe 的 model_version 为 checkpoint_id，min_memory_mb 为部署预算，不是实测峰值。切换提供方仅更换已安装的适配器、配置和相应运行清单。

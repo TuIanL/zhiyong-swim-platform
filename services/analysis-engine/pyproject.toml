@@ -16,7 +16,7 @@ swim-pose-check = "analysis_engine.conformance:main"
 swim-analysis = "analysis_engine.cli:main"
 
 [tool.setuptools]
-packages = ["analysis_engine"]
+packages = ["analysis_engine", "analysis_engine.adapters"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

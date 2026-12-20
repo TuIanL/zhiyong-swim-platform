@@ -1,6 +1,6 @@
-# 自由泳分析引擎 · PR 1
+# 自由泳分析引擎 · PR 2
 
-本包提供[模型接入协议](../../docs/contracts/pose-adapter-v1.md)、离线夹具和 ES-05 输入校验入口。仅支持 Python 3.13、Linux 或 macOS 的本地文件系统，采用 POSIX 文件锁和 SIGTERM。部署者预装依赖，不在运行时获取网络资源。CI 不加载权重。实际视频解码、模型推理、指标和报告留给 PR 2。
+本包提供[模型接入协议](../../docs/contracts/pose-adapter-v1.md)、离线夹具和 ES-05 输入校验入口。仅支持 Python 3.13、Linux 或 macOS 的本地文件系统，采用 POSIX 文件锁和 SIGTERM。部署者预装依赖，不在运行时获取网络资源。CI 不加载权重。配置正式适配器后可从授权视频生成待复核报告。
 
 ## 安装和自检
 
@@ -9,7 +9,7 @@
 ```sh
 python -m venv .venv
 .venv/bin/python -m pip install -r requirements-dev.lock
-.venv/bin/python -m pip install --no-deps --no-build-isolation -e .
+.venv/bin/python -m pip install --no-deps --no-build-isolation .
 .venv/bin/python -m pytest -q
 ```
 
@@ -27,6 +27,25 @@ python -m venv .venv
 工具按正式模式加载提供方代码，检查描述与摘要、单帧和多帧推理、批次切分、重置确定性、检查点恢复、严格 JSON 序列化和点位映射。仅指定 --replay 时加载验证专用回放类，逐帧比较并检查尾部。--report 可省略，指定时写入各项 pass/fail 与原因。退出码 0 表示全部通过，1 表示检查失败，2 表示参数、加载或报告写入失败。合成帧只验证接口行为，不评估识别效果。
 
 ## ES-05 调用样例（待 Mike 确认）
+
+### 正式离线运行
+
+将 engine.example.json 复制到仓库外的受控目录，填写本机权重绝对路径。可信部署方指定 --config，不从任务加载模块、权重、采样率或超时。只安装经过审核的提供方包。默认 10 帧/秒，sample_fps 为 1–1000 的整数。timeout_seconds 默认为 600，超时与 SIGTERM 在阶段和批次边界检查，不强行打断单次底层推理。
+
+```sh
+.venv/bin/swim-analysis --config "$ENGINE_CONFIG" --context "$CONTEXT" \
+  --grant "$GRANT" --contracts ../../docs/contracts/analysis-gateway/v1 \
+  --run-dir "$RUN_DIR"
+```
+
+1. 使用下文的任务及授权文件，媒体尺寸按显示方向填写。latest_run.version_manifest 使用 pipeline.id=freestyle.basic，版本 1，metrics_schema_version、diagnostics_rule_version、report_schema_version 为字符串 1。models 中唯一条目取 describe 的 model_name、model_version、weights_sha256，分别填 name、version、sha256。pose_schema 取 keypoint_schema。正式来源 engine，构建前缀 freestyle-。
+2. 每批至多 8 个采样帧。checkpoint.json 的 position 是已提交批次数，绑定运行、配置摘要和批产物摘要。崩溃后同参数恢复，reset 后按原批次重放已提交前缀，丢弃重复推理输出，复用校验过的批产物。progress.json 阶段为 verify_media、decode、infer、metrics、report。
+3. 等待退出并核对 binding。成功退出 0，result.json 中 state=succeeded，result 为完整 AnalysisResult。按 result.report_data_ref、manifest_ref 的 artifact_id 在私有运行目录读取同名文件，按实际字节比对 sha256。清单含原始 JSONL 的 raw 引用、派生轨迹 track 引用、实际采样序列、版本和参数。原图不写入这些文件。运行目录、批文件和清单限本机授权访问，不能直接上行。
+4. 阻断、超时、推理错误退出 2，state=failed，仅取脱敏 error，不得读取成功报告。停止退出 20，核对 stopped 与最后提交位置。重试使用新 run ID 和目录。禁止在同一运行切换模式。验证专用适配器只允许独立验证配置 verification_only=true 和 mock 来源、mock-AG-M12 构建，返回 verification_only，永不提交或发布。
+
+### 仅检查输入的兼容调用
+
+不传 --config 时沿用 PR 1 的以下字节检查点和 input_verified 约定。
 
 MOCK(AG-M12) 下列命令以临时字节流验证文件交接。真实调用方应先从受信分派与本地授权记录取得上下文绑定，再单独解析媒体。禁止将任务传入的路径或其自行声明的授权用作 grant。
 
