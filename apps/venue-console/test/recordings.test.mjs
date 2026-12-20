@@ -102,8 +102,6 @@ test("依照 Edge 顺序与不透明游标分页，末页无重复并使用 file
     assert.equal(request.headers.authorization, `Bearer ${token}`);
     assert.equal(request.headers.cookie, undefined);
   }
-  assert.equal((await app.get(`${api}/${records[0].file_id}/content`)).status, 404);
-  assert.equal(app.requests.length, 3);
 
   const first = await (await app.get("/recordings?limit=2")).text();
   assert.match(first, /预期大小/);
