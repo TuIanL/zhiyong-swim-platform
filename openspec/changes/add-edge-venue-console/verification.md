@@ -199,3 +199,18 @@ Chromium 登录后看到两条目录记录，健康状态为本地就绪并同�
 ### 开发启动与回退
 
 用独立隔离账本复核 [场馆启动与回退说明](../../../deploy/venue/README.md)。从 PR 候选安装的 Edge 执行 `serve --local-media`，控制台执行 `npm start`，均分配临时回环端口。登录查到录像，经控制台请求 32 字节获 `206`。仅停止控制台后，其回环端口拒绝连接，Edge `/readyz` 仍为 `200`，直连同一录像 Range 仍为 `206`。使用原数据目录重新运行 Edge `serve`，去掉 `--local-media` 后仍就绪，目录返回 `404`。停服后 `edge-runtime verify-files` 退出码为 `0`，原 FileRecord、CaptureFact、Outbox 和录像 SHA-256 与启动前一致。以带清单和证据的最终提交再次在 Debian 检出复核 strict 和代码树一致性。
+
+## 独立 Verify 修复录像目录繁忙映射
+
+独立 Verify 在 `21b3462` 发现，Edge 已就绪时，目录把 `503 media_busy` 错误映射为 `runtime_not_ready`。修复后，目录与回放共用同一分类，`media_busy` 和 `server_busy` 均映射为 `503 media_busy`。目录显示「媒体服务繁忙，请稍后重试」，Edge 未就绪仍返回 `503 runtime_not_ready`。回归覆盖 API、目录页、不透传上游错误详情和原会话重试。
+
+控制台候选 `1f9567714736421b3802e482a393f32a7a51ca46`，模块树 `a016df822f0b5046ba4e5ca2e321d79a4eed943e`，基线 `main@49d7ab30bdb468c526ba4c11223acc23fe3a81be`。在 Debian 13.8 WSL 的干净检出用 Node.js 22.24.0 和 npm 10.9.9 执行 `npm ci`、`npm run lint`、`npm run typecheck`、`npm run build`、`npm test` 和 `npm run test:e2e`。30 项模块测试和 1 项 HTTP E2E 全过，0 失败、0 跳过。
+
+在 Debian 13.8 QEMU ext4 上再次干净检出同一候选，用已安装的独立 Edge 有界并发候选 `9fc0e32ab155d32f3812667f71bc90449852d562` 启动 `serve --local-media`。用隔离账本发布一个 15 MiB 的合成 MP4，启动控制台，通过只读会话请求页面和 API。
+
+| 场景 | 实测 |
+| --- | --- |
+| 两条慢媒体连接占满 Edge 媒体名额 | Edge 与控制台目录均返回 `503 media_busy`，健康仍为 `ready=true`，目录显示繁忙提示。断开测试连接并释放文件引用后，原控制台会话重试目录返回 `200`。 |
+| Edge 使用未初始化的独立数据目录 | Edge 目录返回 `503 recordings_unavailable`，控制台目录返回 `503 runtime_not_ready` 并显示未就绪，健康为 `ready=false`。 |
+
+Debian 原生台架的 `openspec validate add-edge-venue-console --strict`、`openspec validate --specs --strict` 均通过，主规格 9 项通过。两套检出保持干净。Edge 有界并发候选仍需独立 PR、TG 审核与必需 CI，合入后再组合复验。最短 Token 依赖已由 PR #23 合入。
