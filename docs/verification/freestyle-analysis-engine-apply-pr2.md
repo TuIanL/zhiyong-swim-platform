@@ -70,3 +70,30 @@ $ export GIT_CONFIG_COUNT=0; git diff --check
 - AG-M11 保持 open。官方模型仅临时接入，待同学的专门模型通过接口和授权样例回归并切换配置。
 
 AG-M05 Cloud AnalysisTask 与存储、AG-M06 任务下发与结果上行、Web 人工确认和教练复核发布仍待联调。本次不代表完整场馆试点验收，也不归档。
+
+## 独立复核修复：V1–V3、N1、N2
+
+- V1 选人规则已升为 `torso-v2`。候选记录可见度、方向、相对躯干长度、连续性与总分；方向权重 0.35，水平夹角分按 `max(0, 1 − min(angle, 90°) / 90°)`，相对长度权重 0.15，连续性权重 0.15，可见度权重 0.35。margin 0.12、相对位移上限 1.2 不变。选择不读取 bbox、person_score、track_id。`test_torso_v2_ignores_static_vertical_observer` 验证静止竖直旁观者不影响选人、门禁与指标；`test_torso_v2_abstains_on_similar_horizontal_people` 验证相似候选待复核且不拼周期；原 `test_crossing_gap` 断段断言保持成立。
+- V2 峰规则已升为 `wrist-v2`。派生腕肩纵向差使用 `[1, 2, 1] / 4` 轻度平滑；以每帧躯干长度的 0.20 为显著度下限，窗口为左右各 700 ms（段边界裁剪），最小峰距 300 ms。采样与候选间隔不改原始点或派生轨迹坐标。`freestyle.cycle_support` 按有效间隔数和 IQR/中位数给置信度，低于 0.80 为 needs_review；分数用于复核分流，不是准确率。`test_wrist_v2_recovers_noisy_1200ms_cycle` 固定种子 7、11、23、47，四次均为 50 次/分，相对误差 0%；原无噪声 150 次/分仍通过。`test_wrist_v2_pure_noise_has_no_rate_and_requests_review` 确认纯噪声节奏 unavailable 并产生复核诊断。
+- V3 每项角度引用实际参与计算的连续选中段；周期引用同段首末峰范围，不跨缺口；不可用项引用对应依据段。结果额外包含可解析且带 SHA-256 的派生 JSON 产物证据。`pipeline.verify()` 校验唯一证据 ID、闭合引用、frame 时间戳、time_range 边界、artifact JSON 可解析性与摘要。测试为 `test_metric_evidence_splits_at_selection_gap`、`test_pipeline`、`test_verify_supports_frame_evidence`、`test_verify_rejects_evidence_outside_sample_range`、`test_verify_rejects_bad_derived_artifact_evidence_sha`、`test_verify_rejects_non_json_artifact_evidence`。
+- N1 `freestyle.visibility` 使用近侧有效比例；近侧不确定时采用两侧较低值。远侧低可见度不单独生成诊断。`test_visibility_uses_near_side_only` 覆盖近侧 1.0、远侧 0.0 的情况。
+- N2 占位状态未变、未分配新编号。AG-M11 的 `example_files` 包含 `report-data.schema.json` 与 `engine.example.json`；AG-M12 也包含 `report-data.schema.json`。原因是 Schema 枚举中有含 AG-M 编号的提示文字，需要把这些文件纳入 Mock 扫描登记；这不是新编号，也不改变 AG-M11、AG-M12 的 open 状态。
+
+本次复跑结果：
+
+```text
+$ OPENSPEC_TELEMETRY=0 openspec validate add-freestyle-analysis-engine --strict
+Change 'add-freestyle-analysis-engine' is valid
+$ OPENSPEC_TELEMETRY=0 openspec validate --specs --strict
+Totals: 9 passed, 0 failed (9 items)
+$ cd services/analysis-engine && .venv/bin/python -m pytest -q
+100 passed, 1 warning in 5.62s
+$ PYTHONPATH="services/analysis-engine/.venv/lib/python3.13/site-packages" python -m pytest services/cloud/tests/test_analysis_gateway_contract.py
+177 passed, 1 warning in 0.64s
+$ RUFF_CACHE_DIR=/tmp/swim-pr2-ruff-cache ruff check services/analysis-engine
+All checks passed!
+$ export GIT_CONFIG_COUNT=0; git diff --check
+退出码 0，无输出
+```
+
+直接使用当前 shell 的 `python -m pytest services/cloud/tests/test_analysis_gateway_contract.py` 时，环境中的 jsonschema 未注册 `date-time` 格式检查器而失败 1 项；根锁文件包含 `rfc3339-validator==0.1.4`，但该 Conda 环境未安装它。通过独立锁环境提供该锁定校验依赖后复跑，契约测试 177 项通过。引擎 pytest 与 Cloud pytest 的缓存目录均因 worktree 权限限制产生一条 pytest cache 警告；测试本身通过。本次未执行 5.2，仍未提供授权样例路径。

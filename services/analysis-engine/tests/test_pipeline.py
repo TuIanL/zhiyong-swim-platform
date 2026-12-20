@@ -17,23 +17,36 @@ import pytest
 from analysis_engine import cli
 from analysis_engine.adapters.rtmo import geometry, inverse
 from analysis_engine.cli import digest, read, write
-from analysis_engine.metrics import associate, measure
+from analysis_engine.metrics import RULES, associate, measure
 from analysis_engine.pipeline import decode, resolve, verify
 from example import CONTRACT, build
 from test_pose import DESCRIPTION
 
 
-def person(i, x=30, index=0):
+def person(i, x=30, index=0, *, vertical=False):
     pts = [
         {"x": None, "y": None, "missing": True, "confidence": None} for _ in range(17)
     ]
+    if vertical:
+        joints = [
+            (5, x, 8),
+            (7, x + 5, 8),
+            (9, x + 5, 18 + [0, 5, 0, -5][i % 4]),
+            (11, x, 30),
+            (13, x + 6, 35),
+            (15, x + 6, 45),
+        ]
+    else:
+        joints = [
+            (5, x, 20),
+            (7, x + 5, 20),
+            (9, x + 5, 30 + [0, 5, 0, -5][i % 4]),
+            (11, x + 20, 20),
+            (13, x + 26, 20),
+            (15, x + 26, 30),
+        ]
     for k, u, v in [
-        (5, x, 10),
-        (7, x + 5, 10),
-        (9, x + 5, 20 + [0, 5, 0, -5][i % 4]),
-        (11, x, 30),
-        (13, x + 6, 30),
-        (15, x + 6, 40),
+        *joints,
     ]:
         pts[k] = {"x": u, "y": v, "missing": False, "confidence": 0.9}
     return {"person_index": index, "points": pts}
@@ -116,7 +129,7 @@ def test_rotation_vfr(tmp_path):
     assert frames[0]["rgb"][-5, 5, 0] > 200
 
 
-def sequence():
+def sequence(length=16):
     return [
         {
             "frame_index": i,
@@ -125,18 +138,18 @@ def sequence():
             "height": 64,
             "persons": [person(i)],
         }
-        for i in range(16)
+        for i in range(length)
     ]
 
 
 def analyze(rows):
-    return measure(associate(rows, DESCRIPTION, 10), "e")
+    return measure(associate(rows, DESCRIPTION, 10), "00000000-0000-0000-0000-000000000099")
 
 
 def test_metrics():
     rows = sequence()
     original = deepcopy(rows)
-    gate, metrics, diags, stats = analyze(rows)
+    gate, metrics, diags, stats, _evidence = analyze(rows)
     assert rows == original and gate["status"] == "passed" and stats["near"] == "left"
     assert [metrics[i]["value"] for i in [0, 1, 4]] == pytest.approx(
         [90, 90, 150], abs=1e-6
@@ -144,10 +157,10 @@ def test_metrics():
     assert all(
         "value" not in metrics[i] and metrics[i]["reason_code"] for i in (2, 3, 5, 6)
     )
-    assert diags[0]["confidence"] < 0.8 and diags[0]["review_state"] == "needs_review"
+    assert not any(d["diagnostic_key"] == "freestyle.visibility" for d in diags)
     for r in rows:
         r["persons"][0]["points"][15] = r["persons"][0]["points"][13]
-    gate, _, _, stats = analyze(rows)
+    gate, _, _, stats, _evidence = analyze(rows)
     assert (
         gate["status"] == "degraded" and stats["zero_lengths"]["left_knee_mean"] == 16
     )
@@ -169,14 +182,96 @@ def test_crossing_gap():
     assert analyze(rows)[0]["status"] == "blocked"
 
 
+def test_metric_evidence_splits_at_selection_gap():
+    rows = sequence()
+    rows[7]["persons"].append(person(7, 31, 1))
+    rows[8]["persons"] = []
+    track = associate(rows, DESCRIPTION, 10)
+    _gate, metrics, _diagnostics, _stats, evidence = measure(
+        track, "00000000-0000-0000-0000-000000000099"
+    )
+    lookup = {item["evidence_id"]: item for item in evidence}
+    ranges = [lookup[ref] for ref in metrics[0]["evidence_refs"]]
+    assert [(item["start_ms"], item["end_ms"]) for item in ranges] == [
+        (0, 600),
+        (900, 1500),
+    ]
+    assert all(not (item["start_ms"] <= 800 < item["end_ms"]) for item in evidence if item["kind"] == "time_range")
+
+
 def test_tie():
     rows = sequence()
     for row in rows:
         p = row["persons"][0]["points"]
         for i in range(5, 17, 2):
             p[i + 1] = p[i]
-    _, _, d, stats = analyze(rows)
+    _, _, d, stats, _evidence = analyze(rows)
     assert stats["near"] is None and d[0]["review_state"] == "needs_review"
+
+
+def test_torso_v2_ignores_static_vertical_observer():
+    rows = sequence()
+    baseline = analyze(rows)
+    for row in rows:
+        row["persons"].append(person(0, 70, 1, vertical=True))
+    track = associate(rows, DESCRIPTION, 10)
+    result = measure(track, "00000000-0000-0000-0000-000000000099")
+    assert [row["selected"] for row in track] == [0] * len(rows)
+    assert result[0]["status"] == "passed"
+    assert [
+        (m["metric_key"], m.get("value"), m["availability"])
+        for m in result[1]
+    ] == [
+        (m["metric_key"], m.get("value"), m["availability"])
+        for m in baseline[1]
+    ]
+
+
+def test_torso_v2_abstains_on_similar_horizontal_people():
+    rows = sequence()
+    for row in rows:
+        row["persons"].append(person(row["frame_index"], 56, 1))
+    track = associate(rows, DESCRIPTION, 10)
+    gate, _metrics, diagnostics, stats, _evidence = measure(
+        track, "00000000-0000-0000-0000-000000000099"
+    )
+    assert all(row["selected"] is None for row in track)
+    assert gate["status"] == "blocked"
+    assert not stats["intervals_ms"][0]
+    target = next(d for d in diagnostics if d["diagnostic_key"] == "freestyle.target_ambiguous")
+    assert target["review_state"] == "needs_review"
+    assert "freestyle.cycle_rate" in target["metric_refs"]
+
+
+@pytest.mark.parametrize("seed", [7, 11, 23, 47])
+def test_wrist_v2_recovers_noisy_1200ms_cycle(seed):
+    rows = sequence(121)
+    rng = np.random.default_rng(seed)
+    for i, row in enumerate(rows):
+        signal = 5 * np.sin(2 * np.pi * i / 12) + rng.normal(0, 1)
+        row["persons"][0]["points"][9]["y"] = 30 + signal
+    _gate, metrics, _diagnostics, _stats, _evidence = analyze(rows)
+    rate = metrics[4]["value"]
+    assert abs(rate - 50) / 50 <= 0.05
+
+
+def test_wrist_v2_pure_noise_has_no_rate_and_requests_review():
+    rows = sequence(121)
+    rng = np.random.default_rng(101)
+    for row in rows:
+        row["persons"][0]["points"][9]["y"] = 30 + rng.normal(0, 1)
+    _gate, metrics, diagnostics, _stats, _evidence = analyze(rows)
+    assert metrics[4]["availability"] == "unavailable"
+    support = next(d for d in diagnostics if d["diagnostic_key"] == "freestyle.cycle_support")
+    assert support["rule_version"] == RULES["peak"] == "wrist-v2"
+    assert support["confidence"] < 0.8 and support["review_state"] == "needs_review"
+
+
+def test_visibility_uses_near_side_only():
+    rows = sequence()
+    _gate, _metrics, diagnostics, stats, _evidence = analyze(rows)
+    assert stats["ratios"] == [1.0, 0.0]
+    assert not any(d["diagnostic_key"] == "freestyle.visibility" for d in diagnostics)
 
 
 @pytest.fixture
@@ -242,6 +337,18 @@ def launch(job, **changes):
     return code, read(folder / "result.json")
 
 
+def rewrite_report(folder, result, change):
+    report_ref = result["report_data_ref"]
+    path = folder / report_ref["artifact_id"]
+    report = json.loads(resolve(folder, report_ref))
+    change(result, report)
+    data = json.dumps(
+        report, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+    ).encode()
+    path.write_bytes(data)
+    report_ref["sha256"] = hashlib.sha256(data).hexdigest()
+
+
 def test_pipeline(job):
     _, folder = job
     code, out = launch(job)
@@ -261,6 +368,13 @@ def test_pipeline(job):
         json.loads(resolve(folder, result["report_data_ref"]))["confirmation_state"]
         == "pending_confirmation"
     )
+    evidence = {item["evidence_id"]: item for item in result["evidence"]}
+    elbow = evidence[result["metrics"][0]["evidence_refs"][0]]
+    cycle = evidence[result["metrics"][4]["evidence_refs"][0]]
+    assert elbow["kind"] == "time_range" and (elbow["start_ms"], elbow["end_ms"]) == (0, 3100)
+    assert cycle["kind"] == "time_range" and cycle["start_ms"] > 0
+    assert cycle["end_ms"] < 3100
+    assert any(item["kind"] == "artifact" for item in result["evidence"])
     cp = read(folder / "checkpoint.json")
     (folder / "result.json").unlink()
     write(folder / "checkpoint.json", dict(cp, position=2, batches=cp["batches"][:2]))
@@ -278,6 +392,79 @@ def test_pipeline(job):
     bad["version_manifest"]["engine_build"] = "wrong"
     with pytest.raises(ValueError):
         verify(folder, CONTRACT, bad, manifest)
+
+
+def test_verify_supports_frame_evidence(job):
+    _, folder = job
+    code, out = launch(job)
+    assert code == 0
+    result = deepcopy(out["result"])
+    manifest = json.loads(resolve(folder, out["manifest_ref"]))
+
+    def as_frame(candidate, report):
+        item = next(e for e in candidate["evidence"] if e["kind"] == "time_range")
+        report_item = next(e for e in report["evidence"] if e["evidence_id"] == item["evidence_id"])
+        item.update(kind="frame", start_ms=manifest["samples"][2]["t_ms"])
+        item.pop("end_ms")
+        report_item.clear()
+        report_item.update(item)
+
+    rewrite_report(folder, result, as_frame)
+    verify(folder, CONTRACT, result, manifest)
+
+
+def test_verify_rejects_evidence_outside_sample_range(job):
+    _, folder = job
+    code, out = launch(job)
+    assert code == 0
+    result = deepcopy(out["result"])
+    manifest = json.loads(resolve(folder, out["manifest_ref"]))
+
+    def outside(candidate, report):
+        item = next(e for e in candidate["evidence"] if e["kind"] == "time_range")
+        report_item = next(e for e in report["evidence"] if e["evidence_id"] == item["evidence_id"])
+        item["end_ms"] = manifest["samples"][-1]["t_ms"] + 100
+        report_item["end_ms"] = item["end_ms"]
+
+    rewrite_report(folder, result, outside)
+    with pytest.raises(ValueError):
+        verify(folder, CONTRACT, result, manifest)
+
+
+def test_verify_rejects_bad_derived_artifact_evidence_sha(job):
+    _, folder = job
+    code, out = launch(job)
+    assert code == 0
+    result = deepcopy(out["result"])
+    manifest = json.loads(resolve(folder, out["manifest_ref"]))
+
+    def tamper(candidate, report):
+        item = next(e for e in candidate["evidence"] if e["kind"] == "artifact")
+        report_item = next(e for e in report["evidence"] if e["evidence_id"] == item["evidence_id"])
+        item["artifact_ref"]["sha256"] = "0" * 64
+        report_item["artifact_ref"]["sha256"] = "0" * 64
+
+    rewrite_report(folder, result, tamper)
+    with pytest.raises(ValueError):
+        verify(folder, CONTRACT, result, manifest)
+
+
+def test_verify_rejects_non_json_artifact_evidence(job):
+    _, folder = job
+    code, out = launch(job)
+    assert code == 0
+    result = deepcopy(out["result"])
+    manifest = json.loads(resolve(folder, out["manifest_ref"]))
+
+    def non_json(candidate, report):
+        item = next(e for e in candidate["evidence"] if e["kind"] == "artifact")
+        report_item = next(e for e in report["evidence"] if e["evidence_id"] == item["evidence_id"])
+        item["artifact_ref"] = {**manifest["raw"], "media_type": "application/json"}
+        report_item["artifact_ref"] = item["artifact_ref"]
+
+    rewrite_report(folder, result, non_json)
+    with pytest.raises(ValueError):
+        verify(folder, CONTRACT, result, manifest)
 
 
 @pytest.mark.parametrize(

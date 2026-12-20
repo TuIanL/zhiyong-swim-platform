@@ -123,15 +123,30 @@ def verify(folder, contracts, result, manifest):
     require(report["annotation_ref"] == manifest["raw"])
     for key in ("raw", "track"):
         resolve(folder, manifest[key])
-    ids = {e["evidence_id"] for e in report["evidence"]}
-    require(
-        ids
-        and all(
-            e["media_ref_id"] == manifest["media_ref_id"]
-            and 0 <= e["start_ms"] <= e["end_ms"] <= manifest["samples"][-1]["t_ms"]
-            for e in report["evidence"]
-        )
-    )
+    evidence = report["evidence"]
+    ids = {e["evidence_id"] for e in evidence}
+    sampled_times = {sample["t_ms"] for sample in manifest["samples"]}
+    require(sampled_times)
+    first_ms = min(sampled_times)
+    last_ms = max(sampled_times)
+    require(ids and len(ids) == len(evidence))
+    for item in evidence:
+        require(item["media_ref_id"] == manifest["media_ref_id"])
+        if item["kind"] == "frame":
+            require(item["start_ms"] in sampled_times)
+            if "end_ms" in item:
+                require(item["start_ms"] <= item["end_ms"] <= last_ms)
+        elif item["kind"] == "time_range":
+            require(
+                first_ms
+                <= item["start_ms"]
+                <= item["end_ms"]
+                <= last_ms
+            )
+        else:
+            artifact_ref = item["artifact_ref"]
+            require(artifact_ref["media_type"] == "application/json")
+            json.loads(resolve(folder, artifact_ref))
     keys = {m["metric_key"] for m in report["metrics"]}
     expected = {
         "freestyle.cycle_rate": "{cycle}.min-1",
@@ -331,8 +346,17 @@ def analyze(args, ctx, binding, path, media, stop, write, read):
         derived = artifact(
             folder, encode({"binding": binding, "rules": RULES, "trajectory": track})
         )
-        eid = str(uuid.uuid4())
-        gate, metrics, diagnostics, stats = measure(track, eid)
+        gate, metrics, diagnostics, stats, evidence = measure(
+            track, media["media_ref_id"]
+        )
+        evidence.append(
+            {
+                "evidence_id": str(uuid.uuid4()),
+                "kind": "artifact",
+                "media_ref_id": media["media_ref_id"],
+                "artifact_ref": {**derived, "media_type": "application/json"},
+            }
+        )
         task = ctx["task"]
         shared = {
             "contract": "analysis-gateway",
@@ -382,15 +406,7 @@ def analyze(args, ctx, binding, path, media, stop, write, read):
             quality_gate=gate,
             metrics=metrics,
             diagnostics=diagnostics,
-            evidence=[
-                {
-                    "evidence_id": eid,
-                    "kind": "time_range",
-                    "media_ref_id": media["media_ref_id"],
-                    "start_ms": rows[0]["t_ms"],
-                    "end_ms": rows[-1]["t_ms"],
-                }
-            ],
+            evidence=evidence,
         )
         report = dict(
             **result,

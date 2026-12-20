@@ -1,22 +1,43 @@
 """二维自由泳规则。所有阈值按版本随运行记录。"""
 
+from itertools import pairwise
 from math import atan2, degrees, dist
 from statistics import fmean, median
+from uuid import uuid4
+
+import numpy as np
 
 from .pose import coco_points
 
 RULES = {
-    "association": "torso-v1",
+    "association": "torso-v2",
     "confidence": 0.3,
     "margin": 0.12,
     "jump": 1.2,
+    "visibility_weight": 0.35,
+    "orientation_weight": 0.35,
+    "relative_length_weight": 0.15,
+    "continuity_weight": 0.15,
+    "horizontal_angle_limit_deg": 90,
     "side": "near-valid-v1",
-    "peak": "wrist-v1",
+    "peak": "wrist-v2",
     "min_interval_ms": 300,
     "min_intervals": 2,
     "max_gap_samples": 2.5,
+    "peak_prominence_ratio": 0.2,
+    "peak_window_ms": 700,
+    "peak_smooth_weights": [1, 2, 1],
+    "cycle_support_full_intervals": 4,
+    "cycle_support_iqr_ratio_limit": 0.5,
 }
 SIDES = ("left", "right")
+
+
+def _center(points, indices):
+    available = [points[i] for i in indices if points[i] is not None]
+    if not available:
+        return None
+    return tuple(fmean(point[axis] for point in available) for axis in range(2))
 
 
 def associate(rows, desc, fps):
@@ -39,57 +60,83 @@ def associate(rows, desc, fps):
                 else None
                 for p in raw
             ]
-            pairs = [
-                (points[i], points[i + 6])
-                for i in (5, 6)
-                if points[i] and points[i + 6]
-            ]
-            if not pairs:
+            shoulders = _center(points, (5, 6))
+            hips = _center(points, (11, 12))
+            if shoulders is None or hips is None:
                 continue
-            length = fmean(dist(a, b) for a, b in pairs)
+            length = dist(shoulders, hips)
             if length <= 0:
                 continue
-            center = tuple(
-                fmean(p[j] for pair in pairs for p in pair) for j in range(2)
+            center = tuple((a + b) / 2 for a, b in zip(shoulders, hips, strict=True))
+            angle = degrees(
+                atan2(abs(hips[1] - shoulders[1]), abs(hips[0] - shoulders[0]))
             )
-            motion = dist(center, previous[1]) / previous[2] if previous else 0
+            orientation = max(
+                0.0, 1.0 - angle / RULES["horizontal_angle_limit_deg"]
+            )
+            motion = dist(center, previous[1]) / previous[2] if previous else 0.0
+            continuity = max(0.0, 1.0 - motion / RULES["jump"])
             visibility = sum(points[i] is not None for i in (5, 6, 11, 12)) / 4
             candidates.append(
-                (
-                    visibility - motion,
-                    person["person_index"],
-                    center,
-                    length,
-                    motion,
-                    points,
-                )
+                {
+                    "person_index": person["person_index"],
+                    "center": center,
+                    "torso_length": length,
+                    "orientation_deg": angle,
+                    "visibility_score": visibility,
+                    "orientation_score": orientation,
+                    "relative_length_score": 0.0,
+                    "motion_ratio": motion,
+                    "continuity_score": continuity,
+                    "points": points,
+                }
             )
-        candidates.sort(reverse=True)
+        longest = max((candidate["torso_length"] for candidate in candidates), default=1)
+        for candidate in candidates:
+            candidate["relative_length_score"] = (
+                candidate["torso_length"] / longest
+            )
+            candidate["score"] = (
+                RULES["visibility_weight"] * candidate["visibility_score"]
+                + RULES["orientation_weight"] * candidate["orientation_score"]
+                + RULES["relative_length_weight"]
+                * candidate["relative_length_score"]
+                + RULES["continuity_weight"] * candidate["continuity_score"]
+            )
+        candidates.sort(key=lambda item: (-item["score"], item["person_index"]))
+        candidate_log = [
+            {key: value for key, value in candidate.items() if key != "points"}
+            for candidate in candidates
+        ]
         item = {
             "frame_index": row["frame_index"],
             "t_ms": t,
-            "candidates": [
-                {"person_index": c[1], "score": c[0], "center": c[2]}
-                for c in candidates
-            ],
+            "candidates": candidate_log,
             "selected": None,
             "segment": None,
+            "association_reason": "no_candidate",
             "points": [None] * 17,
         }
-        if (
-            candidates
-            and candidates[0][4] <= RULES["jump"]
-            and (
-                len(candidates) == 1
-                or candidates[0][0] - candidates[1][0] > RULES["margin"]
+        if candidates:
+            top = candidates[0]
+            ambiguous = len(candidates) > 1 and (
+                top["score"] - candidates[1]["score"] <= RULES["margin"]
             )
-        ):
-            _, index, center, length, _, points = candidates[0]
-            if previous is None:
-                segment += 1
-            item.update(selected=index, segment=segment, points=points)
-            previous = t, center, length
-        else:
+            if ambiguous:
+                item["association_reason"] = "ambiguous"
+            elif top["motion_ratio"] > RULES["jump"]:
+                item["association_reason"] = "jump"
+            else:
+                if previous is None:
+                    segment += 1
+                item.update(
+                    selected=top["person_index"],
+                    segment=segment,
+                    association_reason="selected",
+                    points=top["points"],
+                )
+                previous = t, top["center"], top["torso_length"]
+        if item["selected"] is None:
             previous = None
         track.append(item)
     return track
@@ -102,90 +149,251 @@ def angle(a, b, c):
     return degrees(atan2(abs(u[0] * v[1] - u[1] * v[0]), u[0] * v[0] + u[1] * v[1]))
 
 
-def intervals(track, i):
-    out = []
-    window = []
-    last = None
+def _runs(track, predicate):
+    runs = []
+    current = []
     segment = None
     for row in track:
-        p = row["points"]
-        if row["segment"] != segment or not p[i] or not p[i + 4]:
-            window = []
-            last = None
-        segment = row["segment"]
-        if not p[i] or not p[i + 4]:
+        valid = row["segment"] is not None and predicate(row)
+        if current and (not valid or row["segment"] != segment):
+            runs.append(current)
+            current = []
+        if valid:
+            current.append(row)
+        segment = row["segment"] if valid else None
+    if current:
+        runs.append(current)
+    return runs
+
+
+def cycle_data(track, i):
+    runs = _runs(track, lambda row: row["points"][i] and row["points"][i + 4])
+    peaks = []
+    gaps = []
+    for run_number, run in enumerate(runs):
+        signal = [row["points"][i + 4][1] - row["points"][i][1] for row in run]
+        values = np.asarray(signal, dtype=float)
+        padded = np.pad(values, (1, 1), mode="edge")
+        left_weight, center_weight, right_weight = RULES["peak_smooth_weights"]
+        smooth = (
+            left_weight * padded[:-2]
+            + center_weight * padded[1:-1]
+            + right_weight * padded[2:]
+        ) / sum(RULES["peak_smooth_weights"])
+        accepted = []
+        for index in range(1, len(run) - 1):
+            t = run[index]["t_ms"]
+            if smooth[index - 1] >= smooth[index] or smooth[index] < smooth[index + 1]:
+                continue
+            left = [
+                j
+                for j in range(index)
+                if t - run[j]["t_ms"] <= RULES["peak_window_ms"]
+            ]
+            right = [
+                j
+                for j in range(index + 1, len(run))
+                if run[j]["t_ms"] - t <= RULES["peak_window_ms"]
+            ]
+            if not left or not right:
+                continue
+            # At a run edge only one side has a complete local trough. Use the
+            # deeper available return so a short, otherwise valid segment can
+            # contribute without joining it to another segment.
+            prominence = float(
+                smooth[index] - min(min(smooth[left]), min(smooth[right]))
+            )
+            torso_length = dist(
+                _center(run[index]["points"], (5, 6)),
+                _center(run[index]["points"], (11, 12)),
+            )
+            threshold = RULES["peak_prominence_ratio"] * torso_length
+            if prominence < threshold:
+                continue
+            peak = {
+                "segment": run[0]["segment"],
+                "run": run_number,
+                "frame_index": run[index]["frame_index"],
+                "t_ms": t,
+                "prominence": prominence,
+            }
+            if (
+                accepted
+                and t - accepted[-1]["t_ms"] < RULES["min_interval_ms"]
+            ):
+                if prominence > accepted[-1]["prominence"]:
+                    accepted[-1] = peak
+                continue
+            accepted.append(peak)
+        peaks.extend(accepted)
+        gaps.extend(
+            later["t_ms"] - earlier["t_ms"]
+            for earlier, later in pairwise(accepted)
+        )
+    return peaks, gaps
+
+
+def _contiguous_ranges(track, rows):
+    chosen = {id(row) for row in rows}
+    result = []
+    active = []
+    prior_index = None
+    prior_segment = None
+    for index, row in enumerate(track):
+        if id(row) not in chosen:
+            if active:
+                result.append(active)
+                active = []
+            prior_index = prior_segment = None
             continue
-        window.append((row["t_ms"], p[i + 4][1] - p[i][1]))
-        window = window[-3:]
-        if len(window) == 3 and window[0][1] < window[1][1] >= window[2][1]:
-            t = window[1][0]
-            if last is None:
-                last = t
-            elif t - last >= RULES["min_interval_ms"]:
-                out.append(t - last)
-                last = t
-    return out
+        if active and (index != prior_index + 1 or row["segment"] != prior_segment):
+            result.append(active)
+            active = []
+        active.append(row)
+        prior_index = index
+        prior_segment = row["segment"]
+    if active:
+        result.append(active)
+    return result
 
 
-def measure(track, evidence):
+def measure(track, media_ref_id):
     metrics = []
     diagnostics = []
+    evidence = []
     ratios = []
-    periods = []
+    cycles = []
     zeros = {}
+    selected_rows = [row for row in track if row["segment"] is not None]
 
-    def metric(key, value, unit, reason="insufficient_points"):
-        m = {
-            "metric_key": "freestyle." + key,
-            "unit": unit,
-            "evidence_refs": [evidence],
-        }
-        if value is None:
-            m.update(availability="unavailable", reason_code=reason)
-        else:
-            m.update(availability="available", value=value)
-        metrics.append(m)
+    def add_range(rows):
+        ref = str(uuid4())
+        evidence.append(
+            {
+                "evidence_id": ref,
+                "kind": "time_range",
+                "media_ref_id": media_ref_id,
+                "start_ms": rows[0]["t_ms"],
+                "end_ms": rows[-1]["t_ms"],
+            }
+        )
+        return ref
+
+    def refs_for(rows):
+        selected = _contiguous_ranges(track, rows)
+        if not selected:
+            selected = _contiguous_ranges(track, selected_rows) or ([track] if track else [])
+        return [add_range(group) for group in selected]
+
+    full_refs = refs_for(selected_rows)
+    if not track:
+        full_refs = []
 
     for k, side in enumerate(SIDES):
+        indices = range(5 + k, 17, 2)
         ratios.append(
-            sum(
-                row["points"][j] is not None
-                for row in track
-                for j in range(5 + k, 17, 2)
-            )
+            sum(row["points"][j] is not None for row in track for j in indices)
             / max(1, 6 * len(track))
         )
-        periods.append(intervals(track, 5 + k))
+        peaks, gaps = cycle_data(track, 5 + k)
+        cycles.append({"peaks": peaks, "intervals": gaps})
         for joint, index in (("elbow", 5 + k), ("knee", 11 + k)):
             key = side + "_" + joint + "_mean"
             values = []
+            contributing = []
+            considered = []
             zeros[key] = 0
             for row in track:
                 trio = row["points"][index : index + 5 : 2]
+                if row["segment"] is not None and any(trio):
+                    considered.append(row)
                 if all(trio):
                     value = angle(*trio)
                     if value is None:
                         zeros[key] += 1
                     else:
                         values.append(value)
-            metric(
-                key,
-                fmean(values) if values else None,
-                "deg",
-                "zero_length" if zeros[key] else "insufficient_points",
+                        contributing.append(row)
+            refs = refs_for(contributing if contributing else considered)
+            metrics.append(
+                {
+                    "metric_key": "freestyle." + key,
+                    "unit": "deg",
+                    "evidence_refs": refs,
+                    **(
+                        {"availability": "available", "value": fmean(values)}
+                        if values
+                        else {
+                            "availability": "unavailable",
+                            "reason_code": (
+                                "zero_length" if zeros[key] else "insufficient_points"
+                            ),
+                        }
+                    ),
+                }
             )
+
     near = None if ratios[0] == ratios[1] else int(ratios[1] > ratios[0])
-    chosen = max(range(2), key=lambda k: (len(periods[k]), ratios[k]))
-    gaps = periods[chosen]
-    metric(
-        "cycle_rate",
-        60000 / median(gaps) if len(gaps) >= RULES["min_intervals"] else None,
-        "{cycle}.min-1",
-        "insufficient_cycles",
+    chosen = max(
+        range(2),
+        key=lambda k: (len(cycles[k]["intervals"]), ratios[k]),
     )
-    core = metrics[:4] if near is None else metrics[2 * near : 2 * near + 2]
-    core = core + [metrics[-1]]
-    available = sum("value" in m for m in core)
+    gaps = cycles[chosen]["intervals"]
+    cycle_refs = []
+    by_run = {}
+    for peak in cycles[chosen]["peaks"]:
+        by_run.setdefault((peak["segment"], peak["run"]), []).append(peak)
+    for group in by_run.values():
+        if len(group) >= 2:
+            cycle_refs.append(
+                add_range(
+                    [
+                        {"t_ms": group[0]["t_ms"], "segment": group[0]["segment"]},
+                        {"t_ms": group[-1]["t_ms"], "segment": group[-1]["segment"]},
+                    ]
+                )
+            )
+    if not cycle_refs:
+        cycle_refs = refs_for(selected_rows)
+    cycle_value = (
+        60000 / median(gaps) if len(gaps) >= RULES["min_intervals"] else None
+    )
+    metrics.append(
+        {
+            "metric_key": "freestyle.cycle_rate",
+            "unit": "{cycle}.min-1",
+            "evidence_refs": cycle_refs,
+            **(
+                {"availability": "available", "value": cycle_value}
+                if cycle_value is not None
+                else {
+                    "availability": "unavailable",
+                    "reason_code": "insufficient_cycles",
+                }
+            ),
+        }
+    )
+    cycle_median = median(gaps) if gaps else None
+    q1, q3 = np.percentile(gaps, [25, 75]) if len(gaps) > 1 else (0.0, 0.0)
+    iqr_ratio = float((q3 - q1) / cycle_median) if cycle_median else 1.0
+    support_confidence = min(
+        1.0, len(gaps) / RULES["cycle_support_full_intervals"]
+    ) * max(
+        0.0,
+        1.0 - iqr_ratio / RULES["cycle_support_iqr_ratio_limit"],
+    )
+    cycle_support = {
+        "interval_count": len(gaps),
+        "iqr_over_median": iqr_ratio,
+        "confidence": support_confidence,
+    }
+
+    core = (
+        [metrics[near * 2], metrics[near * 2 + 1], metrics[4]]
+        if near is not None
+        else [*metrics[:4], metrics[4]]
+    )
+    available = sum("value" in metric for metric in core)
     gate = (
         "blocked"
         if not available
@@ -194,23 +402,69 @@ def measure(track, evidence):
         else "degraded"
     )
     for key, unit in (("speed", "m.s-1"), ("stroke_length", "m")):
-        metric(key, None, unit, "uncalibrated")
-    for condition, name, version in [
-        (near is None, "side_uncertain", RULES["side"]),
-        (gate != "passed" or min(ratios) < 0.8, "visibility", "coverage-v1"),
-    ]:
-        if condition:
-            diagnostics.append(
-                {
-                    "diagnostic_key": "freestyle." + name,
-                    "rule_version": version,
-                    "severity": "minor",
-                    "confidence": 0 if name == "side_uncertain" else min(ratios),
-                    "review_state": "needs_review",
-                    "metric_refs": [m["metric_key"] for m in core],
-                    "evidence_refs": [evidence],
-                }
-            )
+        metrics.append(
+            {
+                "metric_key": "freestyle." + key,
+                "unit": unit,
+                "availability": "unavailable",
+                "reason_code": "uncalibrated",
+                "evidence_refs": full_refs or cycle_refs,
+            }
+        )
+
+    diagnostic_core = [metric["metric_key"] for metric in core]
+    ambiguous_rows = [
+        row for row in track if row.get("association_reason") == "ambiguous"
+    ]
+    if ambiguous_rows:
+        diagnostics.append(
+            {
+                "diagnostic_key": "freestyle.target_ambiguous",
+                "rule_version": RULES["association"],
+                "severity": "major",
+                "confidence": len(ambiguous_rows) / max(1, len(track)),
+                "review_state": "needs_review",
+                "metric_refs": diagnostic_core,
+                "evidence_refs": refs_for(ambiguous_rows),
+            }
+        )
+    if near is None:
+        diagnostics.append(
+            {
+                "diagnostic_key": "freestyle.side_uncertain",
+                "rule_version": RULES["side"],
+                "severity": "minor",
+                "confidence": 0,
+                "review_state": "needs_review",
+                "metric_refs": diagnostic_core,
+                "evidence_refs": full_refs or cycle_refs,
+            }
+        )
+    visibility_ratio = ratios[near] if near is not None else min(ratios)
+    if visibility_ratio < 0.8:
+        diagnostics.append(
+            {
+                "diagnostic_key": "freestyle.visibility",
+                "rule_version": "coverage-v2",
+                "severity": "minor",
+                "confidence": visibility_ratio,
+                "review_state": "needs_review",
+                "metric_refs": diagnostic_core,
+                "evidence_refs": full_refs or cycle_refs,
+            }
+        )
+    if support_confidence < 0.8:
+        diagnostics.append(
+            {
+                "diagnostic_key": "freestyle.cycle_support",
+                "rule_version": RULES["peak"],
+                "severity": "minor",
+                "confidence": support_confidence,
+                "review_state": "needs_review",
+                "metric_refs": ["freestyle.cycle_rate"],
+                "evidence_refs": cycle_refs,
+            }
+        )
     return (
         {
             "status": gate,
@@ -228,7 +482,9 @@ def measure(track, evidence):
             "near": SIDES[near] if near is not None else None,
             "ratios": ratios,
             "zero_lengths": zeros,
-            "intervals_ms": periods,
+            "intervals_ms": [cycle["intervals"] for cycle in cycles],
             "cycle_side": SIDES[chosen],
+            "cycle_support": cycle_support,
         },
+        evidence,
     )
