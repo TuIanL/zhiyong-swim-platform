@@ -8,6 +8,14 @@ const maxPageBytes = 64 * 1024;
 const defaultLimit = 20;
 const maxLimit = 50;
 
+export function isRecordingId(value: string): boolean {
+  return value.length === 36 && uuid.test(value);
+}
+
+export function recordingContentUrl(fileId: string): string {
+  return `${recordingsApi}/${fileId}/content`;
+}
+
 export type RecordingEntry = {
   file_id: string;
   device_id: string;
@@ -57,7 +65,7 @@ function projectPage(value: unknown, query: Query): RecordingPage {
   }
   const seen = new Set<string>();
   const items = value.items.map((entry: unknown): RecordingEntry => {
-    if (!isRecord(entry) || typeof entry.file_id !== "string" || !uuid.test(entry.file_id) || seen.has(entry.file_id)
+    if (!isRecord(entry) || typeof entry.file_id !== "string" || !isRecordingId(entry.file_id) || seen.has(entry.file_id)
         || typeof entry.device_id !== "string" || !uuid.test(entry.device_id)
         || typeof entry.occurred_at !== "string" || !recordedTime.test(entry.occurred_at) || !Number.isFinite(Date.parse(entry.occurred_at))
         || typeof entry.expected_size_bytes !== "number" || !Number.isSafeInteger(entry.expected_size_bytes) || entry.expected_size_bytes < 0) {
@@ -69,7 +77,7 @@ function projectPage(value: unknown, query: Query): RecordingPage {
       device_id: entry.device_id,
       occurred_at: entry.occurred_at,
       expected_size_bytes: entry.expected_size_bytes,
-      content_url: `${recordingsApi}/${entry.file_id}/content`,
+      content_url: recordingContentUrl(entry.file_id),
     };
   });
   return { items, next_cursor: value.next_cursor };

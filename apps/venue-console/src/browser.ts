@@ -3,6 +3,10 @@ const sessionPath = "/api/v1/console/session";
 const login = document.querySelector<HTMLFormElement>("#login");
 const keyInput = login?.querySelector<HTMLInputElement>("input");
 const message = document.querySelector<HTMLElement>("#message");
+const video = document.querySelector<HTMLVideoElement>("#recording-video");
+video?.addEventListener("error", () => {
+  if (message) message.textContent = "录像无法播放。请返回录像目录后重试。";
+});
 if (login && keyInput && message) {
   login.addEventListener("submit", async (event) => {
     event.preventDefault();

@@ -3,8 +3,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { loopbackHost } from "./config.js";
 import { healthErrorStatus, healthView } from "./health-view.js";
 import { type HealthReading, mockHealth, readHealth } from "./health.js";
-import { recordingsView } from "./recordings-view.js";
-import { readRecordings, recordingsApi, recordingsPage } from "./recordings.js";
+import { streamRecording } from "./playback.js";
+import { playbackView, recordingsView } from "./recordings-view.js";
+import { isRecordingId, readRecordings, recordingsApi, recordingsPage } from "./recordings.js";
 import { LocalSessions, readSessionCookie, sessionCookie } from "./session.js";
 
 const api = "/api/v1/console/";
@@ -126,9 +127,18 @@ export function createConsoleServer(key: string, now?: () => number, runtimePort
     });
   }
 
+  async function sendPlayback(
+    request: IncomingMessage, response: ServerResponse, sessionId: string | undefined, fileId: string,
+  ): Promise<void> {
+    const failure = await streamRecording(request, response, runtimePort, token, fileId, () => sessions.authorized(sessionId));
+    if (!failure || response.destroyed) return;
+    if (failure.range) response.setHeader("Content-Range", failure.range);
+    error(response, failure.status, failure.code);
+  }
+
   server.on("request", (request, response) => {
     response.setHeader("Cache-Control", "no-store");
-    response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+    response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; media-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
     response.setHeader("Cross-Origin-Resource-Policy", "same-origin");
     response.setHeader("X-Content-Type-Options", "nosniff");
 
@@ -165,6 +175,13 @@ export function createConsoleServer(key: string, now?: () => number, runtimePort
       else html(response, homepage());
       return;
     }
+    if (request.method === "GET" && path.startsWith(`${recordingsPage}/`)) {
+      if (crossOrigin) return error(response, 403, "invalid_origin");
+      if (!authorized) return html(response, homepage());
+      const fileId = path.slice(recordingsPage.length + 1);
+      if (!isRecordingId(fileId)) return error(response, 404, "recording_not_found");
+      return html(response, documentPage(playbackView(fileId)));
+    }
     if (!path.startsWith(api)) return error(response, 404, "not_found");
     if (crossOrigin) return error(response, 403, "invalid_origin");
     if (path === sessionPath && (request.method === "POST" || request.method === "DELETE")) {
@@ -187,6 +204,13 @@ export function createConsoleServer(key: string, now?: () => number, runtimePort
     }
     if (request.method === "GET" && path === recordingsApi) {
       void sendDirectory(response, sessionId, false, query);
+      return;
+    }
+    if (request.method === "GET" && path.startsWith(`${recordingsApi}/`) && path.endsWith("/content")) {
+      const fileId = path.slice(recordingsApi.length + 1, -"/content".length);
+      if (!isRecordingId(fileId)) return error(response, 404, "recording_not_found");
+      if (query) return error(response, 400, "invalid_recording_query");
+      void sendPlayback(request, response, sessionId, fileId);
       return;
     }
     if (request.method === "GET" && path === `${api}mock-status` && runtimePort === undefined) {

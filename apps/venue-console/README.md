@@ -32,7 +32,7 @@ VENUE_CONSOLE_PORT=8080 npm start
 | 凭据 | 配置职责 |
 | --- | --- |
 | `VENUE_CONSOLE_OPERATOR_KEY` | 控制台从服务进程环境读取，由操作员在本机登录页输入。需 32–128 个可见 ASCII 字符，建议用 32 个随机字节生成十六进制值。缺失或不合法时启动失败。 |
-| `EDGE_LOCAL_MEDIA_TOKEN` | Edge 媒体服务的 Bearer 凭据。启用录像目录时，在 Edge 和控制台的服务端环境分别配置同一个值。Mock 与只接健康状态的场景可以留空。 |
+| `EDGE_LOCAL_MEDIA_TOKEN` | Edge 媒体服务的 Bearer 凭据，Edge 要求至少 32 字符。启用录像目录和回放时，在 Edge 和控制台的服务端环境分别配置同一个值。Mock 与只接健康状态的场景可以留空。 |
 
 两种凭据独立生成。通过进程环境注入，部署工具可从权限为 `0600` 的文件加载环境变量。部署命令行、日志、错误响应和前端产物都不应带凭据。轮换媒体 Token 时，先停止控制台，更新 Edge 与控制台的环境配置，再启动 Edge、启动控制台并验收一次同机回放。轮换操作员密钥后重启控制台，重新登录。
 
@@ -59,9 +59,15 @@ VENUE_CONSOLE_EDGE_PORT=8765 VENUE_CONSOLE_PORT=8080 npm start
 
 在同一 Edge 上设置媒体 Token 后，以 `edge-runtime serve --local-media --port 8765` 启动。控制台使用同一 Token 和 `VENUE_CONSOLE_EDGE_PORT=8765`。登录后从健康页打开「录像目录」。目录显示 `file_id`、设备、账本时间和预期字节数，按上游顺序分页。
 
-`GET /api/v1/console/recordings` 默认每页 20 条，允许 1–50 条。继续读取时把返回的 `next_cursor` 原样作为下一次的 `cursor`，末页返回 `null`。条目中的 `content_url` 由控制台依据 `file_id` 构造为同源路径。回放入口待 3.2 和 Runtime 前置验收完成后启用。
+`GET /api/v1/console/recordings` 默认每页 20 条，允许 1–50 条。继续读取时把返回的 `next_cursor` 原样作为下一次的 `cursor`，末页返回 `null`。条目中的 `content_url` 由控制台依据 `file_id` 构造为同源路径。
 
 - 成功空页显示「暂无已发布录像」。未配置 Token、上游关闭或连接失败时显示「媒体服务不可用」。Token 失配也显示同一提示，控制台登录会话继续有效。
 - 无效分页返回 `400 invalid_recording_query`。`502 media_unavailable` 表示上游凭据失配，`503 media_unavailable` 覆盖关闭、缺配置或连接失败。`503 runtime_not_ready` 表示 Edge 未就绪。上游格式无效和超时分别返回 `502 invalid_recording_response` 和 `504 media_unavailable`。
 
-回放接入与台架验收见 [OpenSpec 任务清单](../../openspec/changes/add-edge-venue-console/tasks.md)。
+## 回放
+
+在目录选择「播放录像」，用浏览器原生 MP4 控件播放或拖动。播放器只访问同源 `GET /api/v1/console/recordings/{file_id}/content`，并沿用当前只读会话。Edge 继续负责完整性检查、16 MiB 单段上限和单区间计算。控制台以带背压的流转发，等待上游响应头最多 5 秒，随后转发预算为 12 秒。浏览器断开时关闭上游请求，已发出 `200/206` 后遇到截断则关闭浏览器连接。
+
+播放器无法播放时提示返回目录重试。接口用 `404` 和 `409` 区分录像不可查与完整性校验失败，`416` 保留原始字节总数。上游 Token 失配返回 `502 media_unavailable`，本机会话仍有效。媒体并发已满返回 `503 media_busy`，未就绪返回 `503 runtime_not_ready`，连接失败返回 `503 media_unavailable`。
+
+接入与台架验收见 [OpenSpec 任务清单](../../openspec/changes/add-edge-venue-console/tasks.md)。

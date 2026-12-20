@@ -46,12 +46,17 @@ Venue Console 使用独立 TypeScript 项目，在 `apps/venue-console/` 管理�
 | 目录响应无效或超时 | `502 invalid_recording_response` 或 `504 media_unavailable` | 3.1 |
 | 录像内容 409，大小或摘要完整性校验失败 | 单条录像不可用 | 3.2 |
 | 录像内容 404 或 416 | 保留内容语义，416 保留 `Content-Range: bytes */size` | 3.2 |
+| 录像内容连接失败或等待超时 | `503 media_unavailable` 或 `504 media_unavailable` | 3.2 |
+| 录像内容上游并发繁忙 | `503 media_busy`，区别于未就绪 | 3.2 |
+| 录像内容响应的 MP4 长度或范围无效 | `502 media_unavailable` | 3.2 |
 
 目录生成回放的同源地址。3.2 在独立 Edge Token 最短长度 PR 合入、媒体有界并发验收通过后再接入内容流。
 
 ### 4. 复用 ES-04 的完整文件校验和 Range
 
 浏览器使用原生 MP4 播放控件。服务端传递浏览器提交的 `Range`，由 ES-04 处理单区间校验及越界。对 `200`、`206` 和 `416` 保留相应的 `Content-Type`、`Content-Length`、`Content-Range` 与 `Accept-Ranges`。使用有背压的流和有界缓冲，关闭下游连接时中止上游请求。健康与目录请求设有限时，媒体等待响应头与发送阶段分别设定超时，覆盖 ES-04 的读取和发送预算。ES-04 负责 16 MiB 上限、摘要检查、不可用录像的恢复诊断与原始字节保留。
+
+回放等待上游响应头最多 5 秒，发头后的流转发预算为 12 秒。成功响应只转发允许的媒体头，`416` 使用固定错误正文并保留 `Content-Range`。浏览器连接关闭后中止上游。上游在 `200/206` 头发出后中断时，控制台关闭下游连接，让浏览器检测正文截断。
 
 ## Risks / Trade-offs
 
