@@ -47,7 +47,7 @@ Venue Console 使用独立 TypeScript 项目，在 `apps/venue-console/` 管理�
 | 录像内容 409，大小或摘要完整性校验失败 | 单条录像不可用 | 3.2 |
 | 录像内容 404 或 416 | 保留内容语义，416 保留 `Content-Range: bytes */size` | 3.2 |
 | 录像内容连接失败或等待超时 | `503 media_unavailable` 或 `504 media_unavailable` | 3.2 |
-| 录像内容上游并发繁忙 | `503 media_busy`，区别于未就绪 | 3.2 |
+| 录像目录或内容上游返回 `503 media_busy` 或 `503 server_busy` | `503 media_busy`，目录提示稍后重试 | 3.1 目录，3.2 回放 |
 | 录像内容响应的 MP4 长度或范围无效 | `502 media_unavailable` | 3.2 |
 
 目录生成回放的同源地址。3.2 在独立 Edge Token 最短长度 PR 合入、媒体有界并发验收通过后再接入内容流。

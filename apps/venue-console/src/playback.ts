@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
-import { InvalidRuntimeResponse, isRecord, openRuntime, readRuntimeBody } from "./runtime-http.js";
+import { InvalidRuntimeResponse, mediaUnavailableCode, openRuntime, readRuntimeBody } from "./runtime-http.js";
 
 const maxMediaBytes = 16 * 1024 * 1024;
 const headerBudget = 5_000;
@@ -44,8 +44,7 @@ async function rejectedPlayback(upstream: IncomingMessage): Promise<PlaybackErro
     }
     case 503: {
       const body = await readRuntimeBody(upstream, 1024);
-      const busy = isRecord(body) && (body.error === "media_busy" || body.error === "server_busy");
-      return { status: 503, code: busy ? "media_busy" : "runtime_not_ready" };
+      return { status: 503, code: mediaUnavailableCode(body) };
     }
     default: return { status: 502, code: "media_unavailable" };
   }

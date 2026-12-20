@@ -62,7 +62,7 @@ VENUE_CONSOLE_EDGE_PORT=8765 VENUE_CONSOLE_PORT=8080 npm start
 `GET /api/v1/console/recordings` 默认每页 20 条，允许 1–50 条。继续读取时把返回的 `next_cursor` 原样作为下一次的 `cursor`，末页返回 `null`。条目中的 `content_url` 由控制台依据 `file_id` 构造为同源路径。
 
 - 成功空页显示「暂无已发布录像」。未配置 Token、上游关闭或连接失败时显示「媒体服务不可用」。Token 失配也显示同一提示，控制台登录会话继续有效。
-- 无效分页返回 `400 invalid_recording_query`。`502 media_unavailable` 表示上游凭据失配，`503 media_unavailable` 覆盖关闭、缺配置或连接失败。`503 runtime_not_ready` 表示 Edge 未就绪。上游格式无效和超时分别返回 `502 invalid_recording_response` 和 `504 media_unavailable`。
+- 无效分页返回 `400 invalid_recording_query`。`502 media_unavailable` 表示上游凭据失配，`503 media_unavailable` 覆盖关闭、缺配置或连接失败。媒体并发或连接处理名额已满返回 `503 media_busy`，目录提示稍后重试。`503 runtime_not_ready` 表示 Edge 未就绪。上游格式无效和超时分别返回 `502 invalid_recording_response` 和 `504 media_unavailable`。
 
 ## 回放
 

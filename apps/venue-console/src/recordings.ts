@@ -1,4 +1,4 @@
-import { InvalidRuntimeResponse, isRecord, readRuntimeJson } from "./runtime-http.js";
+import { InvalidRuntimeResponse, isRecord, mediaUnavailableCode, readRuntimeJson } from "./runtime-http.js";
 
 export const recordingsApi = "/api/v1/console/recordings";
 export const recordingsPage = "/recordings";
@@ -25,7 +25,7 @@ export type RecordingEntry = {
 };
 
 export type RecordingPage = { items: RecordingEntry[]; next_cursor: string | null };
-type RecordingError = "invalid_recording_query" | "media_unavailable" | "runtime_not_ready" | "invalid_recording_response";
+type RecordingError = "invalid_recording_query" | "media_unavailable" | "media_busy" | "runtime_not_ready" | "invalid_recording_response";
 export type DirectoryResult = { status: 200; body: RecordingPage } | {
   status: 400 | 502 | 503 | 504;
   body: { error: RecordingError };
@@ -108,14 +108,14 @@ async function readPage(port: number | undefined, token: string | undefined, que
       path: `/v1/local/recordings?${recordingQuery(query.limit, query.cursor)}`,
       signal: AbortSignal.any([deadline, cancellation]),
       maxBytes: maxPageBytes,
-      bodyStatuses: [200],
+      bodyStatuses: [200, 503],
     });
     switch (status) {
       case 200: return { status: 200, body: projectPage(body, query) };
       case 400: return { status: 400, body: { error: "invalid_recording_query" } };
       case 401: return { status: 502, body: { error: "media_unavailable" } };
       case 404: return { status: 503, body: { error: "media_unavailable" } };
-      case 503: return { status: 503, body: { error: "runtime_not_ready" } };
+      case 503: return { status: 503, body: { error: mediaUnavailableCode(body) } };
       default: return { status: 502, body: { error: "invalid_recording_response" } };
     }
   } catch (error) {

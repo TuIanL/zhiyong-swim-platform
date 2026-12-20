@@ -19,6 +19,12 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export function mediaUnavailableCode(body: unknown): "media_busy" | "runtime_not_ready" {
+  return isRecord(body) && (body.error === "media_busy" || body.error === "server_busy")
+    ? "media_busy"
+    : "runtime_not_ready";
+}
+
 export function openRuntime(
   port: number, path: RuntimePath, signal: AbortSignal, headers: Record<string, string | string[]>,
 ): Promise<IncomingMessage> {

@@ -3,6 +3,7 @@ import { type DirectoryResult, recordingContentUrl, recordingQuery, recordingsPa
 const messages = {
   invalid_recording_query: "分页参数无效。",
   media_unavailable: "媒体服务不可用。",
+  media_busy: "媒体服务繁忙，请稍后重试。",
   runtime_not_ready: "Edge Runtime 未就绪。",
   invalid_recording_response: "Edge Runtime 返回的录像目录无效。",
 };

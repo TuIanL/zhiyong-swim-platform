@@ -153,6 +153,41 @@ test("媒体关闭、Token 失配和未就绪均脱敏，控制台登录仍有�
   }
 });
 
+test("录像目录区分媒体繁忙和 Runtime 未就绪，恢复后可用原会话重试", async (t) => {
+  const app = await fixture(t);
+  const cases = [
+    ["media_busy", "media_busy", "媒体服务繁忙，请稍后重试。"],
+    ["server_busy", "media_busy", "媒体服务繁忙，请稍后重试。"],
+    ["recordings_unavailable", "runtime_not_ready", "Edge Runtime 未就绪。"],
+  ];
+  for (const [edgeError, consoleError, message] of cases) {
+    app.setHandler((_req, res) => respond(res, 503, { error: edgeError, detail: "private-fixture" }));
+    const response = await app.get();
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: consoleError });
+
+    const page = await app.get("/recordings");
+    assert.equal(page.status, 503);
+    const text = await page.text();
+    assert.ok(text.includes(message));
+    assert.match(text, /重新打开目录/);
+    assert.doesNotMatch(text, /private-fixture|暂无已发布录像|id="login"/);
+    if (consoleError === "media_busy") {
+      assert.doesNotMatch(text, /未就绪/);
+      const health = await app.get("/api/v1/console/status");
+      assert.equal(health.status, 200);
+      assert.equal((await health.json()).ready, true);
+    } else {
+      assert.doesNotMatch(text, /媒体服务繁忙/);
+    }
+  }
+
+  app.setHandler((_req, res) => respond(res, 200, { items: [], next_cursor: null }));
+  const recovered = await app.get();
+  assert.equal(recovered.status, 200);
+  assert.deepEqual(await recovered.json(), { items: [], next_cursor: null });
+});
+
 test("缺少配置直接显示媒体不可用，关闭上游时区分连接错误", async (t) => {
   const missing = await fixture(t, "");
   assert.equal((await missing.get()).status, 503);
