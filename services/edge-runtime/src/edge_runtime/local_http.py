@@ -1,6 +1,8 @@
 from http.server import HTTPServer
+from select import select
 from socket import SHUT_RDWR
 from threading import Lock, Thread
+from time import monotonic
 
 
 _busy_body = b'{"error":"server_busy"}'
@@ -68,3 +70,24 @@ class BoundedHTTPServer(HTTPServer):
                 pass
         for _, thread in active:
             thread.join()
+
+
+def send_stream_chunk(connection, data, deadline, stopping):
+    """Write a chunk on a nonblocking socket within its existing send budget."""
+    pending = memoryview(data)
+    while pending:
+        if stopping():
+            raise ConnectionError("service_stopping")
+        budget = deadline - monotonic()
+        if budget <= 0:
+            raise TimeoutError("media_write_timeout")
+        _, writable, _ = select([], [connection], [], min(budget, 0.1))
+        if not writable:
+            continue
+        try:
+            sent = connection.send(pending)
+        except BlockingIOError:
+            continue
+        if not sent:
+            raise ConnectionError("media_socket_closed")
+        pending = pending[sent:]

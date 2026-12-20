@@ -113,6 +113,13 @@ def wait_until(predicate, timeout=2):
     return predicate()
 
 
+def disconnect(peer):
+    try:
+        peer.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
 def open_slow_stream(stack, port, file_id, start, auth):
     peer = stack.enter_context(closing(socket.socket()))
     peer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
@@ -123,6 +130,7 @@ def open_slow_stream(stack, port, file_id, start, auth):
     connection.sock = peer
     connection.request("GET", resource(file_id), headers={"Authorization": auth, "Range": f"bytes={start}-"})
     response = stack.enter_context(closing(connection.getresponse()))
+    stack.callback(disconnect, peer)
     assert response.status == 206
     return response.read(128)
 
@@ -161,7 +169,8 @@ def test_media_playback_saturates_only_media_and_drains_threads(root, sealed_mp4
             assert request(port, DIRECTORY, auth, timeout=1)[0] == 503
             assert descriptor_is_open(server.pid, path)
         start = time.monotonic()
-        assert wait_until(lambda: threads() == 2 and not descriptor_is_open(server.pid, path))
+        # A stopped receiver can surface only when the existing 5-second write timeout expires.
+        assert wait_until(lambda: threads() == 2 and not descriptor_is_open(server.pid, path), timeout=6)
         disconnect = time.monotonic() - start
         assert request(port, resource(file_id), auth, ranges=("bytes=-16",))[2] == data[-16:]
 
@@ -208,9 +217,10 @@ def test_media_playback_releases_stream_and_runtime_resources(root, sealed_mp4, 
                     assert server.wait(timeout=9) == 0
                 else:
                     peer.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                    disconnect(peer)
         if not stop_service:
             assert probe_ready(port, "ready")[0] == 200
-            assert not descriptor_is_open(server.pid, path)
+            assert wait_until(lambda: not descriptor_is_open(server.pid, path), timeout=6)
             assert request(port, resource(file_id), AUTH, ranges=("bytes=-16",))[2] == data[-16:]
 
     assert server.returncode == 0

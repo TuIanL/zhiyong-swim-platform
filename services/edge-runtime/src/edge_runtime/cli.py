@@ -16,7 +16,7 @@ from .adapters import FakeNetwork, MockCloudAdapter, SystemClock, stamp
 from .binding import IsolatedBindingRegistry
 from .db import LedgerError, initialize, upgrade
 from .files import FileIntegrityError
-from .local_http import BoundedHTTPServer
+from .local_http import BoundedHTTPServer, send_stream_chunk
 from .media import RecordingProbeTimeout, RecordingQueryError, checked_recording, list_recordings, verify_recording
 from .protocol import ContractError, uuid_value
 from .recording import (DEFAULT_MAX_PENDING_SEGMENTS, DEFAULT_MAX_SCRATCH_BYTES, RecordingError, record_assignment,
@@ -90,6 +90,9 @@ def serve(root, binding, port, *, local_media_token=None):
     def read_snapshot():
         with snapshot_lock:
             return snapshot
+
+    def is_stopping():
+        return shutting_down
 
     def publish_failure(exc):
         if isinstance(exc, FileNotFoundError):
@@ -253,17 +256,14 @@ def serve(root, binding, port, *, local_media_token=None):
                     if ranges:
                         self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
                     self.end_headers()
+                    self.connection.setblocking(False)
                     while remaining:
                         if shutting_down:
                             self.close_connection = True
                             return
                         chunk = recording.read(min(remaining, 64 * 1024))
-                        budget = deadline - time.monotonic()
-                        if budget <= 0:
-                            self.close_connection = True
-                            return
-                        self.connection.settimeout(min(self.timeout, budget))
-                        self.wfile.write(chunk)
+                        send_stream_chunk(self.connection, chunk, min(deadline, time.monotonic() + self.timeout),
+                                          is_stopping)
                         remaining -= len(chunk)
             except (ConnectionError, TimeoutError):
                 self.close_connection = True
