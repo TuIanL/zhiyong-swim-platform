@@ -135,3 +135,28 @@ Edge Token 最短长度变更在 PR #23 合入 `main`，合并提交为 `49d7ab3
 | 断开与背压 | 主动断开后 `5.010` 秒收回 Edge 文件描述符。慢客户端保持连接且不继续读，上游在 `5.012` 秒因写入背压释放文件，控制台中止已发送 `206` 的下游连接。处理慢流期间控制台健康状态仍返回 `200`。模块测试另覆盖 `200/206` 上游截断及浏览器断开取消上游。 |
 
 WSL 1 对 `renameat2(RENAME_NOREPLACE)` 返回 `EINVAL`。本轮只对独占临时夹具的账本初始化和合成文件发布使用已有兼容层。安装后的 Runtime 服务进程和控制台均使用产品代码。4.1 仍需用 ES-02 RTSP 录像和 Debian Chromium 实测解码、拖动与退出。
+
+## 任务 4.1 Debian Chromium 整链验收
+
+在现有 Debian 13.8 amd64 QEMU 虚拟机的 ext4 文件系统中，从两个 Git bundle 干净检出。控制台候选 `cf09d69e9c4b0756f7478929306127455905fefe`，模块树 `6da373f49bb958f9ffc0e286f7097d129341af16`。Edge 使用含已合入 Token 改动及本地有界并发的候选 `9fc0e32ab155d32f3812667f71bc90449852d562`，模块树 `f84a57b4ac67011f563c12e9f0f79b4f04ca30d4`。验证前后两个检出均干净。使用 Debian Chromium 156.0.8078.159、Node.js 22.24.0、npm 10.9.9、Python 3.13.5、FFmpeg 7.1.6 和 MediaMTX v1.22.1。
+
+在已核对 Edge 锁定版本的 venv 中，用 `python -m pip install --no-index --no-build-isolation --no-deps --target "$work/edge-package" "$work/edge-build/services/edge-runtime"` 安装候选。沿用 `services/edge-runtime/tests/es02_bench/bench.sh`，依次执行 `check`、`fixture`、`serve`、`publish`，再运行 `python services/edge-runtime/tests/es02_bench/publication_smoke.py rtsp rtsp://127.0.0.1:18554/es02 "$work/fixtures"`。录像由真实 `edge_runtime.cli record` 录制、封口并发布，录像进程、合成推流及 MediaMTX 均在播放前退出。ext4 上的原子发布使用产品代码。
+
+控制台执行 `npm ci --cache "$work/npm-cache" --no-fund --no-audit` 和 `npm run build`，锁文件摘要是 `eb7cc280ff2102c64cbfcb2272e4dc3526f5230de9aff2547bcd16506cd7c1e3`。验收以原录像数据目录运行 `python -m edge_runtime.cli serve --local-media --port 0`，控制台以 `node dist/server.js` 启动，通过环境变量连接同一回环端口。使用 `chromium --headless=new --remote-debugging-address=127.0.0.1 --remote-debugging-port=0` 和临时独立配置，以 DevTools Protocol 驱动实际 Chromium 页面、原生播放器鼠标操作和 HTTP 请求检查。操作密钥和 Token 为临时合成值，由环境变量注入。
+
+| 合成文件 | 时长 | 体积 | SHA-256 | Capture / Outbox 序号 |
+| --- | ---: | ---: | --- | --- |
+| `c2568cba-9dac-480a-bd0a-cb9ecb01243a` | 10.00 秒 | 2,322,567 字节 | `00e8d876043fff730925f205da9de232abbffc6fc5c09d3a11f2f5fcb4940329` | `10ead50f-ab85-5efd-95e4-0a263ac04fc4` / `2` |
+| `9af73fb4-9b8d-4fe6-a7cf-a3bfb20f4b8b` | 2.08 秒 | 496,498 字节 | `46534ee5a55b461029729409ce7875e6b06d5f36cc5888e2087ba4b2e601484e` | `a4fccca1-f2a2-5661-8861-79195a7037b0` / `3` |
+
+`ffprobe` 独立复核两段均为 H.264、640×360、25 fps。两段均由账本目录找到，FileRecord 的采集标识、字节数和摘要与原文件、CaptureFact 和发布输出对应；CaptureFact 指向的两条 `capture.recorded` Outbox 消息与原发布输出的事件 ID、序号和负载相符。
+
+| Chromium 验收项 | 实测结果 |
+| --- | --- |
+| 登录、健康和目录 | 从登录表单登录成功，健康状态为 `alive=true`、`ready=true`、`state=ready`、`sync=paused`。页面列出同一账本的两条录像，播放链接均同源。 |
+| 原生播放和拖动 | 两段 `<video>` 均解码并推进时间。诊断采样分别已有 4 帧和 12 帧成功解码。向右拖动 Chromium 原生进度条，分别由 `2.114` 秒跳到 `7.248` 秒、由 `0.367` 秒跳到 `1.508` 秒并完成 seek。两个内容地址均观察到 `206` 和有效的 `Content-Range`。 |
+| 退出后拒绝 | 点击退出后回到登录表单。Chromium 发起的健康、目录和内容请求都返回 `401`；以退出前会话再请求 `Range` 也返回 `401`。 |
+| 独立故障夹具 | 在独立账本发布一份合成录像后改变末字节，保留文件长度与修改时间。Chromium 播放首次返回 `409`，界面显示「录像无法播放」，再次请求 Range 返回 `404`。故障响应没有发送媒体，文件保留，账本新增未解决的 `file_unavailable`，该夹具的 FileRecord、CaptureFact 和 Outbox 保持一致。 |
+| 原账本复核 | 以只读 SQLite 事务比较验收前后全量行，2 条 FileRecord、2 条 CaptureFact、4 条 Outbox 完全一致。两个原始对象 SHA-256 一致。原账本快照摘要为 `a8dc39f5592a9ee77571420d52ef3539599d3d978d5f237c34f485b25cb2a3d2`。 |
+
+OpenSpec 变更及主规格在实施工作树执行 strict 校验。控制台和 Edge 全量回归的最终复跑属于 4.2。
