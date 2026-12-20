@@ -72,7 +72,9 @@ def _byte_range(value, size):
 
 
 def serve(root, binding, port, *, local_media_token=None):
-    if local_media_token is not None and not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", local_media_token):
+    if local_media_token is not None and (
+        len(local_media_token) < 32 or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", local_media_token)
+    ):
         raise LedgerError("invalid_local_media_token")
     media_token = local_media_token.encode("ascii") if local_media_token is not None else None
     network = FakeNetwork(online=False)
