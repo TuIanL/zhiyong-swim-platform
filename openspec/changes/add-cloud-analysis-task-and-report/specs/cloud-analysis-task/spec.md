@@ -89,16 +89,20 @@ Edge 分析 HTTP 绑定 SHALL 使用有效 EdgeCredential，并以凭据绑定�
 - **WHEN** 分派 Edge 在任何 Run 开始前发现本地文件缺失或文件校验不符
 - **THEN** Edge MUST 通过运行前失败操作报告现有错误 `input_unavailable`；Cloud MUST 只对尚无 Run 的任务记录脱敏错误并进入 `failed`，同事务追加 `state_changed(failed)`，不得伪造 Run 或 `run_finished`
 
-### Requirement: 运行事件连续、可重放并与 attempt 绑定（依赖已决定 Q1=A、已决定 Q9=B、待决定 Q10）
+### Requirement: 运行事件连续、可重放并与 attempt 绑定（依赖已决定 Q1=A、已决定 Q9=B、已决定 Q11=A）
 Cloud SHALL 持久化符合 AnalysisGateway v1 的任务事件；每任务 `sequence` 从 1 连续递增，Edge 运行事件 SHALL 以 `analysis_run_id` 和 `attempt` 绑定同一任务的运行。Cloud SHALL 在每次任务状态转移时于同一事务追加一个 `state_changed` 事件；Cloud 与 Edge 事件共用同一连续序列。
 
 #### Scenario: 创建和启动事件顺序
 - **WHEN** Cloud 创建任务并在后续接收该任务的 `run_started`
-- **THEN** Cloud MUST 先追加 `state_changed(accepted)`、`state_changed(queued)`；接收 `run_started` 时 MUST 先追加该 Edge 事件，再追加 `state_changed(running)`，共用连续的任务级 sequence
+- **THEN** Cloud MUST 先追加 `state_changed(accepted)`、`state_changed(queued)`；首次 `run_started` 使 queued 转为 running 时 MUST 在同一事务先追加 `state_changed(running)`，再追加 `run_started`（样例 03、04），共用连续的任务级 sequence
 
 #### Scenario: 进度、失败与取消运行结束
 - **WHEN** 分派 Node 上报 `progress` 或 failed/cancelled 的 `run_finished`
-- **THEN** Cloud MUST 校验状态迁移、运行 ID、递增的 `attempt` 与事件顺序；对失败/取消 MUST 在同一事务中先追加 `run_finished`、再追加 `state_changed(failed|cancelled)`
+- **THEN** Cloud MUST 校验状态迁移、运行 ID、唯一运行的 `attempt=1` 与事件顺序；对失败/取消 MUST 在同一事务中先追加 `run_finished`、再追加 `state_changed(failed|cancelled)`
+
+#### Scenario: 试点失败后只能新建任务重跑
+- **WHEN** Cloud 接受 `run_finished(failed)`
+- **THEN** Cloud MUST 在同一事务追加该事件和 `state_changed(failed)`，任务进入 failed。之后任何 `run_started` MUST 返回 409 `invalid_state_transition` 且无写入，包括重发启动和样例 07 的第二次尝试。重跑 MUST 用 `rerun_of_task_id` 创建新任务，首次运行从 1 开始
 
 #### Scenario: submit_result 成功完成运行
 - **WHEN** 分派 Node 在 Run 仍为 `running` 时提交通过接纳的结果
@@ -110,10 +114,10 @@ Cloud SHALL 持久化符合 AnalysisGateway v1 的任务事件；每任务 `sequ
 
 #### Scenario: 事件断点与等义重放
 - **WHEN** User 以 `after_sequence` 续取事件，或 Edge 重试已提交的等义事件
-- **THEN** Cloud MUST 只返回游标之后的严格递增事件；等义重放返回原事件而不重复写入，序号冲突或缺口不得推进任务；仅凭事件续取 MUST 能完整还原任务状态
+- **THEN** Cloud MUST 只返回游标之后的严格递增事件；除失败后的启动请求外，等义重放返回原事件而不重复写入，序号冲突或缺口不得推进任务；仅凭事件续取 MUST 能完整还原任务状态
 
 #### Scenario: 非法运行关联或终态迁移
-- **WHEN** Node 上报未启动的运行、错误的 attempt、跨任务 run ID、非递增 attempt、重复终态或终态回退
+- **WHEN** Node 上报未启动的运行、attempt 不为 1 的启动或结束事件、跨任务 run ID、冲突的终态或终态回退
 - **THEN** Cloud MUST 拒绝该事件且不得写入部分事件或状态变更
 
 ### Requirement: 取消在 Edge 确认停止后才终结

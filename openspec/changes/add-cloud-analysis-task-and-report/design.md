@@ -29,7 +29,7 @@
 
 ### 已决定事项与待确认事项
 
-负责人于 2026-12-21 批准 Q1–Q5、Q7–Q9；决定选项与保留的替代方案如下。Q6 仍需 Mike 确认，Q10 仍待负责人决定。
+负责人 TuIan 于 2026-12-21 批准 Q1–Q5、Q7–Q11；决定选项与保留的替代方案如下。Q6 仍需 Mike 确认。
 
 #### Q1 Edge 与 Cloud 传输（已决定，2026-12-21）
 
@@ -85,24 +85,29 @@
 - **B（已决定）**：成功路径中 Edge 在 run 仍为 `running` 时提交结果；Cloud 在第 ⑨ 步事务内写入结果、收据、审计，将 Run/Task 推进到 `succeeded`，并追加 `run_finished(state=succeeded)` 与 `state_changed(succeeded)`。Edge 只单独上报 failed/cancelled 的 `run_finished`。
 - 若 Edge 在接纳后再次上报 succeeded `run_finished`，与已接纳 run 完全一致则幂等返回 Cloud 已追加的原事件；不一致返回 409 `stale_run`。保留选项 A：先由 Edge 报成功结束、再提交结果；它会让第 ⑧ 步把已结束的 Run 判为 `stale_run`，除非修改主规格，故不采用。
 
-#### Q10 第 ⑥ 步前完整绑定预检错误码（待负责人决定）
+#### Q10 第 ⑥ 步前完整绑定预检错误码（已决定 Q10=A，2026-12-21）
 
-- **A（推荐，待决定）**：第 ⑤ 步比较 `input_id`/`input_revision`（不符为 409 `input_revision_mismatch`）及 Profile（不符为 409 `profile_mismatch`）；第 ⑥ 步在查找已接纳结果/重放之前比较 attempt 与 VersionManifest（不符为 409 `stale_run`）。所有拒绝无新增写入。
+- **A（已决定）**：第 ⑤ 步比较 `input_id`/`input_revision`（不符为 409 `input_revision_mismatch`）及 Profile（不符为 409 `profile_mismatch`）；第 ⑥ 步前核对运行归属、attempt 与 VersionManifest（不符为 409 `stale_run`）。所有拒绝无新增写入。
 - **B（保留选项）**：新增专用绑定错误码；需要改 AnalysisGateway 登记/契约，超出本 Change 当前允许范围，必须另行批准。
-- Delta/tasks 暂按 A 记录，但标注依赖待决定 Q10；未批准前不把映射当成已决定契约。
+- 为满足 AG-M05，沿用现有错误码和契约。上述输入与运行绑定 409 在 `details.extensions` 中使用 `zhiyong.binding_mismatch`，按下表首个不符项仅返回 `input_id`、`input_revision`、`analysis_run_id`、`attempt` 或 `version_manifest`。不回显实际值或期望值，忽略扩展不影响核心语义。Profile 单独沿用 `profile_mismatch`。
 
-第 ⑥ 步前完整绑定预检明细如下。预检只比较请求 envelope 与 Cloud 已固定的任务/运行事实；任何拒绝都不得新增结果、收据、审计、事件或状态写入。
+第 ⑥ 步前完整绑定预检明细如下。预检比较请求 envelope、结果中的绑定字段 与 Cloud 已固定的任务/运行事实；任何拒绝都不得新增结果、收据、审计、事件或状态写入。
 
-| 检查项 | 所在步骤 | 错误码（按 Q10 推荐映射） | 是否写入 |
+| 检查项 | 所在步骤 | 错误码（已决定 Q10=A） | 是否写入 |
 | --- | --- | --- | --- |
 | `input_id` 与已固定输入引用一致 | ⑤ | 409 `input_revision_mismatch` | 否 |
 | `input_revision` 与已固定 revision 一致 | ⑤ | 409 `input_revision_mismatch` | 否 |
 | Profile 与任务分派值一致 | ⑤ | 409 `profile_mismatch` | 否 |
-| `analysis_task_id`、`analysis_run_id`、执行 Node 与已接纳运行记录一致 | ⑥ 前运行绑定预检 | 409 `stale_run` | 否 |
+| `analysis_run_id` 属于当前任务并匹配已接纳运行（节点已在③校验） | ⑥ 前运行绑定预检 | 409 `stale_run` | 否 |
 | `attempt` 与已接纳运行记录一致 | ⑥ 前运行绑定预检 | 409 `stale_run` | 否 |
 | 完整 VersionManifest 与已接纳运行记录一致 | ⑥ 前运行绑定预检 | 409 `stale_run` | 否 |
 
-第 ⑥ 步找到已接纳结果后才按契约判定同/异摘要重放；Q10 推荐映射用于避免携原摘要的请求绕过输入/运行绑定核对。若负责人选择新增专用错误码，须先另行批准并更新契约后再实现。
+第 ⑥ 步找到已接纳结果后才按契约判定同/异摘要重放；①–③ 的身份、范围、分派校验优先。重放预检不得提前执行⑧的最新运行与 running 判定，未接纳时仍按⑦、⑧顺序判断。
+
+#### Q11 试点期运行失败处理（已决定 Q11=A，2026-12-21）
+
+- **A（已决定）** 试点期 Cloud 收窄契约“如需重试”的可选能力，不修改契约。每个任务最多一次运行，`attempt=1`。收到有效 `run_finished(failed)` 后保留失败运行与错误，任务立即进入 failed。此后任何 `run_started`（含原启动请求重发）均返回 409 `invalid_state_transition`，不追加事件。再次分析用 `rerun_of_task_id` 创建新任务，从 attempt 1 开始。样例 06 的失败可接收，接着按样例 07–08 继续同任务第二次运行会被拒绝，符合试点预期。
+- **B（保留选项）** 失败运行结束后任务保持 running，不追加状态事件。Edge 可用新 `analysis_run_id` 和 attempt+1 发 `run_started`，任务状态未变，不再追加 `state_changed(running)`。也可扩展 `reportEdgeAnalysisTaskFailure`，无运行时仍报 `input_unavailable`，已有结束的失败运行时确认最终失败，沿用该运行的 error，再追加 `state_changed(failed)`。两种策略下取消均由 Edge 确认停止。
 
 ### PR #24 采集投影、媒体登记与任务创建
 
@@ -116,9 +121,9 @@ EdgeCredential 媒体描述操作先验证该 capture 属于当前凭据 Node、
 
 Apply 预计新增 AnalysisInputSnapshot、AnalysisTask、AnalysisRun、AnalysisEvent、AnalysisResult、收据/审计和 ReportData/发布状态记录。任务、结果与报告按 Tenant/Site/Session/capture 关联；授权从 User 当前会话及资源谓词计算，不从客户端 tenant/site 声明推导。
 
-每次任务状态转换都由 Cloud 在同一事务追加 `state_changed`：创建任务的序列为 `state_changed(accepted)` 后 `state_changed(queued)`；Node 启动时先追加 Edge 的 `run_started`，再追加 `state_changed(running)`；结果接纳时先追加 Cloud 的 `run_finished(succeeded)`，再追加 `state_changed(succeeded)`；Edge 运行失败/取消时先追加对应 `run_finished(failed|cancelled)`，再追加 `state_changed(failed|cancelled)`；无 run 的 queued 取消确认只追加 `state_changed(cancelled)`。所有 Cloud/Edge 事件共用一个从 1 开始、无缺口的任务级 sequence。
+每次任务状态转换都由 Cloud 在同一事务追加 `state_changed`：创建任务的序列为 `state_changed(accepted)` 后 `state_changed(queued)`；首次启动使 queued 转为 running 时，同一事务先追加 `state_changed(running)`（样例 03），再追加 `run_started`（样例 04）；结果接纳时先追加 Cloud 的 `run_finished(succeeded)`，再追加 `state_changed(succeeded)`；Edge 运行失败/取消时先追加对应 `run_finished(failed|cancelled)`，再追加 `state_changed(failed|cancelled)`；无 run 的 queued 取消确认只追加 `state_changed(cancelled)`。所有 Cloud/Edge 事件共用一个从 1 开始、无缺口的任务级 sequence。
 
-Cloud 在任务锁内分配事件序号；Edge 事件 HTTP 请求带持久化幂等键，同键同载荷返回原事件、同键异载荷冲突。`run_started` HTTP envelope 带 VersionManifest，Cloud 固定到 Run；AnalysisEvent v1 核心 Schema 不变。成功路径的 `submit_result` 必须在 Run 仍为 `running` 时执行；第 ⑨ 步写结果/收据/审计并转移 Run/Task，同时生成成功 run_finished 和 state_changed。`list_events(after_sequence)` 只返回后续连续序号，Web 可仅凭事件流还原状态。
+Cloud 在任务锁内分配事件序号；Edge 事件 HTTP 请求带持久化幂等键，除 Q11 规定的失败后启动请求外，同键同载荷返回原事件、同键异载荷冲突。`run_started` HTTP envelope 带 VersionManifest，Cloud 固定到 Run；AnalysisEvent v1 核心 Schema 不变。成功路径的 `submit_result` 必须在 Run 仍为 `running` 时执行；第 ⑨ 步写结果/收据/审计并转移 Run/Task，同时生成成功 run_finished 和 state_changed。`list_events(after_sequence)` 只返回后续连续序号，Web 可仅凭事件流还原状态。
 
 Edge 在 run 开始前发现输入不可用（本地文件缺失或摘要不符）时调用 `reportEdgeAnalysisTaskFailure`，报告已有契约错误 `input_unavailable`。Cloud 仅接受仍未开始任何 Run 的 Task，写入脱敏 error、`failed` 状态和 `state_changed(failed)`；不虚构 run 或 run_finished。
 
@@ -162,6 +167,7 @@ Web 后续 Change 从一次已授权读取的 ReportData JSON 与用户有权看
 
 - [PR #24 未合并或 migration head/capture 投影变化] → Apply 暂停，合并后重新核对 `0007`、models、Inbox、placeholders，再以主线真实 head 接迁移。
 - [Edge 描述和本地文件不一致] → descriptor 与 capture/node/device 绑定且不可变；Edge 按登记摘要校验文件，失败以 `input_unavailable` 在 run 启动前终结任务。
+- [试点失败后须新建任务] 通过重跑引用追踪历史。试点后若需同任务重试，另开小 Change 切换到 B。B 下若 Edge 不再动作，任务可能长期停在 running，试点期间可人工发起取消，仍须 Edge 确认。
 - [Edge 断网导致事件和结果延迟] → Edge 保留请求/幂等键并有界重试；Cloud 不承诺离线期间远程取消或最终送达。
 - [跨语言摘要差异] → JCS 精确字节向量同时固定数值/Unicode 边界并由 Cloud 重算。
 - [Mock 或未发布报告被当作正式报告] → Schema 提供来源/状态快照，未来 Web 每页打印 Mock 或未发布标记；导出不扩权。
@@ -169,7 +175,7 @@ Web 后续 Change 从一次已授权读取的 ReportData JSON 与用户有权看
 
 ## Migration Plan
 
-1. **PR 1（已决定的 Q7）**：等 PR #24 合并并核对迁移链；落地媒体描述、任务/快照/运行/事件/取消/运行前失败/结果接纳与完整鉴权矩阵，满足 AG-M05 退出条件后移除活动标记并登记 replaced。Q6 Mike 确认和 Q10 错误映射决定须在对应实现前完成。
+1. **PR 1（已决定的 Q7）**：等 PR #24 合并并核对迁移链；落地媒体描述、任务/快照/运行/事件/取消/运行前失败/结果接纳与完整鉴权矩阵，满足 AG-M05 退出条件后移除活动标记并登记 replaced。Q6 需 Mike 在对应实现前确认。
 2. **PR 2（已决定的 Q7）**：落地 ReportData Schema/正反样例、确定性派生、发布/撤回、只读查询与 OpenAPI；满足 AG-M08 退出条件后移除活动标记并登记 replaced。D4 的 PDF 由后续 Web Change 承接，不在 PR 2 实现。
 3. 迁移只在 PR #24 合并后追加；含任务数据的数据库不得通过降级丢弃记录。应用回滚保留新表和已接纳结果，后续前滚修复。
 4. PR 1/2 均保持 AG-M06 open（独立 Edge HTTP 方案未扩同步白名单）和 AG-M09 open（学员关系/本人读取不在范围）。
@@ -178,6 +184,7 @@ Web 后续 Change 从一次已授权读取的 ReportData JSON 与用户有权看
 
 - AG-M05 逐项：契约一致性；以完整鉴权矩阵替换旧路由守卫；成功后同/异摘要重放；终态和过期重叠；第 ④ 步 Schema/Manifest → 摘要 → Mock → personal_upload 唯一错误；第 ⑤ 步 input 引用与 Profile 双错唯一结果；第 ⑥ 步前绑定检查与错误映射；匿名/User/失效凭据、越域 404、错 Node；错误 envelope/兼容；摘要 Cloud 重算失败无写；跨端 JCS 向量；无部分结果/收据/审计写入。
 - Descriptor 覆盖已接纳/未接纳采集、同/异 Node、同内容重放与异内容冲突、无描述创建任务返回 `input_unavailable`。
-- Event 流覆盖所有 state_changed 和 Edge run events 共用序号、run_started 在 state_changed(running) 前、submit_result 同事务产生成功 run_finished/state_changed、运行前失败，以及 after_sequence 无缺口还原状态。
+- Event 流覆盖所有 state_changed 和 Edge run events 共用序号、首次启动先 state_changed(running) 后 run_started、成功先 run_finished(succeeded) 后 state_changed(succeeded)（样例 08/09 顺序）、失败或取消先结束运行再写对应终态、运行前失败，以及 after_sequence 无缺口还原状态。
+- Q11=A 仅接受 attempt 1，失败后再启动返回 409 `invalid_state_transition`，样例 06–08 的同任务重试不能完成。新任务重跑从 1 开始，取消后也不可重启。Q10=A 逐项验证五种脱敏扩展、错误码和零写入。
 - ReportData Schema 有效/无效样例覆盖全部 Web 渲染字段；同一报告 revision 和 lifecycle snapshot 生成稳定 JSON；Mock/未发布标签满足后续 Web 打印要求。
 - User OpenAPI 每个 route 有唯一稳定 operationId、完整 Schema 和安全声明；只读授权按 S-read 与可选 A-read 媒体类型组合验证。
