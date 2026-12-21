@@ -1,6 +1,6 @@
 # 自由泳分析引擎 PR 2 实施验证
 
-[Draft PR #25](https://github.com/TuIanL/zhiyong-swim-platform/pull/25) 从已合并 #21 的 fa42cf6 开发。完成 W1、W2、3.1、3.2、4.1–4.3、5.1、5.3。以下为本机验证。
+[Draft PR #25](https://github.com/TuIanL/zhiyong-swim-platform/pull/25) 从已合并 #21 的 fa42cf6 开发。完成 W1、W2、3.1、3.2、4.1–4.3、5.1–5.3。以下为本机验证。
 
 ## 运行与证据
 
@@ -10,7 +10,7 @@
 - 4.1 合成轨迹峰间距 400 ms，期望 150 {cycle}.min-1。肘膝均值各 90 deg，绝对容差 1e-6。测试覆盖远侧缺失不降级、近侧不确定待复核、零长度剔除计数、跨缺口不拼接、低置信及三种门禁。持平时保守检查两侧角度。诊断分数用于复核分流，不表示准确率。
 - 4.2 测试从媒体快照到报告的引用、初态和 UTF-8 字节摘要，拒绝提前发布、敏感字段、越界证据、版本错配及产物篡改。报告数据仅为候选。PR 1 CLI 使用 SIGTERM 退出 20 的约定不变，超时和取消在阶段及批次边界检查，不能抢占底层推理。
 - 5.1 使用 PyAV 临时生成视频，进程内测试禁用 socket，验证替身只能写 mock 来源和 verification_only 状态。另以实际子进程检查 SIGTERM。异常测试覆盖 KeyError、TypeError、RuntimeError，均返回脱敏 engine_error。CI 沿用现有 CPU job，不下载权重。另用正式权重运行程序生成的六帧无人视频，退出 2，quality_gate_blocked，无成功报告。
-- **5.2 未执行：未提供样例**。没有授权视频 NPZ，未执行真实帧自检。样例耗时、门禁分布、可用率和缺失原因无统计，人工真值未指定，误差未评估。没有使用旧原型、外部预标注或历史结果。合成验证不能代表真实泳者分析效果。
+- 5.2 已在本机对 13 条获授权样例使用真实权重运行。13/13 生成结果与报告引用，门禁 6 条 passed、7 条 degraded；真实人工真值未提供，误差未评估。完整自检输出、脱敏统计和观察见下文「5.2 授权样例真实推理」。
 
 ## 官方权重自检
 
@@ -28,6 +28,94 @@ $ .venv/bin/swim-pose-check --adapter analysis_engine.adapters.rtmo:RtmoBody7Ada
 通过 JSON 序列化 · 无非有限数
 通过 COCO-17 映射 · 点位映射可执行
 ```
+
+本次发现现有虚拟环境已安装的副本仍为 torso-v1 / wrist-v1。最终自检和 13 条视频运行均通过 PYTHONPATH 优先加载本 worktree 的引擎源码，并从运行清单核对 torso-v2 / wrist-v2；旧副本下的一次预跑已作废，没有计入统计。
+
+### 真实帧自检
+
+从 sample-01 按显示时间均匀抽取 8 帧，含泳者；NPZ 与输出报告均留在仓库外。命令中的路径用占位文字表示，以免在文档中记录本机位置。
+
+    .venv/bin/swim-pose-check --adapter analysis_engine.adapters.rtmo:RtmoBody7Adapter --weights <本机已校验权重> --weights-sha256 090096ca90f29163cc4f67137dcc0cd4b2ee95ea0af11764fbfda88dd2ae1140 --frames <仓库外 sample-01.npz> --report <仓库外自检报告>
+    通过 输入帧 · 8 帧
+    通过 描述与权重 · describe 与文件摘要一致
+    通过 单帧批 · 逐帧校验通过
+    通过 多帧批 · 批量校验通过
+    通过 批次切分 · 单帧与多帧结果一致
+    通过 重置确定性 · 重跑结果一致
+    通过 检查点恢复 · 恢复后续帧一致
+    通过 JSON 序列化 · 无非有限数
+    通过 COCO-17 映射 · 点位映射可执行
+
+输出中没有「检测覆盖」warn。
+
+## 5.2 授权样例真实推理
+
+### 环境与方法
+
+- 硬件：MacBook Air，Apple M4，10 核（4 性能核、6 能效核），16 GB 内存；macOS 27.3 arm64。
+- 运行环境：Python 3.13.13、ONNX Runtime 1.32.0、PyAV 17.1.0；ONNX Runtime CPUExecutionProvider。模型为官方 RTMO-l Body7，checkpoint 为 rtmo-l_16xb16-600e_body7-640x640-b37118ce_20231211，权重 SHA-256 为 090096ca90f29163cc4f67137dcc0cd4b2ee95ea0af11764fbfda88dd2ae1140。
+- 断网方式：运行时 sitecustomize 禁止 Python IPv4/IPv6 socket 创建、连接及 DNS 查询，并设置 ORT_DISABLE_TELEMETRY=1；本轮网络拦截日志记录 0 次尝试。视频、权重和运行产物均从本机读取；运行时不下载权重。
+- 13 条样例各自使用独立运行目录、10 fps 与真实权重。表中时长和样例编号均已脱敏；没有写入视频原名、路径或身份信息。每份结果均为 succeeded，且带 report_data_ref。
+- 指标缩写：LE/LK、RE/RK 分别为左/右肘与左/右膝均值；CR 为 cycle_rate。speed 和 stroke_length 按未标定规则不可用。采样帧比值为引擎选中帧数 / 该样例采样帧数。
+
+### 逐条运行统计
+
+| 样例 | 分辨率 | 片长 | 采样 fps / 帧数 | 墙钟 / 倍率 | 选中帧 | 切段 | 门禁 | 指标可用性 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| sample-01 | 2880×2160 | 25.9 s | 10 / 260 | 77.2 s / 2.98× | 12.7% | 29 | degraded | LE/LK/RE/RK 可；CR 不可（insufficient_cycles）；speed/stroke 不可（uncalibrated） |
+| sample-02 | 2880×2160 | 32.9 s | 10 / 330 | 101.4 s / 3.08× | 27.0% | 54 | degraded | LE/LK/RE/RK 可；CR 不可（insufficient_cycles）；speed/stroke 不可（uncalibrated） |
+| sample-03 | 2880×2160 | 26.5 s | 10 / 266 | 82.7 s / 3.11× | 81.6% | 26 | passed | LE/LK/RE/RK、CR 可；speed/stroke 不可（uncalibrated） |
+| sample-04 | 3840×2160 | 10.5 s | 10 / 105 | 37.3 s / 3.56× | 56.2% | 18 | degraded | LE/LK/RE/RK 可；CR 不可（insufficient_cycles）；speed/stroke 不可（uncalibrated） |
+| sample-05 | 3840×2160 | 10.8 s | 10 / 108 | 39.4 s / 3.66× | 58.3% | 21 | degraded | LE/LK/RE/RK 可；CR 不可（insufficient_cycles）；speed/stroke 不可（uncalibrated） |
+| sample-06 | 2880×2160 | 27.5 s | 10 / 275 | 100.5 s / 3.66× | 82.2% | 32 | passed | LE/LK/RE/RK、CR 可；speed/stroke 不可（uncalibrated） |
+| sample-07 | 3840×2160 | 27.1 s | 10 / 272 | 105.3 s / 3.88× | 84.6% | 32 | passed | LE/LK/RE/RK、CR 可；speed/stroke 不可（uncalibrated） |
+| sample-08 | 3840×2160 | 33.9 s | 10 / 340 | 123.4 s / 3.63× | 81.2% | 43 | passed | LE/LK/RE/RK、CR 可；speed/stroke 不可（uncalibrated） |
+| sample-09 | 3840×2160 | 12.4 s | 10 / 124 | 44.7 s / 3.61× | 62.1% | 27 | degraded | LE/LK/RE/RK 可；CR 不可（insufficient_cycles）；speed/stroke 不可（uncalibrated） |
+| sample-10 | 3840×2160 | 15.2 s | 10 / 152 | 54.9 s / 3.62× | 68.4% | 29 | degraded | LE/LK/RE/RK 可；CR 不可（insufficient_cycles）；speed/stroke 不可（uncalibrated） |
+| sample-11 | 2880×2160 | 32.2 s | 10 / 322 | 137.0 s / 4.25× | 68.9% | 43 | passed | LE/LK/RE/RK、CR 可；speed/stroke 不可（uncalibrated） |
+| sample-12 | 2880×2160 | 27.8 s | 10 / 278 | 128.2 s / 4.61× | 75.9% | 26 | passed | LE/LK/RE/RK、CR 可；speed/stroke 不可（uncalibrated） |
+| sample-13 | 3840×2160 | 9.8 s | 10 / 98 | 53.8 s / 5.50× | 35.7% | 22 | degraded | LE/LK/RE/RK 可；CR 不可（insufficient_cycles）；speed/stroke 不可（uncalibrated） |
+
+### 关联、周期支持度、诊断与证据抽查
+
+association_reason 顺序为 selected / ambiguous / jump / no_candidate。周期支持度列为 confidence / 有效间隔数；confidence 只用于复核分流，不是准确率。诊断缩写：ta=freestyle.target_ambiguous、vis=freestyle.visibility、cs=freestyle.cycle_support、su=freestyle.side_uncertain；列出的诊断均为 needs_review。证据时间是本次抽查的引用范围，所有抽查时段均在视频时长内，画面中可见泳者；sample-05、09、10 近侧不确定，故不把左肘引用冒充近侧肘证据。
+
+| 样例 | association_reason S/A/J/N | 周期支持度 conf/间隔 | target_ambiguous | 诊断键（均 needs_review） | 证据抽查 |
+| --- | ---: | ---: | --- | --- | --- |
+| sample-01 | 33/217/0/10 | 0.00 / 0 | 是 | ta, vis, cs | CR 8.5–8.6 s；左肘 8.5–8.6 s，已核对 |
+| sample-02 | 89/236/0/5 | 0.00 / 0 | 是 | ta, vis, cs | CR 15.5–15.5 s；右肘 15.5–15.5 s，已核对 |
+| sample-03 | 217/35/2/12 | 0.67 / 13 | 是 | ta, cs | CR 13.1–13.7 s；左肘 15.3–16.2 s，已核对 |
+| sample-04 | 59/46/0/0 | 0.00 / 0 | 是 | ta, vis, cs | CR 5.5–5.7 s；左肘 5.5–5.7 s，已核对 |
+| sample-05 | 63/45/0/0 | 0.00 / 0 | 是 | ta, su, vis, cs | CR 5.0–5.0 s，已核对；近侧未判定 |
+| sample-06 | 226/36/1/12 | 0.40 / 7 | 是 | ta, cs | CR 19.0–19.4 s；左肘 13.5–13.8 s，已核对 |
+| sample-07 | 230/42/0/0 | 0.00 / 4 | 是 | ta, cs | CR 14.6–15.8 s；左肘 11.1–11.3 s，已核对 |
+| sample-08 | 276/64/0/0 | 0.47 / 3 | 是 | ta, cs | CR 31.5–33.3 s；左肘 12.2–12.7 s，已核对 |
+| sample-09 | 77/47/0/0 | 0.00 / 0 | 是 | ta, su, vis, cs | CR 6.1–6.1 s，已核对；近侧未判定 |
+| sample-10 | 104/48/0/0 | 0.00 / 0 | 是 | ta, su, vis, cs | CR 6.2–6.9 s，已核对；近侧未判定 |
+| sample-11 | 222/56/4/40 | 0.60 / 9 | 是 | ta, vis, cs | CR 19.2–19.7 s；左肘 16.7–17.7 s，已核对 |
+| sample-12 | 211/39/4/24 | 0.67 / 9 | 是 | ta, vis, cs | CR 14.4–17.8 s；左肘 13.7–13.8 s，已核对 |
+| sample-13 | 35/63/0/0 | 0.00 / 0 | 是 | ta, vis, cs | CR 4.9–5.0 s；左肘 4.9–5.0 s，已核对 |
+
+### 汇总与观察
+
+- 门禁：passed 6/13，degraded 7/13，blocked 0/13；13/13 均生成 AnalysisResult 与 report_data_ref。指标可用率分母均为 13：左肘、左膝、右肘、右膝各 13/13；cycle_rate 为 6/13；speed、stroke_length 各 0/13（均因 uncalibrated）。
+- 耗时：平均 3.78×片长，最大 5.50×片长；这组 CPU 基线慢于实时。没有设置或检验硬性能阈值。
+- association_reason 汇总：selected 1,842 帧、ambiguous 974 帧、jump 11 帧、no_candidate 103 帧，共 2,930 个采样帧。原始预测在 2,846/2,930 帧包含多个检测候选；候选数不等于真实泳者人数。逐条证据抽查中，选中框覆盖可见泳者；这不构成整段身份连续性或准确率结论。
+- 103 个 no_candidate 帧中，93 帧的所有检测 person_score 均低于 0.3；另 10 帧仍有较高 person_score，但没有可用候选。低分与多数断段同时出现，剩余情况原因未单独归因。各样例仍有 18–54 个选中段；不跨缺口合并周期。
+- freestyle.target_ambiguous 与 freestyle.cycle_support 各在 13/13 样例出现并需复核；freestyle.visibility 出现在 9/13，freestyle.side_uncertain 出现在 3/13。cycle_support confidence 均低于 0.80，包括已给出 cycle_rate 的样例。
+- 本次没有证据足以判定 torso-v2 权重或 wrist-v2 显著度比例 0.20 明显不合适。选人歧义较多、周期支持度普遍偏低，且没有人工真值，无法区分临时 RTMO 候选质量与规则口径的影响；不调整 RULES 参数，列入后续负责人复核。
+- 人工真值目录未提供，周期频率和肘、膝角度误差均标为未评估；无误差分母或缺失量可报告。没有使用旧 swim 原型、SwimXYZ、仓库外预标注或历史结果。
+
+### 5.2 复核命令
+
+    $ OPENSPEC_TELEMETRY=0 openspec validate add-freestyle-analysis-engine --strict
+    Change 'add-freestyle-analysis-engine' is valid
+    $ cd services/analysis-engine && .venv/bin/python -m pytest -q
+    100 passed, 1 warning in 3.71s
+    $ export GIT_CONFIG_COUNT=0; git diff --check
+    退出码 0，无输出
+
+pytest 的单条警告为 worktree 权限阻止写入 pytest cache；测试本身通过。
 
 ## 5.3 测试输出摘要
 
@@ -96,4 +184,4 @@ $ export GIT_CONFIG_COUNT=0; git diff --check
 退出码 0，无输出
 ```
 
-直接使用当前 shell 的 `python -m pytest services/cloud/tests/test_analysis_gateway_contract.py` 时，环境中的 jsonschema 未注册 `date-time` 格式检查器而失败 1 项；根锁文件包含 `rfc3339-validator==0.1.4`，但该 Conda 环境未安装它。通过独立锁环境提供该锁定校验依赖后复跑，契约测试 177 项通过。引擎 pytest 与 Cloud pytest 的缓存目录均因 worktree 权限限制产生一条 pytest cache 警告；测试本身通过。本次未执行 5.2，仍未提供授权样例路径。
+直接使用当前 shell 的 `python -m pytest services/cloud/tests/test_analysis_gateway_contract.py` 时，环境中的 jsonschema 未注册 `date-time` 格式检查器而失败 1 项；根锁文件包含 `rfc3339-validator==0.1.4`，但该 Conda 环境未安装它。通过独立锁环境提供该锁定校验依赖后复跑，契约测试 177 项通过。引擎 pytest 与 Cloud pytest 的缓存目录均因 worktree 权限限制产生一条 pytest cache 警告；测试本身通过。5.2 已完成，运行统计、证据抽查及未评估的误差项见本报告「5.2 授权样例真实推理」。
