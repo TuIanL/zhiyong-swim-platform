@@ -1,6 +1,7 @@
 import errno
 import os
 import socket
+import sqlite3
 import struct
 import subprocess
 import time
@@ -118,6 +119,88 @@ def disconnect(peer):
         peer.shutdown(socket.SHUT_RDWR)
     except OSError:
         pass
+
+
+def ledger_clean(root):
+    ledger = root / "db" / "edge-runtime.sqlite3"
+    with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as connection:
+        return connection.execute("SELECT clean FROM runtime").fetchone()[0]
+
+
+COORDINATOR_FAULT = """
+import os
+import sqlite3
+from pathlib import Path
+from types import SimpleNamespace
+
+from edge_runtime.cli import main
+from edge_runtime.db import LedgerError
+from edge_runtime.runtime import Runtime
+
+calls = 0
+
+def work_once(runtime):
+    global calls
+    calls += 1
+    mode = os.environ["TEST_COORDINATOR_FAULT"]
+    if mode == "sqlite" and calls == 3:
+        raise sqlite3.OperationalError("test coordinator fault")
+    if mode == "value" and calls == 3:
+        raise ValueError("test coordinator fault")
+    if mode == "invalid" and Path(os.environ["TEST_INVALIDATE"]).exists():
+        def worker_step(run_id, position, *, stop):
+            assert stop and (run_id, position) == ("test-run", 7)
+            os.fstat(runtime.db.fd)
+            Path(os.environ["TEST_WORKER_STOPPED"]).write_text("stopped")
+
+        runtime.worker = SimpleNamespace(step=worker_step)
+        runtime.active_workers["test-assignment"] = ("test-run", 7)
+        runtime.db.invalid = True
+        runtime._io_failure("active_ledger_invalid")
+        raise LedgerError("active_ledger_invalid")
+
+Runtime.work_once = work_once
+raise SystemExit(main())
+"""
+
+
+@pytest.mark.parametrize("fault", ["sqlite", "value", "none"])
+def test_media_coordinator_shutdown_preserves_ledger_clean_marker(root, local_media, fault):
+    extra = {**local_media["extra_env"], "TEST_COORDINATOR_FAULT": fault}
+    with service_process(root, arguments=("--local-media",), extra_env=extra,
+                         entrypoint=("-c", COORDINATOR_FAULT)) as (server, port):
+        if fault == "none":
+            assert probe_ready(port, "ready")[0] == 200
+        else:
+            assert probe_ready(port, "not_ready")[0] == 503
+        assert ledger_clean(root) == 0
+    assert server.returncode == 0
+    assert ledger_clean(root) == (1 if fault == "none" else 0)
+
+
+def test_media_invalid_ledger_stops_worker_before_draining_requests(root, sealed_mp4, tmp_path, local_media):
+    original = sealed_mp4.read_bytes()
+    padding = 15 * 1024 * 1024 - len(original)
+    data = original + struct.pack(">I4s", padding, b"free") + bytes(padding - 8)
+    file_id, path, _, _ = publish_bytes(root, data)
+    trigger, stopped = tmp_path / "invalidate", tmp_path / "worker-stopped"
+    extra = {**local_media["extra_env"], "TEST_COORDINATOR_FAULT": "invalid",
+             "TEST_INVALIDATE": str(trigger), "TEST_WORKER_STOPPED": str(stopped)}
+    with service_process(root, arguments=("--local-media",), extra_env=extra,
+                         entrypoint=("-c", COORDINATOR_FAULT)) as (server, port):
+        assert probe_ready(port, "ready")[0] == 200
+        with ExitStack() as streams:
+            assert open_slow_stream(streams, port, file_id, 0, AUTH) == data[:128]
+            trigger.touch()
+            assert probe_ready(port, "not_ready")[0] == 503
+            assert wait_until(stopped.is_file)
+            assert descriptor_is_open(server.pid, path)
+            assert descriptor_is_open(server.pid, root / "db" / "edge-runtime.sqlite3")
+            assert request(port, DIRECTORY, AUTH)[0] == 503
+        assert wait_until(lambda: not descriptor_is_open(server.pid, path), timeout=6)
+        assert server.poll() is None
+    assert server.returncode == 0
+    assert ledger_clean(root) == 0
 
 
 def open_slow_stream(stack, port, file_id, start, auth):

@@ -125,10 +125,14 @@ def serve(root, binding, port, *, local_media_token=None):
                 except Exception as exc:
                     try:
                         publish_failure(exc)
+                        if runtime.db.invalid:
+                            runtime._stop_detached_workers()
                     finally:
                         # Keep directory and ledger descriptors alive until HTTP handlers exit.
                         stop.wait()
-        except (OSError, sqlite3.Error, ValueError, LedgerError) as exc:
+                    # Unwind Runtime as a failure so the next startup verifies file digests.
+                    raise
+        except Exception as exc:
             publish_failure(exc)
 
     class Handler(BaseHTTPRequestHandler):
