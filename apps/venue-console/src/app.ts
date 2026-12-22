@@ -130,7 +130,10 @@ export function createConsoleServer(key: string, now?: () => number, runtimePort
   async function sendPlayback(
     request: IncomingMessage, response: ServerResponse, sessionId: string | undefined, fileId: string,
   ): Promise<void> {
-    const failure = await streamRecording(request, response, runtimePort, token, fileId, () => sessions.authorized(sessionId));
+    const sessionSignal = sessions.mediaSignal(sessionId);
+    if (!sessionSignal) return error(response, 401, "session_required");
+    const failure = await streamRecording(request, response, runtimePort, token, fileId, sessionSignal,
+      () => sessions.authorized(sessionId));
     if (!failure || response.destroyed) return;
     if (failure.range) response.setHeader("Content-Range", failure.range);
     error(response, failure.status, failure.code);

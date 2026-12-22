@@ -1,6 +1,6 @@
 # ES-03 任务 1.1 接口与本地授权评审
 
-请项目负责人 TG（`TuIanL`）与 Edge Runtime／Venue Console 负责人 Mike 确认下方三项决定及两个接入前事项。Mike 已于 2026-12-14 确认决定 1–3，据 2026-12-16 交接转贴，TG 基于 `main@b5916c6` 有条件批准决定 1–3，允许 1.2 先用 Mock 推进。TG 原回复链接待补。
+请项目负责人 TG（`TuIanL`）与 Edge Runtime／Venue Console 负责人 Mike 确认下方三项决定及两个接入前事项。Mike 已于 2026-12-14 确认决定 1–3，据 2026-12-16 交接转贴，TG 基于 `main@b5916c6` 有条件批准决定 1–3，允许 1.2 先用 Mock 推进。TG 已在 PR #22 正式确认三条边界。 [正式评审](https://github.com/TuIanL/zhiyong-swim-platform/pull/22#pullrequestreview-6455708101)
 
 ## 提供方基线
 
@@ -40,7 +40,7 @@
 
 | 评审人 | 待确认内容 | 结论 |
 | --- | --- | --- |
-| TG（项目负责人） | 批准决定 1–3 的接口版本、同机会话及读权限，确认凭据强度和有界并发的处理时点。 | 有条件批准（2026-12-16 交接转贴），TG 原回复链接待补。 |
+| TG（项目负责人） | 批准决定 1–3 的接口版本、同机会话及读权限，确认凭据强度和有界并发的处理时点。 | 有条件批准（2026-12-16 交接转贴），TG 已在 PR #22 正式确认三条边界。 [正式评审](https://github.com/TuIanL/zhiyong-swim-platform/pull/22#pullrequestreview-6455708101) |
 | Mike（Edge Runtime／Venue Console 负责人） | 确认决定 1–3 的接口版本、本机会话和只读权限边界。 | 已确认（2026-12-14） |
 
-补录 TG 原回复链接后关闭 1.1。实施基线 `640b4c44f9bfd4d5a08144edf6f51f0c40fce034` 与评审基线 `b5916c6` 之间的 `services/edge-runtime/` 无差异。真实回放接入前，先合入独立的 Runtime 媒体 Token 最短 32 字符变更，再验收媒体有界并发、健康检查 ≤1 秒、超限 503、断开和退出后释放线程及文件引用，并记录 Runtime、SQLite 和 FileStore 的线程安全。1.2 在干净 Debian 13 检出验证锁定依赖安装、lint、类型检查、构建、测试入口和 `127.0.0.1` 回环启动。登录和代理的功能验收沿用后续任务。 [任务清单](tasks.md)
+1.1 已依据 TG 在 #22 的正式评审关闭。实施基线 `640b4c44f9bfd4d5a08144edf6f51f0c40fce034` 与评审基线 `b5916c6` 之间的 `services/edge-runtime/` 无差异。真实回放接入前，先合入独立的 Runtime 媒体 Token 最短 32 字符变更，再验收媒体有界并发、健康检查 ≤1 秒、超限 503、断开和退出后释放线程及文件引用，并记录 Runtime、SQLite 和 FileStore 的线程安全。1.2 在干净 Debian 13 检出验证锁定依赖安装、lint、类型检查、构建、测试入口和 `127.0.0.1` 回环启动。登录和代理的功能验收沿用后续任务。 [任务清单](tasks.md)

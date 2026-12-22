@@ -52,7 +52,7 @@ async function rejectedPlayback(upstream: IncomingMessage): Promise<PlaybackErro
 
 export async function streamRecording(
   request: IncomingMessage, response: ServerResponse, port: number | undefined, token: string | undefined,
-  fileId: string, authorized: () => boolean,
+  fileId: string, sessionSignal: AbortSignal, authorized: () => boolean,
 ): Promise<PlaybackError | undefined> {
   if (port === undefined || token === undefined) return { status: 503, code: "media_unavailable" };
 
@@ -60,6 +60,7 @@ export async function streamRecording(
   if (request.headersDistinct.range) headers.Range = request.headersDistinct.range;
   if (request.headersDistinct["if-range"]) headers["If-Range"] = request.headersDistinct["if-range"];
   const controller = new AbortController();
+  const signal = AbortSignal.any([controller.signal, sessionSignal]);
   const cancel = () => controller.abort();
   const disconnect = () => { if (!response.writableFinished) cancel(); };
   response.once("close", disconnect);
@@ -67,7 +68,7 @@ export async function streamRecording(
   let upstream: IncomingMessage | undefined;
 
   try {
-    upstream = await openRuntime(port, `/v1/local/recordings/${fileId}/content`, controller.signal, headers);
+    upstream = await openRuntime(port, `/v1/local/recordings/${fileId}/content`, signal, headers);
     clearTimeout(timer);
     timer = setTimeout(cancel, streamBudget);
     if (upstream.statusCode !== 200 && upstream.statusCode !== 206) {
@@ -78,7 +79,7 @@ export async function streamRecording(
     if (!authorized()) return { status: 401, code: "session_required" };
     response.writeHead(upstream.statusCode, metadata);
     response.flushHeaders();
-    await pipeline(upstream, response, { signal: controller.signal });
+    await pipeline(upstream, response, { signal });
   } catch (error) {
     if (response.headersSent || response.destroyed) {
       // 头部发出后，截断只能以连接失败结束。

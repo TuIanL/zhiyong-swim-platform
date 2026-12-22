@@ -35,7 +35,7 @@ type LoginResult =
 
 export class LocalSessions {
   private readonly keyDigest: Buffer;
-  private session?: { id: string; expiresAt: number };
+  private session?: { id: string; expiresAt: number; controller: AbortController; expiration: NodeJS.Timeout };
   private failures = 0;
   private lastFailure = -Infinity;
   private blockedUntil = 0;
@@ -67,8 +67,14 @@ export class LocalSessions {
     }
 
     this.resetFailures();
+    this.logout();
     const id = randomBytes(32).toString("hex");
-    this.session = { id, expiresAt: now + sessionSeconds * 1_000 };
+    const lifetime = sessionSeconds * 1_000;
+    const expiration = setTimeout(() => {
+      if (this.session?.id === id) this.logout();
+    }, lifetime);
+    expiration.unref();
+    this.session = { id, expiresAt: now + lifetime, controller: new AbortController(), expiration };
     return { kind: "ok", id };
   }
 
@@ -76,14 +82,22 @@ export class LocalSessions {
     const session = this.session;
     if (!session) return false;
     if (this.now() >= session.expiresAt) {
-      this.session = undefined;
+      this.logout();
       return false;
     }
     return session.id === id;
   }
 
+  mediaSignal(id: string | undefined): AbortSignal | undefined {
+    return this.authorized(id) ? this.session?.controller.signal : undefined;
+  }
+
   logout(): void {
+    const session = this.session;
+    if (!session) return;
     this.session = undefined;
+    clearTimeout(session.expiration);
+    session.controller.abort();
   }
 
   private resetFailures(): void {

@@ -23,4 +23,4 @@ ES-02 把采集源录成可引用的 MP4，ES-04 提供本机录像目录和回�
 
 - 实施范围为 `apps/venue-console/` 和与首个可运行切片配套的 `deploy/venue/` 说明。模块维护独立依赖、锁文件与测试入口。
 - Venue Console 消费 Edge Runtime 现有 `/healthz`、`/readyz` 及 ES-04 `/v1/local/recordings`、`/v1/local/recordings/{file_id}/content`，按现有提供方行为实现。跨模块接口及本地权限边界在 Apply 前由相关负责人评审。
-- 评审基线为已合入 ES-04 的 `main` 提交 `b5916c624f86dfd6b7008ddf18187567ff5772c9`。任务 1.1 的三条边界已获 TG 有条件批准，1.2 可先使用 Mock。TG 原回复链接待补。 [接口与本地授权评审](interface-review.md) [ES-04 PR #17](https://github.com/TuIanL/zhiyong-swim-platform/pull/17) · [Notion ES-03](https://app.notion.com/p/ES-03-Edge-Station-41ef602574aa81679385dc114d5d6c6e)
+- 评审基线为已合入 ES-04 的 `main` 提交 `b5916c624f86dfd6b7008ddf18187567ff5772c9`。任务 1.1 的三条边界已获 TG 有条件批准，1.2 可先使用 Mock。TG 已在 PR #22 正式确认三条边界。 [正式评审](https://github.com/TuIanL/zhiyong-swim-platform/pull/22#pullrequestreview-6455708101) [接口与本地授权评审](interface-review.md) [ES-04 PR #17](https://github.com/TuIanL/zhiyong-swim-platform/pull/17) · [Notion ES-03](https://app.notion.com/p/ES-03-Edge-Station-41ef602574aa81679385dc114d5d6c6e)

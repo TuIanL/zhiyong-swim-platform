@@ -60,7 +60,7 @@ Venue Console 使用独立 TypeScript 项目，在 `apps/venue-console/` 管理�
 
 ## Risks / Trade-offs
 
-- ES-04 已合入 `main`，消费者依赖其回环契约。已对照 PR #17 合并提交中的路径、分页、鉴权与 Range 响应。Mike 已确认本地会话和权限范围。TG 有条件批准三条边界，允许 1.2 先使用 Mock。TG 原回复链接待补。 [接口与本地授权评审](interface-review.md)
+- ES-04 已合入 `main`，消费者依赖其回环契约。已对照 PR #17 合并提交中的路径、分页、鉴权与 Range 响应。Mike 已确认本地会话和权限范围。TG 有条件批准三条边界，允许 1.2 先使用 Mock。TG 已在 PR #22 正式确认三条边界。 [正式评审](https://github.com/TuIanL/zhiyong-swim-platform/pull/22#pullrequestreview-6455708101) [接口与本地授权评审](interface-review.md)
 - Runtime 未就绪与云端暂停属于不同状态。验收分别制造连接失败、未就绪及本地就绪但云同步暂停，核对控制台的状态和可用操作。
 - 浏览器随编解码能力不同，播放效果需要在目标环境实测。Debian 13 E2E 记录 Chromium 实际版本，使用 ES-02 发布的合成 H.264 MP4 验证解码和拖动。
 

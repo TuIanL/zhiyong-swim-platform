@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { createConsoleServer } from "../dist/app.js";
+import { sessionSeconds } from "../dist/session.js";
 
 const id = "12345678-1234-1234-1234-123456789abc";
 const sessionPath = "/api/v1/console/session";
@@ -25,26 +26,75 @@ async function listen(server, t) {
   return server.address().port;
 }
 
-async function fixture(t, respond) {
+async function fixture(t, respond, now) {
   const seen = [];
   const provider = createServer((req, res) => {
     seen.push({ path: req.url, authorization: req.headers.authorization, range: req.headers.range, cookie: req.headers.cookie });
     respond(req, res);
   });
   const edgePort = await listen(provider, t);
-  const origin = `http://127.0.0.1:${await listen(createConsoleServer(operator, undefined, edgePort, token), t)}`;
-  const login = await fetch(origin + sessionPath, {
-    method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ key: operator }),
-  });
-  assert.equal(login.status, 204);
-  const cookie = login.headers.get("set-cookie").split(";", 1)[0];
-  return { provider, origin, cookie, seen, read: (headers = {}, signal) => fetch(origin + content, { headers: { Cookie: cookie, ...headers }, signal }) };
+  const origin = `http://127.0.0.1:${await listen(createConsoleServer(operator, now, edgePort, token), t)}`;
+  async function login() {
+    const response = await fetch(origin + sessionPath, {
+      method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ key: operator }),
+    });
+    assert.equal(response.status, 204);
+    return response.headers.get("set-cookie").split(";", 1)[0];
+  }
+  const cookie = await login();
+  return { provider, origin, login, cookie, seen, read: (headers = {}, signal) => fetch(origin + content, { headers: { Cookie: cookie, ...headers }, signal }) };
 }
 
 function mp4(res, status, data, range, size = data.length) {
   const headers = { "Content-Type": "video/mp4", "Content-Length": size, "Accept-Ranges": "bytes" };
   if (range) headers["Content-Range"] = range;
   res.writeHead(status, headers);
+}
+
+for (const event of ["logout", "replacement", "expiration"]) {
+  test(`revokes an active media response and releases Edge on session ${event}`, { timeout: 5_000 }, async (t) => {
+    let now = 0;
+    if (event === "expiration") t.mock.timers.enable({ apis: ["setTimeout"] });
+    let upstream;
+    let closed;
+    const complete = Buffer.concat([payload, payload]);
+    const { origin, cookie, login, read, seen } = await fixture(t, (_req, res) => {
+      upstream = res;
+      closed = once(res, "close");
+      mp4(res, 200, complete);
+      res.write(payload);
+    }, () => now);
+
+    if (event === "expiration") {
+      now = sessionSeconds * 1_000 - 500;
+      t.mock.timers.tick(now);
+    }
+    const response = await read();
+    assert.equal(response.status, 200);
+    const interrupted = assert.rejects(response.arrayBuffer());
+    const released = closed;
+    const logout = (session) => fetch(origin + sessionPath, { method: "DELETE", headers: { Origin: origin, Cookie: session } });
+    let replacement;
+    if (event === "replacement") {
+      replacement = await login();
+    } else if (event === "logout") {
+      assert.equal((await logout(cookie)).status, 204);
+    } else {
+      now += 500;
+      t.mock.timers.tick(500);
+    }
+
+    await Promise.all([interrupted, released]);
+    assert.equal((await read()).status, 401);
+    assert.equal(seen.length, 1);
+    if (replacement) {
+      const current = await read({ Cookie: replacement });
+      assert.equal(current.status, 200);
+      assert.equal((await logout(cookie)).status, 401);
+      upstream.end(payload);
+      assert.deepEqual(Buffer.from(await current.arrayBuffer()), complete);
+    }
+  });
 }
 
 test("streams the full representation and single ranges through the same-origin session", async (t) => {
