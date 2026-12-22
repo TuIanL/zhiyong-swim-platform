@@ -214,3 +214,13 @@ Chromium 登录后看到两条目录记录，健康状态为本地就绪并同�
 | Edge 使用未初始化的独立数据目录 | Edge 目录返回 `503 recordings_unavailable`，控制台目录返回 `503 runtime_not_ready` 并显示未就绪，健康为 `ready=false`。 |
 
 Debian 原生台架的 `openspec validate add-edge-venue-console --strict`、`openspec validate --specs --strict` 均通过，主规格 9 项通过。两套检出保持干净。Edge 有界并发候选仍需独立 PR、TG 审核与必需 CI，合入后再组合复验。最短 Token 依赖已由 PR #23 合入。
+
+## TG 评审整改复验
+
+任务 1.1 已回填 TG 在 #22 对原候选 `b9db5db` 的三项边界确认。此次评审另要求修复会话失效后的活跃媒体流，并加上 Node 22 的控制台 CI。 [TG 正式评审](https://github.com/TuIanL/zhiyong-swim-platform/pull/22#pullrequestreview-6455708101)
+
+每个控制台会话持有独立的中止信号。退出、替换或达到 30 分钟绝对有效期会撤销对应会话，并中止该会话的上游 HTTP 请求及活跃下游媒体响应。绝对有效期由服务端定时触发。退出前的 Cookie 继续由既有只读权限校验拒绝。仓库工作流增加独立的 Venue Console Node 22 作业，执行锁定安装、lint、类型检查、构建、模块测试和 HTTP E2E。
+
+在干净的 Debian 13.8 WSL 检出，基于 `main@9cce1fd` 验证候选 `a554b834689712434e82fc546438b9e01689a3f7`，控制台树 `b5259057c8444375bfff12e2d9bcaaf6504158a2`。Node.js 22.24.0、npm 10.9.9。执行 `npm ci`、`npm run lint`、`npm run typecheck`、`npm run build`、`npm test` 和 `npm run test:e2e`，33 项模块测试和 1 项 HTTP E2E 通过。新增三条回归覆盖退出、替换和无后续请求时的绝对到期，均观察到旧响应截断、上游连接关闭和旧 Cookie 被拒绝。会话替换用例还确认，旧 Cookie 请求退出时，新会话的流继续完整传输。绝对到期用例使用受控时钟，媒体上游为独立回环夹具。
+
+真实 Runtime 组合验收待 Edge PR #26 合入后在 Debian 新 `main` 上进行，覆盖连续 Range、Chromium 暂停超过 12 秒后恢复及定位。会话整改和共享 CI 需 TG 对本轮提交复审。
