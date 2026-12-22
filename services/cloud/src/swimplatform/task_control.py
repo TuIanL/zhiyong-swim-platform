@@ -9,7 +9,7 @@ from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from .api import Current, DB, as_utc, fail, site_access
@@ -17,8 +17,10 @@ from .edge_registry import (
     get_edge_identity_unlocked, idempotency_key_digest, lock_edge_identity, server_now,
 )
 from .media import P, lock_session
+from .media_access import session_read_predicate
 from .models import (
-    AuthSession, CommandStream, ControlReceipt, EdgeNode, TaskCommand, TenantMembership, TrainingTask, User, uid,
+    AssignmentStream, AuthSession, CommandStream, ControlReceipt, EdgeNode, TaskCommand,
+    SyncInbox, TenantMembership, TrainingSession, TrainingTask, User, uid,
 )
 
 MAX = 2**53 - 1
@@ -48,7 +50,18 @@ class SyncRoute(APIRoute):
         async def validate(request):
             try:
                 if request.method == "POST":
-                    json.loads(await request.body(), object_pairs_hook=unique_keys)
+                    if self.path.endswith("/events"):
+                        # 在 FastAPI 读取 Body 前限定实际字节，含 chunked 与空白。
+                        raw = bytearray()
+                        async for chunk in request.stream():
+                            if len(raw) + len(chunk) > 8192:
+                                fail(413, "event_too_large", "事件超过 8192 字节")
+                            raw.extend(chunk)
+                        request._body = bytes(raw)
+                    try:
+                        json.loads((await request.body()).decode("utf-8"), object_pairs_hook=unique_keys)
+                    except (ValueError, RecursionError):
+                        invalid()
                 if len(request.headers.getlist("idempotency-key")) > 1:
                     invalid()
                 allowed = {field.alias for field in self.dependant.query_params}
@@ -349,6 +362,63 @@ def reconcile(request: Request, db: DB, assignment_id: UUID | None = None, autho
     task = required(db, select(TrainingTask).filter_by(
         tenant_id=node.tenant_id, site_id=node.site_id, edge_node_id=node.id, assignment_id=str(assignment_id),
     ))
-    return AssignmentView(**view, assignment_id=assignment_id, next_edge_seq=1,
+    position = db.get(AssignmentStream, task.assignment_id)
+    return AssignmentView(**view, assignment_id=assignment_id, next_edge_seq=position.next_edge_seq if position else 1,
                           projection_revision=task.projection_revision,
                           task_version=task.task_version, status=task.status)
+
+
+class CaptureView(BaseModel):
+    capture_id: UUID
+    device_id: UUID
+    captured_at_utc: str | None = None
+    device_observed_at_raw: str | None = None
+
+
+class SessionTaskView(BaseModel):
+    task_id: UUID
+    assignment_id: UUID
+    edge_node_id: UUID
+    status: str
+    task_version: int
+    projection_revision: int
+    terminal_at: datetime | None = None
+    conflict_count: int
+    captures: list[CaptureView]
+
+
+@router.get(P + "/training-sessions/{session_id}/training-task", response_model=SessionTaskView,
+            response_model_exclude_none=True)
+def session_task(tenant_id: UUID, site_id: UUID, session_id: UUID, request: Request, user: Current, db: DB):
+    site_access(db, tenant_id, site_id, user)
+    member = db.get(TenantMembership, (str(tenant_id), user.id))
+    readable = session_read_predicate(user, member, server_now(request))
+    # 单条无锁查询取得一致快照，冲突只计数，终态取云端提交事实的时间。
+    task = TrainingTask
+    inbox = SyncInbox
+    conflicts = select(func.count()).select_from(inbox).where(
+        inbox.assignment_id == task.assignment_id, inbox.disposition == "conflict_recorded",
+    ).correlate(task).scalar_subquery()
+    finished = select(inbox.received_at).where(
+        inbox.assignment_id == task.assignment_id, inbox.kind == "training_task.finished",
+        inbox.disposition == "applied",
+    ).correlate(task).scalar_subquery()
+    rows = db.execute(select(task, conflicts, finished, TaskCommand.envelope,
+                             inbox.capture_id, inbox.device_id, inbox.captured_at_utc, inbox.device_observed_at_raw)
+                      .join(TrainingSession, TrainingSession.id == task.session_id)
+                      .outerjoin(TaskCommand, (TaskCommand.task_id == task.id) & (TaskCommand.version == 2))
+                      .outerjoin(inbox, (inbox.assignment_id == task.assignment_id)
+                                 & (inbox.kind == "capture.recorded") & (inbox.disposition == "applied"))
+                      .where(readable, task.tenant_id == str(tenant_id), task.site_id == str(site_id),
+                             task.session_id == str(session_id)).order_by(inbox.sequence)).all()
+    if not rows:
+        fail(404, "not_found", "尚无任务")
+    current, total, end, command = rows[0][:4]
+    return SessionTaskView(task_id=current.id, assignment_id=current.assignment_id,
+                           edge_node_id=current.edge_node_id, status=current.status,
+                           task_version=current.task_version, projection_revision=current.projection_revision,
+                           terminal_at=command["occurred_at"] if command else as_utc(end), conflict_count=total,
+                           captures=[CaptureView(capture_id=row.capture_id, device_id=row.device_id,
+                                                 captured_at_utc=row.captured_at_utc,
+                                                 device_observed_at_raw=row.device_observed_at_raw)
+                                     for row in rows if row.capture_id])

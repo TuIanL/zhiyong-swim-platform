@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from swimplatform.models import MediaSyncRequest, UploadSession, VideoAsset
 from test_media_edge_intent import (
     SHA,
-    activate_node,
+    activate_node, admit_capture,
     build,
     edge_intent,
     make_device,
@@ -50,7 +50,8 @@ def test_manager_creates_request_without_fingerprint_and_24h_deadline(client, ap
     org, node, token, device, session = scope(client, seeded_account)
     moment = datetime(2026, 12, 11, 8, 0, tzinfo=UTC)
     freeze(app, moment)
-    created = client.post(requests_url(org, session), headers=org["oh"], json=body(node, device))
+    capture = admit_capture(client, org["base"], session["id"], node["id"], device["id"])
+    created = client.post(requests_url(org, session), headers=org["oh"], json=body(node, device, capture_id=capture))
     assert created.status_code == 201, created.text
     data = created.json()
     assert data["status"] == "requested" and data["terminal_at"] is None
@@ -71,7 +72,8 @@ def test_manager_creates_request_without_fingerprint_and_24h_deadline(client, ap
 def test_only_session_managers_can_request(client, app, seeded_account):
     org, node, token, device, session = scope(client, seeded_account)
     # 会话创建教练具 S-manage。
-    coach = client.post(requests_url(org, session), headers=org["ch"], json=body(node, device))
+    capture = admit_capture(client, org["base"], session["id"], node["id"], device["id"])
+    coach = client.post(requests_url(org, session), headers=org["ch"], json=body(node, device, capture_id=capture))
     assert coach.status_code == 201, coach.text
 
     reader, rh = seeded_account("reader")
@@ -81,7 +83,7 @@ def test_only_session_managers_can_request(client, app, seeded_account):
     granted = client.put(org["base"] + f"/training-sessions/{session['id']}/read-grants/{reader['id']}",
                          headers=org["oh"], json={})
     assert granted.status_code == 204, granted.text
-    denied = client.post(requests_url(org, session), headers=rh, json=body(node, device))
+    denied = client.post(requests_url(org, session), headers=rh, json=body(node, device, capture_id=capture))
     assert denied.status_code == 403
     assert client.post(requests_url(org, session), json=body(node, device)).status_code == 401
     node_token = client.post(requests_url(org, session), headers={"Authorization": f"Bearer {token}"},
@@ -96,11 +98,12 @@ def test_request_rejects_invalid_purpose_and_foreign_target(client, app, seeded_
                        json=body(node, device, purpose="share_public")).status_code == 422
     other_node, _ = activate_node(client, org["oh"], org["base"], name="N2", key="node-key-2")
     other_device = make_device(client, org["oh"], org["base"], other_node["id"], name="CAM2", key="device-key-2")
+    capture = admit_capture(client, org["base"], session["id"], node["id"], device["id"])
     mismatched = client.post(requests_url(org, session), headers=org["oh"],
                              json=body(node, other_device))
     assert mismatched.status_code == 404
     client.patch(org["base"] + f"/devices/{device['id']}", headers=org["oh"], json={"status": "disabled"})
-    disabled = client.post(requests_url(org, session), headers=org["oh"], json=body(node, device))
+    disabled = client.post(requests_url(org, session), headers=org["oh"], json=body(node, device, capture_id=capture))
     assert disabled.status_code == 409
     client.patch(org["base"] + f"/training-sessions/{session['id']}", headers=org["oh"], json={"status": "cancelled"})
     assert count(app, MediaSyncRequest) == 0
@@ -261,9 +264,16 @@ def test_downgrade_refuses_while_sync_requests_exist(client, app, seeded_account
     from test_media_migration_guards import alembic_config
 
     org, node, token, device, session = scope(client, seeded_account)
-    sync_request(client, org["oh"], org["base"], session["id"], node["id"], device["id"])
+    # 旧版 0005 的请求没有 Inbox。单独构造迁移守卫实验，避免先触发 0007。
     url = str(app.state.engine.url)
     app.state.engine.dispose()
+    command.downgrade(alembic_config(url), "20261211_0005")
+    now = datetime.now(UTC)
+    with app.state.sessions.begin() as db:
+        db.add(MediaSyncRequest(tenant_id=org["tenant"]["id"], site_id=org["site"]["id"],
+                                session_id=session["id"], requested_by_user_id=org["owner"]["id"],
+                                created_at=now, expires_at=now + timedelta(hours=24),
+                                status="requested", **body(node, device)))
     with pytest.raises(Exception) as failure:
         command.downgrade(alembic_config(url), "20261114_0004")
     assert "拒绝降级" in str(failure.value) and "media_sync_requests=1" in str(failure.value)
@@ -331,7 +341,8 @@ def test_cancelled_session_rejects_new_sync_intent(client, app, seeded_account):
     blocked = edge_intent(client, token, session["id"], device["id"], key="edge-cancelled-1", sync=request)
     assert blocked.status_code == 409
     assert count(app, UploadSession) == 0
-    refused = client.post(requests_url(org, session), headers=org["oh"], json=body(node, device))
+    refused = client.post(requests_url(org, session), headers=org["oh"],
+                          json=body(node, device, capture_id=request["capture_id"]))
     assert refused.status_code == 409
 
 

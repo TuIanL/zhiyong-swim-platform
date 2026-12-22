@@ -47,6 +47,7 @@ def pytest_addoption(parser):
 
 
 def pytest_configure(config):
+    config.addinivalue_line("markers", "with_media: 通过正式 API 准备已接纳的媒体请求")
     config.addinivalue_line(
         "markers", "sqlite: 只在 SQLite 后端运行的用例"
     )

@@ -90,9 +90,9 @@ Cloud Edge Registry 的11个用户管理操作和1个Edge heartbeat已实施，�
 ### 3.1 按需同步请求门槛
 
 - 原片默认留在场馆。只有具 S-manage 的云端用户为具体 Session、目标 Node/Device 与 `capture_id` 建立的有效请求，才能让目标节点创建 Edge 上传意图；无请求、请求不存在或越域（404）、过期/撤回（409 `sync_request_inactive`）、采集或设备不符（409 `sync_request_mismatch`）一律拒绝，且不新增 Asset、UploadSession 或签名。
-- 请求创建时不提交指纹；目标 Edge 首次创建意图时声明 SHA-256 与大小，Cloud 在同一事务锁定。之后的重放、补签、确认、Complete 与 worker 最终提交都复核请求状态、截止和锁定值；可信指纹仍由 M3 整对象校验得出，校验成功时请求与 `completed/ready` 同事务进入 `fulfilled`。
+- 创建请求必须匹配同 Tenant、Site、Session、Node、Device 和 `capture_id` 的正常采集投影及 applied 收据，并复核有效来源。请求创建时不提交指纹；目标 Edge 首次创建意图时声明 SHA-256 与大小，Cloud 在同一事务锁定。之后的重放、补签、确认、Complete 与 worker 最终提交都复核请求状态、截止和锁定值；可信指纹仍由 M3 整对象校验得出，校验成功时请求与 `completed/ready` 同事务进入 `fulfilled`。
 - 同一采集同时只允许一个未终结传输（409 `capture_upload_in_progress`）；同采集、同来源、同作用域已有 ready Asset 时，新请求直接以该 Asset 履约（不新开上传，不转移原上传操作权）。
-- 请求、用途和履约都不授予读取权；播放/下载仍按 A-read 签发。`capture_id` 目前是请求方声明的不透明标识，“请求时核对采集事实存在”登记为 `MOCK(AG-M10)`，待 M4.3 Cloud Inbox 接纳 `capture.recorded` 后替换。
+- 请求、用途和履约都不授予读取权；播放/下载仍按 A-read 签发。AG-M10 已替换。单独取消任务后补投的采集仅得 `conflict_recorded`，不能发起按需同步。取消前正常接纳的采集仍按现行授权检查，既有请求不回填。
 - 分片 URL 有效期同时受请求截止约束；请求截止不因读取、重试、心跳或同步 ACK 续期。
 
 ## 4. 请求与响应字段
@@ -169,6 +169,7 @@ asset_id 标识一次独立的采集、导入或派生记录。只有被证明�
 | --- | --- | --- |
 | 401 | unauthorized / edge_unauthorized | 用户身份或 Edge Credential 无效/过期；Edge 与 User 身份不互换 |
 | 403 | forbidden | 已确认机构成员但不具备管理、授权授予或操作权限 |
+| 404 | capture_not_found | 创建媒体同步请求时采集缺失、越域、来源不符或仅有冲突收据 |
 | 404 | tenant_not_found / site_not_found / training_session_not_found / video_asset_not_found / upload_session_not_found / sync_request_not_found / device_not_found | 非成员、资源跨机构/场馆或调用者无资源读取路径；避免泄露资源存在性 |
 | 409 | state_conflict / idempotency_conflict / upload_not_completable / part_not_confirmed / part_conflict / transfer_policy_conflict / asset_not_ready / sync_request_inactive / sync_request_mismatch / sync_request_fulfilled / capture_upload_in_progress | 状态冲突、同键异参、终态上传、缺片/回执不一致、历史意图超出新物理传输策略、Asset尚未ready |
 | 422 | validation_error | 请求字段/组合/枚举无效或缺少必要字段；SessionPatch 为空或无可写字段 |
