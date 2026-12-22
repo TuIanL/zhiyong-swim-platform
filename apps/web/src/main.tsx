@@ -16,7 +16,7 @@ function App() {
   const [sessionId, setSessionId] = useState('s4');
   const go = useCallback((id: string | null) => { setOpen(id); scrollTo(0, 0); }, []);
   const swap = useCallback((r: Role) => { setRole(r); setOpen(null); scrollTo(0, 0); }, []);
-  if (open) return <ReportPage key={open} taskId={open} role={role} back={() => go(null)} />;
+  if (open) return <ReportPage key={open} taskId={open} role={role} back={() => go(null)} open={go} />;
   return role === 'coach'
     ? <CoachPool sessionId={sessionId} pick={setSessionId} open={go} swap={swap} />
     : <AthleteLog open={go} swap={swap} />;

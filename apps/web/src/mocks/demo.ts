@@ -23,10 +23,14 @@ export interface PoolSession {
   day: string;
   time: string;
   daysAgo: number;
+  /** 课次序号，只用于生成演示数值 */
+  k: number;
   lanes: Lane[];
 }
 
-const NAMES: Record<string, string> = { a1: '林知夏', a2: '周屿', a3: '沈嘉禾', a4: '何亦舟', a5: '许漫', a6: '唐一诺' };
+const NAMES: Record<string, string> = Object.fromEntries(
+  ['林知夏', '周屿', '沈嘉禾', '何亦舟', '许漫', '唐一诺', '顾南星', '陆柏川', '苏晚晴', '陈沐阳', '江予安', '宋时雨', '韩牧野', '叶青禾', '程一帆', '谢安澜', '孟知行', '白露', '方屹', '罗小满']
+    .map((n, i) => [`a${i + 1}`, n]));
 const SITE = '东区游泳馆';
 
 const ok = (metric_key: string, display_name: string, unit: string, unit_display: string, value: number): ReportData['metrics'][number] =>
@@ -58,8 +62,11 @@ export function makeReport(taskId: string, s: { id: string; title: string; day: 
       no('freestyle.stroke_length', '划幅', 'm', 'uncalibrated', '泳道还没标定'),
     ],
     diagnostics: [
-      diag('freestyle.left_elbow_low', 'major', 0.82, 'needs_review', '左臂抱水时，肘部掉下去了',
-        `左肘平均 ${v.le}°，比右肘小 ${v.re - v.le}°。前臂没有立起来，抱到的水偏少。`, ['e1', 'e2']),
+      v.re - v.le >= 12
+        ? diag('freestyle.left_elbow_low', 'major', 0.82, 'needs_review', '左臂抱水时，肘部掉下去了',
+          `左肘平均 ${v.le}°，比右肘小 ${v.re - v.le}°。前臂没有立起来，抱到的水偏少。`, ['e1', 'e2'])
+        : diag('freestyle.kick_wide', 'major', 0.78, 'needs_review', '打腿幅度偏大，腿在往下沉',
+          `两臂比较对称，左右肘只差 ${Math.abs(v.re - v.le)}°。先把打腿收小，让脚跟贴近水面。`, ['e1', 'e2']),
       diag('freestyle.entry_cross', 'minor', 0.74, 'auto_confirmed', '右手入水点偏向身体中线',
         '入水位置越过了肩膀的延长线，身体容易跟着左右摆。', ['e3']),
       diag('freestyle.visibility', 'info', 0.91, 'needs_review', '右膝有一段看不清',
@@ -76,33 +83,35 @@ export function makeReport(taskId: string, s: { id: string; title: string; day: 
   };
 }
 
-type Seed = [athlete: string, state: TaskState, fraction: number, pub?: PublicationState];
-function session(id: string, title: string, day: string, time: string, daysAgo: number, k: number, seeds: Seed[]): PoolSession {
+type Seed = [state: TaskState, fraction: number, pub?: PublicationState];
+export const LANES = 6;
+/** 演示数值：由学员序号和课次推出，保证每次打开都一样 */
+export const valuesFor = (i: number, k: number) => ({
+  rate: 38 + ((i * 7 + 4) % 13) - k * 2, le: 104 + ((i * 11) % 17) - k * 2, re: 121 + ((i * 5) % 7) - k, lk: 146 + ((i * 3) % 14),
+});
+
+function session(id: string, title: string, day: string, time: string, daysAgo: number, k: number, count: number, special: Record<number, Seed>): PoolSession {
   const s = { id, title, day, time };
   return {
-    ...s, daysAgo,
-    lanes: seeds.map(([a, state, fraction, pub], i) => ({
-      lane: i + 1, athleteId: a, name: NAMES[a], taskId: `${id}-${a}`, state, fraction,
-      error: state === 'failed' ? { code: 'input_unavailable', message: '主机上没找到这段录像' } : undefined,
-      report: state === 'succeeded' ? makeReport(`${id}-${a}`, s, a, pub ?? 'pending_review', valuesFor(i, k)) : undefined,
-    })),
+    ...s, daysAgo, k,
+    lanes: Array.from({ length: count }, (_, i): Lane => {
+      const a = `a${i + 1}`, taskId = `${id}-${a}`;
+      const [state, fraction, pub] = special[i + 1] ?? ['succeeded', 1, 'published'];
+      return {
+        lane: (i % LANES) + 1, athleteId: a, name: NAMES[a], taskId, state, fraction,
+        error: state === 'failed' ? { code: 'input_unavailable', message: '主机上没找到这段录像' } : undefined,
+        report: state === 'succeeded' ? makeReport(taskId, s, a, pub ?? 'pending_review', valuesFor(i, k)) : undefined,
+      };
+    }),
   };
 }
-export const valuesFor = (i: number, k: number) => ({ rate: 42 - k * 2 + ((i * 3) % 7), le: 104 - k * 3 + ((i * 5) % 11), re: 121 - k + ((i * 4) % 9), lk: 152 + ((i * 3) % 8) });
 
 export const seedSessions = (): PoolSession[] => [
-  session('s4', '自由泳抱水专项', '12 月 22 日 周二', '19:00', 0, 0, [
-    ['a1', 'succeeded', 1], ['a2', 'running', 0.58], ['a3', 'succeeded', 1, 'published'],
-    ['a4', 'running', 0.27], ['a5', 'failed', 0.12], ['a6', 'queued', 0],
-  ]),
-  session('s3', '有氧耐力', '12 月 19 日 周六', '09:30', 3, 1, [
-    ['a1', 'succeeded', 1, 'published'], ['a2', 'succeeded', 1, 'published'], ['a3', 'succeeded', 1], ['a5', 'succeeded', 1, 'published'],
-  ]),
-  session('s2', '打腿与身体位置', '12 月 15 日 周二', '19:00', 7, 2, [
-    ['a1', 'failed', 0.3], ['a2', 'succeeded', 1, 'published'], ['a3', 'succeeded', 1, 'published'], ['a4', 'succeeded', 1, 'published'], ['a6', 'succeeded', 1, 'published'],
-  ]),
-  session('s1', '技术摸底', '12 月 8 日 周二', '19:00', 14, 3, [
-    ['a1', 'succeeded', 1, 'published'], ['a2', 'succeeded', 1, 'published'], ['a3', 'succeeded', 1, 'published'],
-    ['a4', 'succeeded', 1, 'published'], ['a5', 'succeeded', 1, 'published'], ['a6', 'succeeded', 1, 'published'],
-  ]),
+  session('s4', '自由泳抱水专项', '12 月 22 日 周二', '19:00', 0, 0, 20, {
+    1: ['succeeded', 1], 2: ['running', 0.58], 4: ['running', 0.3], 5: ['failed', 0], 6: ['queued', 0], 8: ['succeeded', 1],
+    9: ['succeeded', 1], 12: ['queued', 0], 13: ['queued', 0], 15: ['succeeded', 1], 16: ['succeeded', 1],
+  }),
+  session('s3', '有氧耐力', '12 月 19 日 周六', '09:30', 3, 1, 12, { 3: ['succeeded', 1], 7: ['succeeded', 1] }),
+  session('s2', '打腿与身体位置', '12 月 15 日 周二', '19:00', 7, 2, 8, { 1: ['failed', 0] }),
+  session('s1', '技术摸底', '12 月 8 日 周二', '19:00', 14, 3, 20, {}),
 ];

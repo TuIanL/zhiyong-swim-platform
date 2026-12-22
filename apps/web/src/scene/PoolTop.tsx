@@ -1,30 +1,32 @@
 import { useRef } from 'react';
-import { TOP } from './glsl';
-import { JOINTS, swimmer } from './rig';
+import { MAX_CAPS, TOP } from './glsl';
 import { useScene } from './useScene';
 
-export interface Swimmer { key: string; x: number; swimming: boolean; present: boolean; hot: boolean; }
+/** x、y 为泳帽中心的 CSS 像素位置 */
+export interface CapSpot { key: string; x: number; y: number; wake: boolean; }
 const LW = 1.42;
 
-/** 俯视泳池。x 是 0–1 的进度，两端各留出 padL / padR 像素。 */
-export function PoolTop({ lanes, padL, padR }: { lanes: Swimmer[]; padL: number; padR: number }) {
-  const joints = useRef(new Float32Array(6 * JOINTS * 3));
-  const info = useRef(new Float32Array(24));
-  const eased = useRef(new Map<string, number>());
-  const ref = useScene(TOP, ({ gl, u, scale, width, height, time, dt }) => {
-    const unit = height / lanes.length;
-    lanes.forEach((l, i) => {
-      const goal = padL + l.x * Math.max(width - padL - padR, 0);
-      const was = eased.current.get(l.key) ?? goal;
-      const px = was + (goal - was) * Math.min(1, dt * 2.5);
-      eased.current.set(l.key, px);
-      const x = (px / unit) * LW;
-      swimmer(l.swimming ? time * 0.62 + i * 0.37 : 0.93 + i * 0.03, joints.current, i * JOINTS * 3, x, (i + 0.5) * LW);
-      info.current.set([x, l.present ? 1 : 0, l.swimming ? 1 : 0, l.hot ? 1 : 0], i * 4);
+/** 俯视泳池：只画水、泳道绳和尾流；泳帽本身是页面元素，由 place 每帧摆放。 */
+export function PoolTop({ caps, lanes, radius, place }: { caps: CapSpot[]; lanes: number; radius: number; place: (key: string, x: number, y: number) => void }) {
+  const at = useRef(new Map<string, { x: number; y: number }>());
+  const data = useRef(new Float32Array(MAX_CAPS * 4));
+  const ref = useScene(TOP, ({ gl, u, scale, height, time, dt }) => {
+    const unit = height / lanes, k = LW / unit;
+    const ease = dt ? Math.min(1, dt * 3.2) : 1;
+    caps.slice(0, MAX_CAPS).forEach((c, i) => {
+      const p = at.current.get(c.key) ?? { x: c.x, y: c.y };
+      const vx = (c.x - p.x) * ease;
+      p.x += vx; p.y += (c.y - p.y) * ease;
+      at.current.set(c.key, p);
+      const bob = Math.sin(time * 1.3 + i * 1.9) * 2;
+      place(c.key, p.x, p.y + bob);
+      // 换位置时也带出尾流
+      const wake = Math.max(c.wake ? 1 : 0, Math.min(1, (vx / Math.max(dt, 0.001)) / 130));
+      data.current.set([p.x * k, (p.y + bob) * k, wake, radius * k], i * 4);
     });
-    gl.uniform3fv(u('uJ[0]'), joints.current);
-    gl.uniform4fv(u('uL[0]'), info.current);
-    gl.uniform1i(u('uN'), lanes.length);
+    gl.uniform4fv(u('uS[0]'), data.current);
+    gl.uniform1i(u('uC'), Math.min(caps.length, MAX_CAPS));
+    gl.uniform1i(u('uN'), lanes);
     gl.uniform1f(u('uUnit'), unit * scale);
   });
   return <canvas ref={ref} className="scene" aria-hidden="true" />;

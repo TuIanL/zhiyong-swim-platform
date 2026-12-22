@@ -24,7 +24,7 @@ export function AthleteLog({ open, swap }: { open: (task: string) => void; swap:
   return (
     <main className="log">
       <section className="split short">
-        <SplitView motion={motion} line={0.56} span={2.9} deep={0.6} />
+        <SplitView cap={mine[0]?.name[0] ?? ''} motion={motion} line={0.56} span={2.9} deep={0.6} />
         <div className="above">
           <div className="bar"><Mark /><RoleSwitch role="athlete" swap={swap} /></div>
           <h1>{mine[0]?.name}</h1>
@@ -45,6 +45,7 @@ export function AthleteLog({ open, swap }: { open: (task: string) => void; swap:
               {report ? (
                 <button type="button" onClick={() => open(report.binding.analysis_task_id)}>
                   <strong>{s.title}</strong><span>{s.day}，划频 {rate} 次/分</span>
+                  <span className="tip">{report.diagnostics[0]?.title}</span>
                   <b>看报告<Arrow /></b>
                 </button>
               ) : <div><strong>{s.title}</strong><span>{s.day}，暂无报告</span></div>}

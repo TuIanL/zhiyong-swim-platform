@@ -101,7 +101,7 @@ export function swimmer(phase: number, out = new Float32Array(JOINTS * 3), at = 
 
 /** 右臂所处阶段 */
 export const PHASES = [
-  { name: '入水前伸', from: 0 },
+  { name: '入水', from: 0 },
   { name: '抱水', from: 0.2 },
   { name: '推水', from: 0.4 },
   { name: '出水移臂', from: 0.62 },

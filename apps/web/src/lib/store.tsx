@@ -25,7 +25,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (l.state !== 'running') return l;
         const fraction = l.fraction + 0.006;
         return fraction < 1 ? { ...l, fraction }
-          : { ...l, fraction: 1, state: 'succeeded', report: makeReport(l.taskId, s, l.athleteId, 'pending_review', valuesFor(l.lane - 1, 0)) };
+          : { ...l, fraction: 1, state: 'succeeded', report: makeReport(l.taskId, s, l.athleteId, 'pending_review', valuesFor(Number(l.athleteId.slice(1)) - 1, s.k)) };
       });
     }), 500);
     return () => clearInterval(id);
@@ -39,6 +39,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       l.taskId === taskId ? { ...l, state: 'queued', fraction: 0, error: undefined } : l)),
   }), [sessions]);
   return <Ctx value={value}>{children}</Ctx>;
+}
+export const value = (l: Lane | undefined, key: string) => l?.report?.metrics.find((m) => m.metric_key === key && m.availability === 'available')?.value;
+export const elbowGap = (l: Lane | undefined) => {
+  const a = value(l, 'freestyle.left_elbow_mean'), b = value(l, 'freestyle.right_elbow_mean');
+  return a === undefined || b === undefined ? undefined : Math.abs(a - b);
+};
+/** 同一学员上一次有报告的课；学员端只算已发布的 */
+export function previous(all: PoolSession[], taskId: string, publishedOnly: boolean) {
+  const at = all.findIndex((s) => s.lanes.some((l) => l.taskId === taskId));
+  const who = all[at]?.lanes.find((l) => l.taskId === taskId)?.athleteId;
+  return all.slice(at + 1).flatMap((s) => s.lanes).find((l) => l.athleteId === who && l.report && (!publishedOnly || l.report.publication.state === 'published'));
 }
 export function useStore() {
   const s = useContext(Ctx);
