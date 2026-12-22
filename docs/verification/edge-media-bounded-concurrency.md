@@ -34,3 +34,17 @@ openspec validate --specs --strict
 | 服务关闭 | `0.327` 秒完成退出，监听端口关闭、进程销毁，原录像与账本仍可读取。 |
 
 并发与资源释放用例 3 项通过，其余 3 项因本轮选择条件未运行。ES-04 变更及 9 项主规格 strict 校验通过。两个媒体槽位和线程关闭路径的实现与全量回归使用同一 Edge 模块树，发布提交附加这份验收记录。
+
+## TG 评审整改复验
+
+基于 `main@9cce1fd95b9c5e149f3e903c431c4ab179148346` 的整改候选 `174b7947321d80e3b3c9e8cde2e4d16ef8764d71`，Edge 树 `35f126caa97d8784732bcb11deedbfde5540f464`。协调线程在报告故障后维持 Runtime 的上下文，待 HTTP 请求结束再按异常退出，保留 `clean=0`。账本失效时立即停止 detached worker，已打开请求的数据库及文件描述符仍可安全回收。正常停服保留 `clean=1`。 [TG 评审](https://github.com/TuIanL/zhiyong-swim-platform/pull/26#pullrequestreview-6455864619)
+
+在既有 Debian 13.8 amd64 QEMU 台架的 ext4 中干净检出，Python 3.13.5、FFmpeg 7.1.6。从候选源码安装到独立目录并核对导入来源和 `pip check`。运行 `python -m pytest -q -s -ra -p no:cacheprovider`，覆盖 `test_media_playback.py`、`test_media_http.py`、`test_media_verification.py`，**26 项通过**。OpenSpec ES-04 变更及 9 项主规格 strict 通过，检出保持干净。
+
+| 场景 | 实测 |
+| --- | --- |
+| 协调线程注入 SQLite `OperationalError`、`ValueError` 后 SIGTERM | 两种故障均先返回未就绪，再在停服后保持 `clean=0`。正常 SIGTERM 后为 `clean=1`。 |
+| 活跃媒体请求期间注入 `db.invalid` | 在停服前观察到 detached worker 停止。活动流的媒体和账本 FD 在清理前可用，随后按原顺序释放。新目录请求返回 `503`，停服后 `clean=0`。 |
+| 真实两路慢流占满媒体槽位 | 健康及就绪检查最慢 `0.009` 秒，超限 `0.008` 秒返回 `503 media_busy`，断开 `0.014` 秒释放请求线程和文件引用，停服 `0.327` 秒完成进程退出。 |
+
+上述回归覆盖本次 Edge 变更。真实 Chromium 组合回放仍按评审约定在 #26 合入后从最新 `main` 复验。
