@@ -1,58 +1,45 @@
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { useRef } from 'react';
-import type { Role } from '../main';
-import { useStore } from '../lib/store';
-import { ME } from '../mocks/demo';
-import { SplitView, type Motion } from '../scene/SplitView';
-import { Mark, RoleSwitch } from './Brand';
-import { Arrow } from './CoachPool';
+import { Link } from 'react-router';
+import { api } from '@/api';
+import { Account } from '@/app/App';
+import { useAuth } from '@/app/auth';
+import { num, startOf } from '@/app/data';
+import { formatDateTime, formatRelative } from '@/lib/time';
+import { SplitView, type Motion } from '@/scene/SplitView';
+import { Arrow, Empty, Failed, Loading, Mark } from '@/ui/bits';
 
-const ago = (d: number) => (d === 0 ? '今天' : `${d} 天前`);
+export const useMyRecords = () => useQuery({ queryKey: ['me', 'records'], queryFn: () => api.listMyTrainingRecords() });
+export const myReport = (id: string) => ({ queryKey: ['me', 'report', id], queryFn: () => api.getMyReport(id) });
 
-export function AthleteLog({ open, swap }: { open: (task: string) => void; swap: (r: Role) => void }) {
-  const { sessions } = useStore();
+export function AthleteLog() {
+  const name = useAuth().session?.user.display_name ?? '';
   const motion = useRef<Motion>({ phase: 0.3, playing: true, goal: null });
-  const mine = sessions.flatMap((s) => {
-    const l = s.lanes.find((x) => x.athleteId === ME);
-    if (!l) return [];
-    const report = l.report?.publication.state === 'published' ? l.report : undefined;
-    return [{ s, name: l.name, report, rate: report?.metrics.find((m) => m.metric_key === 'freestyle.cycle_rate')?.value }];
-  });
-  const withRate = mine.filter((m) => m.rate !== undefined);
-  const latest = withRate[0], first = withRate.at(-1);
+  const records = useMyRecords();
+  const reports = useQueries({ queries: (records.data ?? []).map((r) => ({ ...myReport(r.reports[0]?.analysis_task_id ?? ''), enabled: r.reports.length > 0 })) });
+  const rate = (i: number) => num(reports[i]?.data, 'freestyle.cycle_rate');
+  const known = (records.data ?? []).map((r, i) => ({ r, rate: rate(i) })).filter((x) => x.rate !== undefined);
+  const latest = known[0], first = known.at(-1);
   const diff = latest && first ? (latest.rate ?? 0) - (first.rate ?? 0) : 0;
-
   return (
     <main className="log">
       <section className="split short">
-        <SplitView cap={mine[0]?.name[0] ?? ''} motion={motion} line={0.56} span={2.9} deep={0.6} />
-        <div className="above">
-          <div className="bar"><Mark /><RoleSwitch role="athlete" swap={swap} /></div>
-          <h1>{mine[0]?.name}</h1>
-        </div>
+        <SplitView cap={name[0] ?? ''} motion={motion} line={0.56} span={2.9} deep={0.6} />
+        <div className="above"><div className="bar"><Mark /><Account role="学员" /></div><h1>{name}</h1></div>
       </section>
       <section className="descent">
-        {latest && (
-          <div className="now">
-            <p>最近一次划频</p>
-            <strong>{latest.rate}</strong><em>次/分</em>
-            {diff !== 0 && <p className="diff">比两周前{diff > 0 ? '快' : '慢'} {Math.abs(diff)} 次</p>}
-          </div>
-        )}
-        <ol className="rope">
-          {mine.map(({ s, report, rate }) => (
-            <li key={s.id} className={report ? '' : 'none'}>
-              <time>{ago(s.daysAgo)}</time>
-              {report ? (
-                <button type="button" onClick={() => open(report.binding.analysis_task_id)}>
-                  <strong>{s.title}</strong><span>{s.day}，划频 {rate} 次/分</span>
-                  <span className="tip">{report.diagnostics[0]?.title}</span>
-                  <b>看报告<Arrow /></b>
-                </button>
-              ) : <div><strong>{s.title}</strong><span>{s.day}，暂无报告</span></div>}
-            </li>
-          ))}
-        </ol>
-        <p className="note">越往下，训练越早。设计样稿，数据为演示。</p>
+        {records.error ? <Failed error={records.error} retry={() => void records.refetch()} /> : !records.data ? <Loading text="正在翻你的训练记录" /> : !records.data.length ? <Empty title="上完第一节课，这里就会有记录" /> : <>
+          <div className="now">{latest && <><p>最近一次划频</p><strong>{latest.rate}</strong><em>次/分</em>{diff !== 0 && first && <p className="diff">比{formatRelative(startOf(first.r.session)).replace('前', '前那次')}{diff > 0 ? '快' : '慢'} {Math.abs(diff)} 次</p>}</>}</div>
+          <ol className="rope">{records.data.map((r, i) => {
+            const id = r.reports[0]?.analysis_task_id, when = formatDateTime(startOf(r.session), r.site.timezone, 'M月D日 dddd');
+            return (
+              <li key={r.session.id} className={id ? '' : 'none'}><time>{formatRelative(startOf(r.session))}</time>
+                {id ? <Link to={`/a/reports/${id}`}><strong>{r.session.title || '训练课'}</strong><span>{when}，{r.site.name}{rate(i) !== undefined && `，划频 ${rate(i)} 次/分`}</span><span className="tip">{reports[i]?.data?.diagnostics[0]?.title}</span><b>看报告<Arrow /></b></Link>
+                  : <div><strong>{r.session.title || '训练课'}</strong><span>{when}，教练还没有发布报告</span></div>}</li>
+            );
+          })}</ol>
+          <p className="note">越往下，训练越早。现在是演示数据（WEB-M07）。</p>
+        </>}
       </section>
     </main>
   );

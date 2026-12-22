@@ -1,26 +1,23 @@
 import '@fontsource/smiley-sans/index.css';
 import '@fontsource-variable/archivo/wdth.css';
 import './styles/app.css';
-import { StrictMode, useCallback, useState } from 'react';
+import './styles/pages.css';
+import './styles/print.css';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { AthleteLog } from './features/AthleteLog';
-import { CoachPool } from './features/CoachPool';
-import { ReportPage } from './features/ReportPage';
-import { StoreProvider } from './lib/store';
+import { BrowserRouter, MemoryRouter, useLocation } from 'react-router';
+import { isApiError } from '@/api';
+import { App } from '@/app/App';
+import { AuthProvider } from '@/app/auth';
+import { Toasts } from '@/ui/bits';
 
-export type Role = 'coach' | 'athlete';
-
-function App() {
-  const [role, setRole] = useState<Role>('coach');
-  const [open, setOpen] = useState<string | null>(null);
-  const [sessionId, setSessionId] = useState('s4');
-  const go = useCallback((id: string | null) => { setOpen(id); scrollTo(0, 0); }, []);
-  const swap = useCallback((r: Role) => { setRole(r); setOpen(null); scrollTo(0, 0); }, []);
-  if (open) return <ReportPage key={open} taskId={open} role={role} back={() => go(null)} open={go} />;
-  return role === 'coach'
-    ? <CoachPool sessionId={sessionId} pick={setSessionId} open={go} swap={swap} />
-    : <AthleteLog open={go} swap={swap} />;
-}
+const qc = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, staleTime: 5000, retry: (n, e) => n < 2 && !(isApiError(e) && e.status > 0 && e.status < 500) } } });
+// 嵌在沙箱页面里没有地址栏可用，改用内存路由
+const Router = import.meta.env.VITE_ROUTER === 'memory' ? MemoryRouter : BrowserRouter;
+function ToTop() { const { pathname } = useLocation(); useEffect(() => { void scrollTo(0, 0); }, [pathname]); return null; }
 
 const root = document.getElementById('root');
-if (root) createRoot(root).render(<StrictMode><StoreProvider><App /></StoreProvider></StrictMode>);
+if (root) createRoot(root).render(
+  <StrictMode><QueryClientProvider client={qc}><Router><ToTop /><AuthProvider><Toasts><App /></Toasts></AuthProvider></Router></QueryClientProvider></StrictMode>,
+);

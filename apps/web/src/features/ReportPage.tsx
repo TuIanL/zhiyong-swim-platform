@@ -1,10 +1,17 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReportData } from '../api/types';
-import type { Role } from '../main';
-import { elbowGap, previous, useStore, value } from '../lib/store';
-import { J, PHASES, phaseIndex } from '../scene/rig';
-import { SplitView, type Motion, type Project } from '../scene/SplitView';
-import { ME, type Lane } from '../mocks/demo';
+import { useNavigate, useParams } from 'react-router';
+import { api, type ReportData, type VideoAsset } from '@/api';
+import { NotFound } from '@/app/App';
+import { before, elbowGap, num, useArchive, useLocalMedia, useWs } from '@/app/data';
+import { formatDateTime } from '@/lib/time';
+import { J, PHASES, phaseIndex } from '@/scene/rig';
+import { SplitView, type Motion, type Project } from '@/scene/SplitView';
+import { Arrow, Dialog, Loading, useRun } from '@/ui/bits';
+import { myReport, useMyRecords } from './AthleteLog';
+import { Elbows } from './Elbows';
+import { PrintReport } from './PrintReport';
+import { usePlayback } from './Video';
 
 /** 诊断对应的动作时刻与身体部位（前端演示映射，WEB-M05） */
 const SPOT: Record<string, { joint: number; phase: number; left?: boolean }> = {
@@ -12,6 +19,7 @@ const SPOT: Record<string, { joint: number; phase: number; left?: boolean }> = {
   'freestyle.kick_wide': { joint: J.anR, phase: 0.3 },
   'freestyle.entry_cross': { joint: J.haR, phase: 0.02 },
   'freestyle.visibility': { joint: J.knR, phase: 0.4 },
+  'freestyle.continuous_occlusion': { joint: J.head, phase: 0.6 },
 };
 /** 指标标签：固定在画面上，只有引线跟着关节走 */
 const PINS = [
@@ -24,22 +32,55 @@ const SEV = { info: '留意', minor: '小问题', major: '重点改', critical: 
 const STATE = { pending_review: '待复核', published: '已发布', withdrawn: '已撤回' } as const;
 const clock = (ms = 0) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
-export function ReportPage({ taskId, role, back, open }: { taskId: string; role: Role; back: () => void; open: (task: string) => void }) {
-  const { sessions } = useStore();
-  const lane = sessions.flatMap((s) => s.lanes).find((l) => l.taskId === taskId);
-  // 学员只能看自己的、已发布的报告；其余一律按不存在处理
-  const allowed = role === 'coach' || (lane?.athleteId === ME && lane.report?.publication.state === 'published');
-  if (!lane?.report || !allowed) {
-    return <main className="missing"><h1>不存在或无权访问</h1><button type="button" className="solid" onClick={back}>返回</button></main>;
-  }
-  const next = role === 'coach'
-    ? sessions.find((s) => s.lanes.includes(lane))?.lanes.find((l) => l !== lane && l.report && l.report.publication.state !== 'published') : undefined;
-  return <Report report={lane.report} role={role} back={back} open={open} next={next} before={previous(sessions, taskId, role === 'athlete')} />;
+const embedded = import.meta.env.VITE_ROUTER === 'memory';
+
+/** 教练看报告：复核、发布、撤回，接着看下一位 */
+export function CoachReport() {
+  const { taskId = '' } = useParams();
+  const ws = useWs(), T = ws.tenant.id, S = ws.site.id;
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const { busy, run } = useRun();
+  const q = useQuery({ queryKey: ['reports', 'one', taskId], queryFn: () => api.getAnalysisReport(T, S, taskId) });
+  const archive = useArchive();
+  const me = archive.data?.find((e) => e.taskId === taskId);
+  const sid = q.data?.binding.session_id;
+  const assets = useQuery({ queryKey: ['assets', sid], enabled: Boolean(sid), queryFn: async (): Promise<VideoAsset[]> => (await api.listSessionVideoAssets(T, S, sid ?? '', { limit: 50 })).items });
+  const film = usePlayback(assets.data?.find((a) => a.source_capture_id === q.data?.binding.capture_id && a.status === 'ready'));
+  if (q.error) return <NotFound />;
+  if (!q.data) return <Loading text="正在打开报告" />;
+  const next = archive.data?.find((e) => e.session.id === sid && e.taskId !== taskId && e.report.publication.state === 'pending_review');
+  const set = (pub: boolean) => void run('pub', async () => {
+    qc.setQueryData(['reports', 'one', taskId], await (pub ? api.publishAnalysisReport : api.withdrawAnalysisReport)(T, S, taskId));
+    await qc.invalidateQueries({ queryKey: ['reports'] });
+  }, pub ? '学员现在能看到了' : '已撤回，学员看不到了');
+  return <Report key={taskId} report={q.data} was={before(archive.data, me?.athleteId ?? null, me?.session)} film={film.data?.src ?? undefined}
+    back={{ text: '回到这节课', go: () => void nav(ws.to(sid ? `sessions/${sid}` : '')) }}
+    coach={{ busy: busy !== null, set, next: next && { name: next.name, go: () => void nav(ws.to(`reports/${next.taskId}`)) } }} />;
 }
 
-interface ReportProps { report: ReportData; role: Role; back: () => void; open: (task: string) => void; next?: Lane; before?: Lane; }
-function Report({ report: r, role, back, open, next, before }: ReportProps) {
-  const { setPublication } = useStore();
+/** 学员看报告：只能打开自己的、已经发布的 */
+export function AthleteReport() {
+  const { taskId = '' } = useParams();
+  const nav = useNavigate();
+  const q = useQuery(myReport(taskId));
+  const records = useMyRecords();
+  const at = records.data?.findIndex((r) => r.reports.some((x) => x.analysis_task_id === taskId)) ?? -1;
+  const prev = at < 0 ? undefined : records.data?.slice(at + 1).find((r) => r.reports.length)?.reports[0].analysis_task_id;
+  const was = useQuery({ ...myReport(prev ?? ''), enabled: Boolean(prev) });
+  if (q.error) return <NotFound />;
+  if (!q.data) return <Loading text="正在打开报告" />;
+  return <Report key={taskId} report={q.data} was={was.data} back={{ text: '回到日志', go: () => void nav('/a') }} />;
+}
+
+interface ReportProps {
+  report: ReportData; was?: ReportData; film?: string; back: { text: string; go: () => void };
+  coach?: { busy: boolean; set: (publish: boolean) => void; next?: { name: string; go: () => void } };
+}
+function Report({ report: r, was, film, back, coach }: ReportProps) {
+  const name = r.session_display.athlete_display_name ?? '未认领录像';
+  const side = useLocalMedia()[name]?.side;
+  const [printing, setPrinting] = useState(false);
   const motion = useRef<Motion>({ phase: 0.1, playing: true, goal: null });
   const [playing, setPlaying] = useState(true);
   const [stage, setStage] = useState(0);
@@ -53,8 +94,10 @@ function Report({ report: r, role, back, open, next, before }: ReportProps) {
   const range = useRef<HTMLInputElement>(null);
   const reel = useRef<HTMLInputElement>(null);
   const video = useRef<HTMLVideoElement>(null);
-  const [clip, setClip] = useState<string | null>(null);
-  useEffect(() => () => { if (clip) URL.revokeObjectURL(clip); }, [clip]);
+  const [own, setOwn] = useState<string | null>(null);
+  const [broken, setBroken] = useState<string | null>(null);
+  useEffect(() => () => { if (own) URL.revokeObjectURL(own); }, [own]);
+  const src = own ?? film ?? side?.src, clip = src && src !== broken ? src : null;
   const focusRef = useRef<string | null>(null);
 
   const metric = useMemo(() => new Map(r.metrics.map((m) => [m.metric_key, m])), [r]);
@@ -92,14 +135,17 @@ function Report({ report: r, role, back, open, next, before }: ReportProps) {
   const rate = metric.get('freestyle.cycle_rate');
   const active = r.diagnostics.find((d) => d.diagnostic_key === focus);
   const left = focus !== null && SPOT[focus]?.left === true;
-  const total = 26000;
-  const was = value(before, 'freestyle.cycle_rate');
+  const total = Math.max(10_000, ...r.evidence.map((e) => e.end_ms ?? 0));
+  const wasRate = num(was, 'freestyle.cycle_rate');
+  const le = num(r, 'freestyle.left_elbow_mean'), re = num(r, 'freestyle.right_elbow_mean');
+  const mock = r.provenance.kind === 'mock', blocked = r.quality_gate.status === 'blocked';
+  const publish = () => (todo ? document.querySelector('.below')?.scrollIntoView({ behavior: 'smooth' }) : coach?.set(true));
 
   return (
-    <main className="report">
+    <><main className="report">
       <section className={clip ? 'split filmed' : 'split'} ref={hero}>
-        <SplitView cap={r.session_display.athlete_display_name?.[0] ?? ''} motion={motion} line={narrow ? 0.46 : 0.44} span={narrow ? 2.75 : 3.5} onFrame={onFrame} />
-        {clip && <video ref={video} src={clip} autoPlay muted loop playsInline onError={() => setClip(null)}
+        <SplitView cap={name[0]} motion={motion} line={narrow ? 0.46 : 0.44} span={narrow ? 2.75 : 3.5} onFrame={onFrame} />
+        {clip && <video ref={video} src={clip} autoPlay muted loop playsInline onError={() => setBroken(clip)}
           onTimeUpdate={(e) => { const v = e.currentTarget; const el = reel.current; if (el && v.duration) { el.value = String(v.currentTime / v.duration); el.style.setProperty('--at', `${(v.currentTime / v.duration) * 100}%`); } }} />}
         <svg className="wires" aria-hidden="true">
           {PINS.map((p, i) => (
@@ -111,16 +157,16 @@ function Report({ report: r, role, back, open, next, before }: ReportProps) {
         </svg>
 
         <div className="above">
-          <button type="button" className="back" onClick={back}><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M14 8H3M7.5 3l-5 5 5 5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>{role === 'coach' ? '回到泳池' : '回到日志'}</button>
+          <button type="button" className="back" onClick={back.go}><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M14 8H3M7.5 3l-5 5 5 5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>{back.text}</button>
           <div className="act">
             <span className={`tag ${state === 'published' ? 'done' : 'todo'}`}>{STATE[state]}</span>
-            {role === 'coach' && state === 'published' && next && <button type="button" className="solid" onClick={() => open(next.taskId)}>下一位：{next.name}</button>}
-            {role === 'coach' && (state === 'published'
-              ? <button type="button" className="line" onClick={() => setPublication(r.binding.analysis_task_id, 'withdrawn')}>撤回</button>
-              : <button type="button" className="solid" onClick={() => todo ? document.querySelector('.below')?.scrollIntoView({ behavior: 'smooth' }) : setPublication(r.binding.analysis_task_id, 'published')}>{todo ? `先看完 ${todo} 条再发布` : '发布给学员'}</button>)}
+            <button type="button" className="line" onClick={() => (embedded ? setPrinting(true) : print())}>导出 PDF</button>
+            {coach && state === 'published' && <button type="button" className="line" disabled={coach.busy} onClick={() => coach.set(false)}>撤回</button>}
+            {coach && state === 'published' && coach.next && <button type="button" className="solid" onClick={coach.next.go}>下一位：{coach.next.name}</button>}
+            {coach && state !== 'published' && <button type="button" className="solid" disabled={coach.busy || mock} onClick={publish}>{mock ? '占位报告，不能发布' : todo ? `先看完 ${todo} 条再发布` : state === 'withdrawn' ? '重新发布' : '发布给学员'}</button>}
           </div>
-          <h1>{r.session_display.athlete_display_name}</h1>
-          <p>{r.session_display.title}<span className="sep">，</span><br />{r.session_display.started_at}</p>
+          <h1>{name}</h1>
+          <p>{r.session_display.title || '未命名训练课'}<span className="sep">，</span><br />{formatDateTime(r.session_display.started_at, r.session_display.site_timezone, 'M月D日 dddd HH:mm')}</p>
         </div>
 
         <dl className="pins">
@@ -145,15 +191,17 @@ function Report({ report: r, role, back, open, next, before }: ReportProps) {
             <input ref={range} type="range" min="0" max="0.999" step="0.001" defaultValue="0.1" aria-label={`${left ? '左' : '右'}臂划水阶段`}
               onChange={(e) => { motion.current.playing = false; setPlaying(false); motion.current.goal = null; motion.current.phase = (Number(e.target.value) + (left ? 0.5 : 0)) % 1; }} />
           </div>}
-          <label className="load">{clip ? '换一段录像' : '放一段录像试试'}
-            <input type="file" accept="video/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setClip(URL.createObjectURL(f)); setPlaying(true); setFocus(null); focusRef.current = null; } }} />
+          <label className="load">{own ? '换一段录像' : '放一段录像试试'}
+            <input type="file" accept="video/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setOwn(URL.createObjectURL(f)); setPlaying(true); setFocus(null); focusRef.current = null; } }} />
           </label>
-          <span className="hint">{clip ? '录像只在你的设备上播放，不会上传，也没有做识别' : '正式版这里播放本人录像。现在是骨架示意（Mock）'}</span>
+          <span className="hint">{own ? '只在你的设备上播放，不会上传，也没有做识别' : clip && !film ? '本人录像，骨架是识别拟合。报告里的数值仍是演示' : clip ? '本人原片' : '还没有这段录像，先用动作示意代替（WEB-M05）'}</span>
         </div>
       </section>
 
       <section className="below">
-        <h2>{role === 'coach' ? '先看这三处' : '下次训练，先改第一条'}</h2>
+        {blocked && <div className="warn"><strong>这次的结果不能当作训练结论</strong><p>{r.quality_gate.summary_text}</p></div>}
+        {mock && <div className="warn"><strong>{r.provenance.label}</strong><p>这份报告只用来占位，不能发布给学员。</p></div>}
+        <h2>{coach ? `先看这${['', '一', '两', '三'][r.diagnostics.length] ?? '几'}处` : '下次训练，先改第一条'}</h2>
         <ol className="finds">
           {r.diagnostics.map((d) => (
             <li key={d.diagnostic_key} className={d.severity}>
@@ -164,7 +212,7 @@ function Report({ report: r, role, back, open, next, before }: ReportProps) {
               </div>
               <div className="do">
                 <button type="button" className="line light" onClick={() => show(d.diagnostic_key)}>看这个动作</button>
-                {role === 'coach' && state !== 'published' && d.review_state === 'needs_review' && (
+                {coach && state !== 'published' && d.review_state === 'needs_review' && (
                   <button type="button" className="check" aria-pressed={seen.has(d.diagnostic_key)} onClick={() => setSeen((s) => { const n = new Set(s); if (!n.delete(d.diagnostic_key)) n.add(d.diagnostic_key); return n; })}>
                     {seen.has(d.diagnostic_key) ? '已看过' : '标记看过'}
                   </button>)}
@@ -174,8 +222,8 @@ function Report({ report: r, role, back, open, next, before }: ReportProps) {
         </ol>
 
         <div className="nums">
-          <div className="big"><span>划频</span><strong>{rate?.value}</strong><em>{rate?.unit_display}</em>{was !== undefined && <p>上次 {was}</p>}</div>
-          <Elbows l={metric.get('freestyle.left_elbow_mean')?.value ?? 0} r={metric.get('freestyle.right_elbow_mean')?.value ?? 0} was={elbowGap(before)} />
+          <div className="big"><span>划频</span>{rate?.availability === 'available' ? <><strong>{rate.value}</strong><em>{rate.unit_display}</em></> : <p>{rate?.reason_text ?? '没有数值'}</p>}{wasRate !== undefined && <p>上次 {wasRate}</p>}</div>
+          {le !== undefined && re !== undefined ? <Elbows l={le} r={re} was={elbowGap(was)} /> : <p>左右肘这次没有数值</p>}
           <ul>
             {r.metrics.filter((m) => /knee|speed|length/.test(m.metric_key)).map((m) => (
               <li key={m.metric_key} className={m.availability === 'available' ? '' : 'off'}><span>{m.display_name}</span><b>{m.availability === 'available' ? `${m.value}${m.unit_display}` : m.reason_text}</b></li>
@@ -193,30 +241,13 @@ function Report({ report: r, role, back, open, next, before }: ReportProps) {
             }))}
           </div>
           <p>{r.quality_gate.summary_text}</p>
-          <p>{r.version_manifest.display_summary}。演示数据，非真实分析（{r.provenance.placeholder_id}）。</p>
+          <p>{r.version_manifest.display_summary}。数值是演示数据，不是真实分析（WEB-M05）。</p>
+          {coach && state !== 'published' && <button type="button" className="solid light" disabled={coach.busy || mock || todo > 0} onClick={() => coach.set(true)}>{mock ? '占位报告，不能发布' : todo ? `还有 ${todo} 条没看` : '发布给学员'}<Arrow /></button>}
         </div>
       </section>
     </main>
+    <PrintReport r={r} was={was} />
+    {printing && <Dialog title="在线样稿里不能打印" onClose={() => setPrinting(false)}><p>样稿放在受限的页面里，浏览器不让它打开打印。在自己的网址上运行时，点这里就会按 A4 版式导出 PDF。</p></Dialog>}</>
   );
 }
 
-/** 左右肘对照：两段前臂从同一上臂张开，角度按数值画 */
-function Elbows({ l, r, was }: { l: number; r: number; was?: number }) {
-  const arm = (deg: number, flip: number) => {
-    const a = (deg * Math.PI) / 180;
-    const ex = 150 + flip * 62, ey = 62;
-    const ux = flip, uy = 0;
-    const fx = ux * Math.cos(a), fy = Math.sin(a) + uy;
-    return { up: `M${ex + ux * 78} ${ey}L${ex} ${ey}L${ex + fx * 92} ${ey + fy * 92}`, arc: `M${ex + ux * 30} ${ey}A30 30 0 0 ${flip > 0 ? 1 : 0} ${ex + fx * 30} ${ey + fy * 30}` };
-  };
-  const L = arm(l, -1), R = arm(r, 1);
-  return (
-    <figure className="elbows">
-      <figcaption>左右肘差 {Math.abs(r - l)}°{was !== undefined && `，上次 ${was}°`}</figcaption>
-      <svg viewBox="0 0 300 168" role="img" aria-label={`左肘 ${l} 度，右肘 ${r} 度`}>
-        <path d={L.up} className="limb l" /><path d={L.arc} className="arc" /><path d={R.up} className="limb r" /><path d={R.arc} className="arc" />
-        <text x="38" y="36">左 {l}°</text><text x="262" y="36" textAnchor="end">右 {r}°</text>
-      </svg>
-    </figure>
-  );
-}
