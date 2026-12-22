@@ -14,10 +14,10 @@ const SPOT: Record<string, { joint: number; phase: number; left?: boolean }> = {
 };
 /** 指标标签：固定在画面上，只有引线跟着关节走 */
 const PINS = [
-  { key: 'freestyle.left_elbow_mean', joint: J.elL, x: 0.8, y: 0.83 },
-  { key: 'freestyle.right_elbow_mean', joint: J.elR, x: 0.56, y: 0.83 },
-  { key: 'freestyle.left_knee_mean', joint: J.knL, x: 0.31, y: 0.83 },
-  { key: 'freestyle.right_knee_mean', joint: J.knR, x: 0.07, y: 0.83 },
+  { key: 'freestyle.left_elbow_mean', joint: J.elL, x: 0.8, y: 0.77 },
+  { key: 'freestyle.right_elbow_mean', joint: J.elR, x: 0.56, y: 0.77 },
+  { key: 'freestyle.left_knee_mean', joint: J.knL, x: 0.31, y: 0.77 },
+  { key: 'freestyle.right_knee_mean', joint: J.knR, x: 0.07, y: 0.77 },
 ];
 const SEV = { info: '留意', minor: '小问题', major: '重点改', critical: '马上改' } as const;
 const STATE = { pending_review: '待复核', published: '已发布', withdrawn: '已撤回' } as const;

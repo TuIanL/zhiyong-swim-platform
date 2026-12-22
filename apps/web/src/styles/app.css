@@ -67,7 +67,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .coach > .note { padding: 9px var(--gut); }
 
 /* 分割画面 */
-.split { position: relative; height: clamp(620px, 100svh, 980px); overflow: hidden; background: linear-gradient(#e8f4f3 44%, #0c8ea8 44%, #045a70); animation: surface .5s ease-out; }
+.split { position: relative; height: clamp(690px, 100svh, 980px); overflow: hidden; background: linear-gradient(#e8f4f3 44%, #0c8ea8 44%, #045a70); animation: surface .5s ease-out; }
 @keyframes surface { from { opacity: 0; transform: scale(1.06); } }
 .split::after { content: ''; position: absolute; inset: auto 0 0; height: 150px; background: linear-gradient(transparent, var(--deep)); pointer-events: none; }
 .short.split::after { background: linear-gradient(transparent, #03576e); height: 220px; }
