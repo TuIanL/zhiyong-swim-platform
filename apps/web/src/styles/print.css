@@ -1,0 +1,14 @@
+.paper { display: none; }
+@media print {
+  @page { size: A4; margin: 15mm 14mm 16mm; @bottom-right { content: "第 " counter(page) " 页，共 " counter(pages) " 页"; font: 9pt sans-serif; color: #48656d; } @bottom-left { content: "智泳云枢 自由泳技术报告"; font: 9pt sans-serif; color: #48656d; } }
+  html, body { background: #fff; } #root > :not(.paper) { display: none !important; }
+  .paper { display: block; position: relative; font: 10.5pt/1.5 var(--body); color: #04222c; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .paper header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 7pt; border-bottom: 3pt solid #04222c; } .paper .mark { font-size: 15pt; }
+  .paper h1 { font-size: 40pt; margin-top: 10pt; } .paper h2 { font-size: 17pt; margin: 14pt 0 6pt; break-after: avoid; } .paper h3 { font-size: 13.5pt; } .paper .meta { margin: 4pt 0 10pt; }
+  .gate { padding: 8pt 12pt; background: #e3f0f1; border-radius: 5pt; }
+  .paper ol li { display: grid; grid-template-columns: 52pt 1fr; gap: 10pt; padding: 7pt 0; border-top: .7pt solid #a9c4c8; break-inside: avoid; } .paper small { color: #48656d; }
+  .cols { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20pt; break-inside: avoid; } .paper table { width: 100%; border-collapse: collapse; } .paper th, .paper td { text-align: left; padding: 4.5pt 4pt 4.5pt 0; border-bottom: .7pt solid #c5d8d8; } .paper th { color: #48656d; font-weight: 400; } .paper td:nth-child(2) { font-weight: 700; } .cols > div:last-child { padding-top: 16pt; }
+  .paper .elbows figcaption { font-size: 14pt; } .paper .limb { stroke: #0787a5; } .paper .limb.l { stroke: #d8331f; } .paper .arc { stroke: #04222c; } .paper .elbows text { fill: #04222c; }
+  .paper footer { margin-top: 16pt; padding-top: 7pt; border-top: .7pt solid #a9c4c8; font-size: 9pt; color: #48656d; break-inside: avoid; }
+  .stamp { position: fixed; top: 34%; left: 12%; rotate: -24deg; font: 400 58pt/1.1 var(--display); color: rgb(240 48 28 / .11); z-index: 5; }
+}

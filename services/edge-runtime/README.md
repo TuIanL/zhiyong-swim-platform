@@ -43,6 +43,8 @@ python -m pytest -q -o junit_family=xunit1 --junitxml=/tmp/m42-junit.xml
 
 录像目录默认关闭。先结束使用同一数据目录的录制进程，再以原有隔离配置、原数据目录和原 Tenant/Site/Node 启用目录。在同一个 Shell 中生成台架凭据、启动服务和发起查询。
 
+启用 `--local-media` 时，`EDGE_LOCAL_MEDIA_TOKEN` 至少需要 32 个字符，并符合现有 Bearer 字符规则。缺失、过短或格式无效时，服务在监听端口前退出，返回 `invalid_local_media_token`。开发环境原有短 Token 请用下面的命令重新生成，并同步更新使用该凭据的本机调用方。
+
 ```sh
 export EDGE_LOCAL_MEDIA_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 edge-runtime serve --local-media --port 8765 &
