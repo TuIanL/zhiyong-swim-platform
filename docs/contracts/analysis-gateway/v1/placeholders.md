@@ -8,7 +8,7 @@
 
 [契约中的 Mock 与占位规则](../../analysis-gateway-v1.md#mock-与占位) · [Notion 跟进卡](https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde)
 
-`MOCK(AG-M10)` 跟踪媒体同步请求的采集事实存在性检查。Cloud Inbox 接纳 `capture.recorded` 后接入同域、同来源校验。 [权威登记](placeholders.json)
+`AG-M10` 已替换（replaced）。创建媒体同步请求须匹配 Cloud Inbox 同域、同来源的 `capture.recorded` 正常收据。 [权威登记](placeholders.json)
 
 - MOCK(AG-M01) 仅保留测试用途，待正式 Profile 和样例合入后核销。
 - MOCK(AG-M11) 正式模型交付前由官方 Body7 临时接替，PR 2 实装。
