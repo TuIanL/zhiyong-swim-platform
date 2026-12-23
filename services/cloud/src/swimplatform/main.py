@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .api import router
+from .analysis import router as analysis_router
 from .config import Settings
 from .database import database
 from .edge_registry import router as edge_registry_router
@@ -49,6 +50,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(media_router)
     app.include_router(task_control_router)
     app.include_router(sync_inbox_router)
+    app.include_router(analysis_router)
     app.include_router(media_transfer_router)
 
     @app.get("/health")

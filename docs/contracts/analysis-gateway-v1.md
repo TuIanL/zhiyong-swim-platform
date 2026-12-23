@@ -170,3 +170,42 @@ Cloud 持有分析任务分派和结果接纳、发布版本与读权限的权�
 七个键各出现一次。near-valid-v1 取有效点比例较高一侧为近侧，持平待复核。远侧角度可选，无法计算时保留键、单位及 unavailable 原因，不单独触发 degraded。Edge 提交单路拼接侧视视频，single_media，role 可为 stitched_side。
 
 MOCK(AG-M12) examples 中带 freestyle 的文件均为结构测试数据，engine 用于校验正式来源约束，禁止提交或发布。不代表真实报告已生成。
+
+## Edge HTTP 绑定与媒体描述
+
+分析使用独立 HTTP 接口，认证为 `Authorization: Bearer <EdgeCredential>`，不扩展 `/api/v1/edge/sync` 的 v1 白名单。登记操作为 `registerEdgeCaptureMediaDescriptor`，请求和响应见 [OpenAPI](openapi.json)。
+
+`PUT /api/v1/edge/analysis/captures/{capture_id}/media-descriptor` 在 Cloud 正常接纳采集后调用。Edge 从实际交给引擎的同一不可变文件取得属性。宽高按旋转后的显示尺寸填写，帧率为分数。下例仅说明字段形状。
+
+```json
+{
+  "session_id": "11111111-1111-4111-8111-111111111111",
+  "device_id": "22222222-2222-4222-8222-222222222222",
+  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "size_bytes": 123456,
+  "container": "mp4",
+  "video_codec": "h264",
+  "duration_ms": 1000,
+  "frame_rate": {"num": 30, "den": 1},
+  "width": 1920,
+  "height": 1080
+}
+```
+
+仅接受上述字段。两个 ID 仅用于核对已接纳事实，八项文件属性沿用 [输入快照](analysis-gateway/v1/input-snapshot.schema.json) 中的 media 约束。首次登记返回 201，同内容重放返回 200。响应为原登记字段加同层 `capture_id`。同一机构、场馆、节点、会话及采集下的异内容重放返回 409 `idempotency_conflict`，保留原登记。采集未接纳、仅有冲突收据、归属不符或超出凭据范围均返回 404 `not_found`。
+
+### 传输错误
+
+先验证凭据，再读取请求体。匿名、User 会话或无效节点凭据返回 401 `edge_unauthorized`。按实际流入字节计数，包含空白，结果提交上限为 1 MiB，其余分析请求为 64 KiB。超限、非法 JSON 和字段校验失败均返回 422，例如
+
+```json
+{"detail":{"code":"validation_failed","message":"分析请求不符合契约","retryable":false}}
+```
+
+`detail.code` 是稳定机器码，`message` 供人阅读，禁止回显原始请求、凭据、路径或个人信息。`retryable` 必填，false 表示不能原样自动重试，true 表示待临时条件消除后可重试。网络故障和明确可重试的 5xx 使用原幂等键退避重试。4xx 先修正请求、身份或前置条件。未知码按失败处理。可选 `detail.details.extensions` 只提供补充信息，忽略未知扩展不影响核心语义。
+
+### 结果摘要字节
+
+只对完整 AnalysisResult 按 RFC 8785 JCS 生成 UTF-8 字节并计算 SHA-256，输出小写十六进制。外层提交信封不参与计算。拒绝重复键、孤立 surrogate、NaN、Infinity、溢出到无穷的浮点数及超出 ±(2^53−1) 的整数。浮点使用 binary64 最短往返格式，遵循 ECMAScript 指数阈值，负零输出 0。对象键按 UTF-16 码元排序，数组保持顺序，字符串不做 NFC 归一化。摘要不符返回 422 `validation_failed`。
+
+[跨端测试向量](analysis-gateway/v1/jcs-vectors.json) 的 valid 逐项给出原文 raw、规范化字节 utf8_hex 与 sha256，reject 中的每个原文均应被拒绝。AG-M05 仍待 Cloud 结果接纳与鉴权矩阵落地、Edge 回贴核对结果。

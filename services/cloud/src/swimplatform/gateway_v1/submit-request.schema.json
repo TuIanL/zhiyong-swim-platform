@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.zhiyong.invalid/analysis-gateway/v1/submit-request.schema.json",
+  "title": "AnalysisSubmitRequest",
+  "type": "object",
+  "properties": {
+    "contract": {
+      "const": "analysis-gateway"
+    },
+    "contract_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "idempotency_key": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+    },
+    "input": {
+      "$ref": "common.schema.json#/$defs/input_ref"
+    },
+    "analysis_profile": {
+      "$ref": "common.schema.json#/$defs/profile_ref"
+    },
+    "parameters": {
+      "type": "object"
+    },
+    "requested_outputs": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "metrics",
+          "diagnostics",
+          "evidence",
+          "report_data"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "rerun_of_task_id": {
+      "anyOf": [
+        {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "extensions": {
+      "$ref": "common.schema.json#/$defs/extensions"
+    }
+  },
+  "required": [
+    "contract",
+    "contract_version",
+    "idempotency_key",
+    "input",
+    "analysis_profile",
+    "parameters"
+  ],
+  "additionalProperties": false
+}

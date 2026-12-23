@@ -23,7 +23,8 @@ def analysis_result_write_routes(routes, prefix=""):
 def test_cloud_has_no_analysis_result_write_routes():
     app = create_app(Settings(database_url="sqlite://"))
     offending_routes = list(analysis_result_write_routes(app.routes))
-    assert not offending_routes, f"Cloud 已暴露分析或结果写入路由：{offending_routes}"
+    # 唯一例外只登记媒体属性，封闭请求拒绝结果。
+    assert offending_routes == [("/api/v1/edge/analysis/captures/{capture_id}/media-descriptor", ["PUT"])], f"Cloud 已暴露分析或结果写入路由：{offending_routes}"
 
 
 @pytest.mark.parametrize(

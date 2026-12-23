@@ -2,9 +2,9 @@
 
 ## 1. 前置核对与边界登记
 
-- [ ] 1.1 确认 PR #24 已合并，重新核对迁移链与采集投影。（PR 1；规格：`cloud-analysis-task` 的已接纳采集与固定来源要求；验收：合并后 main 的 migration head、`models.py` 和正常 `capture.recorded` 投影字段已核对；新迁移 `down_revision` 指向合并后的实际 head；仅 `applied` 且 Tenant/Site/Session/Node/Device/`capture_id` 全匹配的记录可作为任务来源。）
+- [x] 1.1 确认 PR #24 已合并，重新核对迁移链与采集投影。（PR 1；规格：`cloud-analysis-task` 的已接纳采集与固定来源要求；验收：合并后 main 的 migration head、`models.py` 和正常 `capture.recorded` 投影字段已核对；新迁移 `down_revision` 指向合并后的实际 head；仅 `applied` 且 Tenant/Site/Session/Node/Device/`capture_id` 全匹配的记录可作为任务来源。）
 - [ ] 1.2 按已批准决定更新 PR 1/PR 2 实施口径。（PR 1/PR 2；规格：`cloud-analysis-task`、`analysis-result-ingest`、`analysis-report`；验收：Q1–Q5、Q7–Q11 均引用负责人 2026-12-21 已决定结论，其中 Q4 落实 D4；Q6 需 Mike 确认，实施按已决定 Q10=A、Q11=A 执行。）
-- [ ] 1.3 对照合并后 main 与 PR #24 的最新 `placeholders.json` 复核登记状态。（PR 1/PR 2；规格：`analysis-result-ingest` Mock 与占位约束；验收：确认 AG-M05/AG-M06/AG-M08/AG-M09 当前状态；本 Change 不新增生产占位或 Mock 实现，现有测试 Mock 继续保留 Mock 来源与登记 ID；若 Apply 新增任何占位/Mock，先用届时下一个未用 AG-Mnn 登记原因、替换方案、退出条件和负责任务，再添加引用。）
+- [x] 1.3 对照合并后 main 与 PR #24 的最新 `placeholders.json` 复核登记状态。（PR 1/PR 2；规格：`analysis-result-ingest` Mock 与占位约束；验收：确认 AG-M05/AG-M06/AG-M08/AG-M09 当前状态；本 Change 不新增生产占位或 Mock 实现，现有测试 Mock 继续保留 Mock 来源与登记 ID；若 Apply 新增任何占位/Mock，先用届时下一个未用 AG-Mnn 登记原因、替换方案、退出条件和负责任务，再添加引用。）
 
 ## 2. PR 1：AnalysisTask、Edge 绑定与结果接纳（AG-M05）
 

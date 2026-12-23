@@ -11,7 +11,7 @@ TABLES = {
     "edge_nodes", "devices", "edge_credentials", "idempotency_records",
     "training_sessions", "video_assets", "upload_sessions", "session_read_grants", "asset_read_grants",
     "media_objects", "upload_parts", "media_jobs", "media_cleanup_candidates", "media_sync_requests",
-    "training_tasks", "command_streams", "task_commands", "control_receipts", "assignment_streams", "sync_inbox",
+    "training_tasks", "command_streams", "task_commands", "control_receipts", "assignment_streams", "sync_inbox", "analysis_media_descriptors",
 }
 
 
