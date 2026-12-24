@@ -1,0 +1,29 @@
+++ pwd
++ run_root=/home/debian/es01-debian-apply-1f_pwv9j
++ cd src/services/edge-runtime
++ py=/home/debian/es01-debian-apply-1f_pwv9j/venv/bin/python
++ export TMPDIR=/home/debian/es01-debian-apply-1f_pwv9j/src/var/es-01/native-pytest
++ TMPDIR=/home/debian/es01-debian-apply-1f_pwv9j/src/var/es-01/native-pytest
++ printf 'Debian SSH default umask: '
+Debian SSH default umask: + umask
+0002
++ find /home/debian/es01-debian-apply-1f_pwv9j/src/var/es-01/native-pytest -path '*/test_REVERIFY_W10*/ledger/files/objects/*.media' -type f -printf 'failed W10 final object mode: %m\n'
+failed W10 final object mode: 664
+failed W10 final object mode: 664
++ umask 077
++ printf 'isolated test umask: '
+isolated test umask: + umask
+0077
++ /home/debian/es01-debian-apply-1f_pwv9j/venv/bin/python -m pytest -q tests/test_reverification.py -k W10 -o junit_family=xunit1 --junitxml=/home/debian/es01-debian-apply-1f_pwv9j/evidence/edge-w10-private-umask-junit.xml
+..                                                                       [100%]
+- generated xml file: /home/debian/es01-debian-apply-1f_pwv9j/evidence/edge-w10-private-umask-junit.xml -
+2 passed, 9 deselected in 2.46s
++ timeout 40s /home/debian/es01-debian-apply-1f_pwv9j/venv/bin/python -
+{"files": 0, "bytes": 0, "hashed": 0, "metadata": 0, "orphans": 0, "db_seconds": 0.011353797000083432, "hash_seconds": 0.0, "metadata_seconds": 0.0, "recovery_seconds": 0.0, "scan_seconds": 0.011781271000018023}
+edge-runtime init exit=0
+edge-runtime init exit=0
+edge-runtime verify-files exit=0
+/healthz: 200 {"alive": true}
+/readyz: 200 {"state": "ready", "ready": true, "sync": "paused", "holds": 0, "pending": 0, "oldest_pending_seconds": 0, "backlog_alerts": 0, "recovery": [], "pending_flows": []}
+/diagnostics: 200 {"state": "ready", "ready": true, "sync": "paused", "holds": 0, "pending": 0, "oldest_pending_seconds": 0, "backlog_alerts": 0, "recovery": [], "pending_flows": []}
+edge-runtime serve stopped cleanly

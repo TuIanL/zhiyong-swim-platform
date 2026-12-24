@@ -1,0 +1,14 @@
+++ pwd
++ run_root=/home/debian/es01-debian-apply-1f_pwv9j
++ cd src/services/edge-runtime
++ umask 077
++ export TMPDIR=/home/debian/es01-debian-apply-1f_pwv9j/src/var/es-01/native-pytest-077
++ TMPDIR=/home/debian/es01-debian-apply-1f_pwv9j/src/var/es-01/native-pytest-077
++ mkdir -p /home/debian/es01-debian-apply-1f_pwv9j/src/var/es-01/native-pytest-077
++ /home/debian/es01-debian-apply-1f_pwv9j/venv/bin/python -m pytest -q -o junit_family=xunit1 --junitxml=/home/debian/es01-debian-apply-1f_pwv9j/evidence/edge-native-private-umask-junit.xml
+........................................................................ [ 52%]
+................................................................         [100%]
+- generated xml file: /home/debian/es01-debian-apply-1f_pwv9j/evidence/edge-native-private-umask-junit.xml -
+136 passed in 272.60s (0:04:32)
++ sha256sum /home/debian/es01-debian-apply-1f_pwv9j/evidence/edge-native-private-umask-junit.xml
+1da225d4da4d9ccbab3b140e867f241663d07c68bb49b1d2c16151e0dceb2067  /home/debian/es01-debian-apply-1f_pwv9j/evidence/edge-native-private-umask-junit.xml
