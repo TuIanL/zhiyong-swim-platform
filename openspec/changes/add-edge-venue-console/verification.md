@@ -224,3 +224,30 @@ Debian 原生台架的 `openspec validate add-edge-venue-console --strict`、`op
 在干净的 Debian 13.8 WSL 检出，基于 `main@9cce1fd` 验证候选 `a554b834689712434e82fc546438b9e01689a3f7`，控制台树 `b5259057c8444375bfff12e2d9bcaaf6504158a2`。Node.js 22.24.0、npm 10.9.9。执行 `npm ci`、`npm run lint`、`npm run typecheck`、`npm run build`、`npm test` 和 `npm run test:e2e`，33 项模块测试和 1 项 HTTP E2E 通过。新增三条回归覆盖退出、替换和无后续请求时的绝对到期，均观察到旧响应截断、上游连接关闭和旧 Cookie 被拒绝。会话替换用例还确认，旧 Cookie 请求退出时，新会话的流继续完整传输。绝对到期用例使用受控时钟，媒体上游为独立回环夹具。
 
 真实 Runtime 组合验收待 Edge PR #26 合入后在 Debian 新 `main` 上进行，覆盖连续 Range、Chromium 暂停超过 12 秒后恢复及定位。会话整改和共享 CI 需 TG 对本轮提交复审。
+
+## #26 合入后的 Debian 13 真实回放组合验收
+
+本地验收提交 `28aa92562f4842bafcbe7fd8aa8350da4fce2900` 同时包含 #22 远端整改提交 `e95132cf3d2f2681e9fd68dc61134b5b5ee267c8` 和已合入 #26 的 `main@86b21efdad55af7ec13249174ea91ed9211f6db0`。控制台模块树 `b5259057c8444375bfff12e2d9bcaaf6504158a2`，Edge 模块树 `35f126caa97d8784732bcb11deedbfde5540f464`，分别与 #22 整改提交及合入后的 `main` 一致。 [TG 整改复审](https://github.com/TuIanL/zhiyong-swim-platform/pull/22#pullrequestreview-6470664262) · [组合验收授权](https://github.com/TuIanL/zhiyong-swim-platform/pull/22#issuecomment-7972444539)
+
+在既有 Debian 13.8 amd64 QEMU 台架的 ext4 干净检出运行。Python 3.13.5、FFmpeg 7.1.6、MediaMTX v1.22.1、Node.js 22.24.0、npm 10.9.9、Chromium 156.0.8078.159。核对锁定依赖并安装本次检出的 Edge。控制台执行 `npm ci --cache "$cache" --prefer-offline --no-fund --no-audit` 和 `npm run build`，实际包锁 SHA-256 为 `eb7cc280ff2102c64cbfcb2272e4dc3526f5230de9aff2547bcd16506cd7c1e3`。`openspec validate add-edge-venue-console --strict` 和 `openspec validate --specs --strict` 均通过，主规格 9 项。
+
+使用 `services/edge-runtime/tests/es02_bench/bench.sh` 的 `check`、`fixture`、`serve`、`publish` 入口，运行 `python services/edge-runtime/tests/es02_bench/publication_smoke.py rtsp rtsp://127.0.0.1:18554/es02 "$work/fixtures"`。两段录像由实际 RTSP 输入录制并发布。开始验收前，已停止录制和推流、等待录制任务完结并获取只读账本快照。以原数据目录启动 `python -m edge_runtime.cli serve --local-media --port 0`，控制台以 `node dist/server.js` 接入匹配的回环端口。通过 Chromium DevTools Protocol 驱动实际浏览器 `<video>`，使用原生时间轴鼠标拖动。测试凭据经环境传入进程。
+
+| 录像 | 时长 | 大小 | SHA-256 |
+| --- | ---: | ---: | --- |
+| `dd30bcff-b61e-4124-ad23-0b1c3d46f1a1` | 10.00 秒 | 2,322,567 字节 | `2692a0c19fed681deb5f08e991712eb630e6a5e9d68b20572386f13fca788923` |
+| `e119748d-beb9-407e-956a-bb4c0b70f843` | 2.96 秒 | 699,423 字节 | `e502924da6ab91a9ff3227da254e93030ffb624e39cdf3a1289f1831f0f6d9a9` |
+
+- 连续 Range 请求。已登录 HTTP 客户端对每段录像依次读取 6 个区间，包含前向、返回前部与文件尾部，共 12 次 `206`。每段响应均为 1,024 字节，`Content-Range`、长度和内容逐字节匹配原文件。
+- Chromium 长暂停恢复。10 秒录像在 `1.2177` 秒处暂停，等待 `14.016` 秒，进度保持 `1.2177` 秒。继续播放推进到 `1.5217` 秒并新增 7 帧已解码画面，再通过原生时间轴拖动到 `7.2483` 秒。另一段也可从 `0.4117` 秒定位到 `2.1455` 秒。两段都观察到有效 `206`。退出后健康、目录、内容和旧 Cookie 的 Range 请求均返回 `401`。
+- 独立损坏录像夹具验证首次播放返回 `409`，后续返回 `404`，媒体正文发送量为 0，产生 `file_unavailable` 恢复记录。两段原 RTSP 录像的 SHA-256 保持一致，原账本 2 条 FileRecord、2 条 CaptureFact 和 4 条 Outbox 与验收前快照相同，快照摘要 `657bff5aa3cd7a16064764798a7388af609b577d383e2f4cf7e12780598173e2`。
+
+在同一组合候选下运行 Edge 的 `test_media_playback.py` 与临时回归夹具 `test_console_live.py`，使用 `python -m pytest -q -ra -s -p no:cacheprovider -k 'saturates_only_media or releases_stream or test_installed_console'`。4 项通过，7 项按选择条件排除。控制台 `node --test test/playback.test.mjs` 8 项通过，包含退出、会话替换、绝对到期及取消上游的回归。
+
+| 资源检查 | 实测 |
+| --- | --- |
+| Edge 两路慢流占满媒体名额 | 健康检查最慢 `0.007` 秒，超限 `0.006` 秒返回 `503 media_busy`，断开后 `0.014` 秒回收，停服 `0.325` 秒退出。 |
+| 已安装控制台与已合入 Edge 的真实流 | 独立 15 MiB 合成 MP4 的完整正文 SHA-256 匹配，验证 `200/206/416`。客户端断开后 `0.026` 秒释放 Edge 文件描述符。慢客户端产生背压时，下游收到截断，Edge 于 `5.340` 秒释放文件描述符，健康状态仍可读取。 |
+| 播放中退出 | 真实流已发送 `206` 后退出，控制台中断下游，`0.041` 秒释放 Edge 文件描述符。旧 Cookie 返回 `401`，新会话可以请求预期 Range。 |
+
+浏览器暂停实测使用原生播放器的正常缓冲行为。主动施加背压和验证连接截断使用独立真实 HTTP 流夹具。此次复验为回环、合成录像和本地账户，范围为组合验收所需的播放与传输回归。候选 `28aa925` 的 GitHub CI 及 TG 最终审阅待发布后确认。
