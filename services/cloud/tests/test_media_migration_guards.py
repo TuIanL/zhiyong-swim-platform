@@ -13,15 +13,16 @@ from swimplatform.config import ROOT
 VERSIONS = ROOT / "services/cloud/src/swimplatform/migrations/versions"
 BASE_REVISION = "20261106_0001"
 REGISTRY_REVISION = "20261110_0002"
-HEAD_REVISION = "20261218_0006"
+HEAD_REVISION = "20261220_0007"
 
-# 已发布的 0001–0005 不允许被改写。0006 尚未合并，不登记。
+# 已发布的 0001–0006 不允许被改写。
 PUBLISHED_DIGESTS = {
     "20261106_0001_cloud_identity.py": "6a4659cd493aa242deebc70ca13952c43a55c72316c328ef5693cb8380f4ff22",
     "20261110_0002_cloud_edge_registry.py": "11c957cbff22f83f60cc63fae1fd7531b98ec5a06d01e484cd09a7ca48cfe2bd",
     "20261112_0003_cloud_session_asset.py": "0c830b7c901683b7f03cde8e7d1a966c24bc9c530b0fe5b623a868b409f89f77",
     "20261114_0004_cloud_media_transfer.py": "557413b960afbdc70942616a8ad82758351c80f5bc9c26032e318c18b7cff37e",
     "20261211_0005_media_sync_requests.py": "b2ed445a6d6f5bf83bb432505419d9a47cdb66f0ecb065aae0d776729a9ac2bb",
+    "20261218_0006_task_control.py": "87b2f89c51f51d942d69a7411b6147193d90e48bae4d3976dfc34c2f8ad71eab",
 }
 
 

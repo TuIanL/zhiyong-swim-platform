@@ -210,7 +210,7 @@ def test_preserve_sessions_and_refuse_history_loss(client, app, seeded_account):
 
 
 def test_control_state_rules_without_upstream_projection():
-    """T7/T8。上行状态等 PR 2 才可经 API 产生，此处只验证纯状态规则。"""
+    """T7/T8。此处验证纯状态规则，上行 API 覆盖见 test_sync_inbox。"""
     from fastapi import HTTPException
     from swimplatform.task_control import check_cancel
 
@@ -293,8 +293,8 @@ def test_parent_cancel_failure_rolls_back_task_and_media(client, app, seeded_acc
         event.remove(app.state.engine, "before_cursor_execute", interrupt)
     with app.state.sessions() as db:
         assert db.get(TrainingSession, session["id"]).status == "planned"
-        assert db.get(TrainingTask, task["task_id"]).status == "assigned"
-        assert db.get(TrainingTask, task["task_id"]).projection_revision == 1
+        assert db.get(TrainingTask, task["task_id"]).status == "accepted"
+        assert db.get(TrainingTask, task["task_id"]).projection_revision == 2
         assert db.get(UploadSession, upload["upload_session"]["id"]).status == "uploading"
         assert db.get(VideoAsset, upload["asset"]["id"]).status == "pending_upload"
         assert db.get(CommandStream, node["id"]).head == 1

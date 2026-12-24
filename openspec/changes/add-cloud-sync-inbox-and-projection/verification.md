@@ -12,3 +12,12 @@ Q1、Q6、Q7 对应的任务组 2 尚未实施，Q5 仍约束归档。禁止将�
 ## PR 1 独立复核修订
 
 F1 的双库列约束、回滚与对账测试见 Apply 报告。另行加载真实 Edge 源码对两条取消路径调用 apply_projection，均得到 applied、applied、duplicate。S1 在 test_concurrent_cancellations 增补六个双向竞争用例，S2 在 test_published_migrations_are_unchanged 覆盖已发布的 0005。任务勾选范围不变。
+
+## PR 2 上行、对账与验收
+
+[Draft PR #24](https://github.com/TuIanL/zhiyong-swim-platform/pull/24) 的实现提交为 `1e570482afcf2e146117d16c05328f96bc41aed8`。完整命令、重跑、PG17 行数与水位、Mike 对接样例、Notion 交接和 M4.4 边界见 [Apply 报告 PR 2 章节](../../../docs/verification/cloud-sync-inbox-apply.md#pr-2-上行对账与采集准入)。
+
+- 2.1–2.4 由 `test_sync_inbox.py`、`test_postgresql_inbox.py` 核验严格事件、去重、连续水位、接单因果、两类取消、终态、设备冲突、凭据 UTC 边界、锁等待与回滚。0007 拒绝降级丢失上行证据，迁移守卫固定 0006。
+- 2.5–2.6 由六项绑定、媒体请求、权限与迁移测试、PG 双向阻塞和 Linux 隔离 RustFS 验证。正常投影与原始收据共用一行。AG-M10 已替换。
+- 2.7–2.8 由 `test_sync_edge_wire.py` 调用真实 Edge 账本及协议消费者，`test_s_read_and_projection` 与 `test_w3_audit_and_q1` 验证 S-read、任务修订号和采集可见性。无真实双端掉线或 35 天整卷演练。
+- 只保留 3.1，Q5 限制归档。未做独立 Verify、Archive 或 Notion 更新。
