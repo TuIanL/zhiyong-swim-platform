@@ -16,9 +16,12 @@ from sqlalchemy.pool import NullPool
 
 from .paths import Layout, publish_noreplace
 
-HEAD = "edge_0003"
+HEAD = "edge_0004"
+BASELINE = "edge_0003"
 PREVIOUS = "edge_0002"
 LEGACY = "edge_0001"
+REVISIONS = (LEGACY, PREVIOUS, BASELINE, HEAD)
+UPGRADE_PAIRS = {(source, target) for index, source in enumerate(REVISIONS) for target in REVISIONS[index + 1:]}
 
 
 
@@ -107,7 +110,7 @@ SCHEMA_SQL = """SELECT type,name,tbl_name,sql FROM sqlite_master
                 WHERE substr(name,1,7) <> 'sqlite_' ORDER BY type,name"""
 
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=len(REVISIONS))
 def expected_schema(target):
     engine = create_engine("sqlite://")
     try:
@@ -177,8 +180,7 @@ def read_manifest(layout):
         with os.fdopen(fd, "r", encoding="utf-8") as stream:
             meta = json.load(stream)
         operation = meta["operation"]
-        if (str(UUID(operation)) != operation or (meta["source"], meta["target"]) not in
-                {(LEGACY, PREVIOUS), (LEGACY, HEAD), (PREVIOUS, HEAD)}
+        if (str(UUID(operation)) != operation or (meta["source"], meta["target"]) not in UPGRADE_PAIRS
                 or meta["state"] not in ("prepared", "activated")
                 or meta["snapshot"] != f"snapshot-{operation}.sqlite3"
                 or meta["candidate"] != f"candidate-{operation}.sqlite3"
@@ -228,7 +230,7 @@ def open_manifest(layout, scope):
     if meta is None:
         with closing(connect(layout.db, read_only=True)) as conn:
             current = revision(conn)
-            if current not in (LEGACY, PREVIOUS, HEAD):
+            if current not in REVISIONS:
                 raise LedgerError("schema_mismatch")
             if runtime_identity(conn)[1:] != scope:
                 raise LedgerError("identity_mismatch")
@@ -239,7 +241,7 @@ def open_manifest(layout, scope):
     if meta["state"] == "activated":
         with closing(connect(layout.db, read_only=True)) as conn:
             current = revision(conn)
-            if current not in (LEGACY, PREVIOUS, HEAD):
+            if current not in REVISIONS:
                 raise LedgerError("schema_mismatch")
             if current != meta["target"]:
                 raise LedgerError("upgrade_manifest_inconsistent")
@@ -313,7 +315,7 @@ def upgrade(root, scope, *, fault=no_fault, retry_prepared=False):
             os.fsync(layout.fds["db"])
         with closing(connect(layout.db)) as src:
             old = revision(src)
-            if old not in (LEGACY, PREVIOUS, HEAD):
+            if old not in REVISIONS:
                 raise LedgerError("schema_mismatch")
             validate(src, old, scope)
             if any(ledger_issues(src)):
