@@ -1,4 +1,3 @@
-# MOCK(AG-M05): Cloud 结果写入尚未实现；实施 Change 须以鉴权矩阵测试替换本守卫
 import pytest
 from fastapi import APIRouter, FastAPI
 from starlette.routing import Mount
@@ -20,11 +19,67 @@ def analysis_result_write_routes(routes, prefix=""):
                 yield path, sorted(methods)
 
 
-def test_cloud_has_no_analysis_result_write_routes():
+def test_analysis_writes():
     app = create_app(Settings(database_url="sqlite://"))
-    offending_routes = list(analysis_result_write_routes(app.routes))
-    # 唯一例外只登记媒体属性，封闭请求拒绝结果。
-    assert offending_routes == [("/api/v1/edge/analysis/captures/{capture_id}/media-descriptor", ["PUT"])], f"Cloud 已暴露分析或结果写入路由：{offending_routes}"
+    doc = app.openapi()
+    # 只允许媒体登记、任务创建、取消、运行事实、停止确认、运行前失败和结果接纳。
+    allowed = {
+        "registerEdgeCaptureMediaDescriptor",
+        "createAnalysisTask",
+        "requestAnalysisTaskCancellation",
+        "appendEdgeAnalysisEvent",
+        "confirmEdgeAnalysisCancellation",
+        "reportEdgeAnalysisTaskFailure",
+        "submitEdgeAnalysisResult",
+    }
+    writes = [
+        doc["paths"][path][method.lower()]
+        for path, methods in analysis_result_write_routes(app.routes)
+        for method in methods
+    ]
+    assert len(writes) == len(allowed)
+    assert {op["operationId"] for op in writes} == allowed
+
+    # 同时追踪任意路径下通过组合 Schema 间接接收结果的操作。
+    def accepts(value, seen):
+        if isinstance(value, list):
+            return any(accepts(item, seen) for item in value)
+        if not isinstance(value, dict):
+            return False
+        ref = value.get("$ref")
+        if ref and ref not in seen:
+            seen.add(ref)
+            target = doc
+            for name in ref.removeprefix("#/").split("/"):
+                target = target[name]
+            if accepts(target, seen):
+                return True
+        if {"analysis_task_id", "metrics", "version_manifest", "quality_gate"} <= set(
+            value.get("properties", {})
+        ):
+            return True
+        return any(accepts(item, seen) for item in value.values())
+
+    assert [
+        op["operationId"]
+        for path in doc["paths"].values()
+        for method, op in path.items()
+        if method.upper() in WRITE_METHODS and accepts(op.get("requestBody"), set())
+    ] == ["submitEdgeAnalysisResult"]
+    for op in writes:
+        body = op["requestBody"]["content"]["application/json"]["schema"]
+        result = op["operationId"] == "submitEdgeAnalysisResult"
+        assert (
+            body.get("$ref") == "#/components/schemas/Gateway_result-submission"
+        ) == result
+        if result:
+            assert op["security"] == [{"EdgeCredential": []}]
+            assert (
+                doc["components"]["schemas"]["Gateway_result-submission"]["properties"][
+                    "result"
+                ]["$ref"]
+                == "#/components/schemas/Gateway_result"
+            )
 
 
 @pytest.mark.parametrize(

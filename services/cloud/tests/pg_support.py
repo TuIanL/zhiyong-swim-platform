@@ -46,6 +46,7 @@ APPROVED_APP_TABLES = (
     "training_sessions", "video_assets", "upload_sessions", "session_read_grants", "asset_read_grants",
     "media_objects", "upload_parts", "media_jobs", "media_cleanup_candidates", "media_sync_requests",
     "training_tasks", "command_streams", "task_commands", "control_receipts", "assignment_streams", "sync_inbox", "analysis_media_descriptors",
+    'analysis_inputs', 'analysis_tasks', 'analysis_runs', 'analysis_events', 'analysis_keys', 'analysis_results', 'analysis_receipts', 'analysis_audit',
 )
 
 # 连接池配置按用途分开：顺序复用与真实并发不能共用同一组参数。

@@ -148,4 +148,4 @@ def test_analysis_outside_sync(app):
     registration = schema["paths"]["/api/v1/edge/analysis/captures/{capture_id}/media-descriptor"]["put"]
     assert registration["security"] == [{"EdgeCredential": []}]
     assert registration["operationId"] == "registerEdgeCaptureMediaDescriptor"
-    assert set(registration["responses"]) == {"200", "201", "401", "404", "409", "422"}
+    assert set(registration["responses"]) == {"200", "201", "401", "404", "409", "422", "429"}

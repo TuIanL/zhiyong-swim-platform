@@ -3704,6 +3704,23 @@
             },
             "description": "Unprocessable Content"
           },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "201": {
             "description": "首次登记",
             "content": {
@@ -3872,6 +3889,1192 @@
                   "session_id",
                   "device_id"
                 ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/edge/analysis/assignments": {
+      "get": {
+        "summary": "Poll",
+        "operationId": "pollEdgeAnalysisAssignments",
+        "security": [
+          {
+            "EdgeCredential": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "assignments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "task": {
+                            "$ref": "#/components/schemas/Gateway_task"
+                          },
+                          "session_id": {
+                            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                          },
+                          "capture_id": {
+                            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                          },
+                          "cancel_requested_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "snapshot": {
+                            "$ref": "#/components/schemas/Gateway_input-snapshot"
+                          },
+                          "analysis_profile": {
+                            "$ref": "#/components/schemas/Gateway_common/$defs/profile_ref"
+                          },
+                          "parameters": {
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "task",
+                          "session_id",
+                          "capture_id",
+                          "cancel_requested_at",
+                          "snapshot",
+                          "analysis_profile",
+                          "parameters"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "cancellations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "task": {
+                            "$ref": "#/components/schemas/Gateway_task"
+                          },
+                          "session_id": {
+                            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                          },
+                          "capture_id": {
+                            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                          },
+                          "cancel_requested_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "task",
+                          "session_id",
+                          "capture_id",
+                          "cancel_requested_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "assignments",
+                    "cancellations"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/edge/analysis/tasks/{analysis_task_id}/events": {
+      "post": {
+        "summary": "Append",
+        "operationId": "appendEdgeAnalysisEvent",
+        "security": [
+          {
+            "EdgeCredential": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "analysis_task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Analysis Task Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "task": {
+                      "$ref": "#/components/schemas/Gateway_task"
+                    },
+                    "session_id": {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                    },
+                    "capture_id": {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                    },
+                    "cancel_requested_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "event": {
+                      "$ref": "#/components/schemas/Gateway_event"
+                    }
+                  },
+                  "required": [
+                    "task",
+                    "session_id",
+                    "capture_id",
+                    "cancel_requested_at",
+                    "event"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "analysis_run_id": {
+                        "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                      },
+                      "attempt": {
+                        "type": "integer"
+                      },
+                      "type": {
+                        "const": "run_started"
+                      },
+                      "version_manifest": {
+                        "$ref": "#/components/schemas/Gateway_common/$defs/version_manifest"
+                      }
+                    },
+                    "required": [
+                      "analysis_run_id",
+                      "attempt",
+                      "type",
+                      "version_manifest"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "analysis_run_id": {
+                        "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                      },
+                      "attempt": {
+                        "type": "integer"
+                      },
+                      "type": {
+                        "const": "progress"
+                      },
+                      "progress": {
+                        "$ref": "#/components/schemas/Gateway_event/properties/progress"
+                      }
+                    },
+                    "required": [
+                      "analysis_run_id",
+                      "attempt",
+                      "type",
+                      "progress"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "analysis_run_id": {
+                        "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                      },
+                      "attempt": {
+                        "type": "integer"
+                      },
+                      "type": {
+                        "const": "run_finished"
+                      },
+                      "state": {
+                        "enum": [
+                          "cancelled",
+                          "succeeded"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "analysis_run_id",
+                      "attempt",
+                      "type",
+                      "state"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "analysis_run_id": {
+                        "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                      },
+                      "attempt": {
+                        "type": "integer"
+                      },
+                      "type": {
+                        "const": "run_finished"
+                      },
+                      "state": {
+                        "const": "failed"
+                      },
+                      "error": {
+                        "$ref": "#/components/schemas/Gateway_common/$defs/error"
+                      }
+                    },
+                    "required": [
+                      "analysis_run_id",
+                      "attempt",
+                      "type",
+                      "state",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/edge/analysis/tasks/{analysis_task_id}/cancel-ack": {
+      "post": {
+        "summary": "Ack",
+        "operationId": "confirmEdgeAnalysisCancellation",
+        "security": [
+          {
+            "EdgeCredential": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "analysis_task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Analysis Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "task": {
+                      "$ref": "#/components/schemas/Gateway_task"
+                    },
+                    "session_id": {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                    },
+                    "capture_id": {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                    },
+                    "cancel_requested_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "event": {
+                      "$ref": "#/components/schemas/Gateway_event"
+                    }
+                  },
+                  "required": [
+                    "task",
+                    "session_id",
+                    "capture_id",
+                    "cancel_requested_at",
+                    "event"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/edge/analysis/tasks/{analysis_task_id}/failures": {
+      "post": {
+        "summary": "Failure",
+        "operationId": "reportEdgeAnalysisTaskFailure",
+        "security": [
+          {
+            "EdgeCredential": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "analysis_task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Analysis Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "task": {
+                      "$ref": "#/components/schemas/Gateway_task"
+                    },
+                    "session_id": {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                    },
+                    "capture_id": {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                    },
+                    "cancel_requested_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "event": {
+                      "$ref": "#/components/schemas/Gateway_event"
+                    }
+                  },
+                  "required": [
+                    "task",
+                    "session_id",
+                    "capture_id",
+                    "cancel_requested_at",
+                    "event"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "error": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/error"
+                  }
+                },
+                "required": [
+                  "error"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/edge/analysis/tasks/{analysis_task_id}/result": {
+      "post": {
+        "summary": "Submit",
+        "operationId": "submitEdgeAnalysisResult",
+        "security": [
+          {
+            "EdgeCredential": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "analysis_task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Analysis Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Gateway_result-receipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Gateway_result-submission"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/training-sessions/{session_id}/analysis-tasks": {
+      "post": {
+        "summary": "Create",
+        "operationId": "createAnalysisTask",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Site Id"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "task": {
+                      "$ref": "#/components/schemas/Gateway_task"
+                    },
+                    "session_id": {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                    },
+                    "capture_id": {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                    },
+                    "cancel_requested_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "task",
+                    "session_id",
+                    "capture_id",
+                    "cancel_requested_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "capture_id": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                  },
+                  "rerun_of_task_id": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                  },
+                  "analysis_profile": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/profile_ref"
+                  },
+                  "parameters": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "capture_id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/analysis-tasks/{analysis_task_id}/cancel": {
+      "post": {
+        "summary": "Cancel",
+        "operationId": "requestAnalysisTaskCancellation",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Site Id"
+            }
+          },
+          {
+            "name": "analysis_task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Analysis Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "task": {
+                      "$ref": "#/components/schemas/Gateway_task"
+                    },
+                    "session_id": {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                    },
+                    "capture_id": {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                    },
+                    "cancel_requested_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "task",
+                    "session_id",
+                    "capture_id",
+                    "cancel_requested_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/dto_text"
+                  }
+                },
+                "required": [],
                 "additionalProperties": false
               }
             }
@@ -7681,6 +8884,1714 @@
           "acked_through"
         ],
         "title": "Watermark"
+      },
+      "Gateway_result-submission": {
+        "title": "AnalysisResultSubmission",
+        "type": "object",
+        "properties": {
+          "contract": {
+            "const": "analysis-gateway"
+          },
+          "contract_version": {
+            "type": "integer",
+            "const": 1
+          },
+          "analysis_task_id": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+          },
+          "analysis_run_id": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "input_id": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+          },
+          "input_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "analysis_profile": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/profile_ref"
+          },
+          "result_digest": {
+            "$ref": "#/components/schemas/Gateway_result-submission/$defs/result_digest"
+          },
+          "result": {
+            "$ref": "#/components/schemas/Gateway_result"
+          }
+        },
+        "required": [
+          "contract",
+          "contract_version",
+          "analysis_task_id",
+          "analysis_run_id",
+          "attempt",
+          "input_id",
+          "input_revision",
+          "analysis_profile",
+          "result_digest",
+          "result"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "result_digest": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "Gateway_common": {
+        "title": "AnalysisGateway v1 通用类型",
+        "$defs": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "utc_timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "unit_code": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^(?:%|1|(?:[A-Za-z]+(?:[+-]?[0-9]+)?(?:\\{[A-Za-z][A-Za-z0-9_-]*\\})?|\\{[A-Za-z][A-Za-z0-9_-]*\\}(?:[+-]?[0-9]+)?)(?:\\.(?:[A-Za-z]+(?:[+-]?[0-9]+)?(?:\\{[A-Za-z][A-Za-z0-9_-]*\\})?|\\{[A-Za-z][A-Za-z0-9_-]*\\}(?:[+-]?[0-9]+)?))*)(?![\\s\\S])",
+            "description": "区分大小写的 UCUM 风格单位写法，除法用负指数表示。"
+          },
+          "namespace": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$"
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "extensions": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$"
+            },
+            "description": "命名空间扩展。扩展仍受契约安全与隐私边界约束。",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Gateway_common/$defs/extension_value"
+            }
+          },
+          "input_ref": {
+            "type": "object",
+            "properties": {
+              "input_id": {
+                "$ref": "#/components/schemas/Gateway_common/$defs/id"
+              },
+              "input_revision": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "input_id",
+              "input_revision"
+            ],
+            "additionalProperties": false
+          },
+          "profile_ref": {
+            "type": "object",
+            "properties": {
+              "profile_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$"
+              },
+              "profile_version": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "profile_id",
+              "profile_version"
+            ],
+            "additionalProperties": false
+          },
+          "task_state": {
+            "enum": [
+              "accepted",
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "provenance": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "engine",
+                  "mock"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
+          },
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "enum": [
+                  "validation_failed",
+                  "unsupported_contract_version",
+                  "unknown_source_kind",
+                  "unknown_profile",
+                  "input_not_found",
+                  "input_unavailable",
+                  "idempotency_conflict",
+                  "invalid_state_transition",
+                  "result_not_available",
+                  "quality_gate_blocked",
+                  "engine_error",
+                  "timeout",
+                  "cancelled"
+                ]
+              },
+              "message": {
+                "$ref": "#/components/schemas/Gateway_common/$defs/dto_text",
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "脱敏消息，禁止路径、凭据或个人信息。"
+              },
+              "retryable": {
+                "type": "boolean"
+              },
+              "details": {
+                "type": "object",
+                "properties": {
+                  "extensions": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/extensions"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ],
+            "additionalProperties": false
+          },
+          "version_manifest": {
+            "type": "object",
+            "properties": {
+              "pipeline": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                  },
+                  "version": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                  }
+                },
+                "required": [
+                  "id",
+                  "version"
+                ],
+                "additionalProperties": false
+              },
+              "models": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                    },
+                    "sha256": {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/sha256"
+                    },
+                    "license_ref": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "version",
+                    "sha256"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "pose_schema": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "metrics_schema_version": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+              },
+              "diagnostics_rule_version": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "report_schema_version": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "engine_build": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)?$",
+                "description": "构建标识，斜杠只用于分隔构建名和版本。"
+              },
+              "provenance": {
+                "$ref": "#/components/schemas/Gateway_common/$defs/provenance"
+              }
+            },
+            "required": [
+              "pipeline",
+              "models",
+              "pose_schema",
+              "metrics_schema_version",
+              "diagnostics_rule_version",
+              "report_schema_version",
+              "engine_build",
+              "provenance"
+            ],
+            "additionalProperties": false
+          },
+          "dto_text": {
+            "type": "string",
+            "not": {
+              "pattern": ":\\/\\/|^/|(?:^|[\\s\"'(<\\[{=:,;])(?:/(?=\\S)|[A-Za-z]:[/\\\\]|\\\\\\\\)"
+            },
+            "description": "拒绝 URL 及常见的绝对路径，包括文本中的路径。"
+          },
+          "extension_value": {
+            "if": {
+              "type": "string"
+            },
+            "then": {
+              "$ref": "#/components/schemas/Gateway_common/$defs/dto_text"
+            },
+            "items": {
+              "$ref": "#/components/schemas/Gateway_common/$defs/extension_value"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Gateway_common/$defs/extension_value"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Gateway_common/$defs/dto_text"
+            }
+          }
+        },
+        "type": "object",
+        "properties": {
+          "contract": {
+            "const": "analysis-gateway"
+          },
+          "contract_version": {
+            "type": "integer",
+            "const": 1
+          },
+          "code": {
+            "enum": [
+              "validation_failed",
+              "unsupported_contract_version",
+              "unknown_source_kind",
+              "unknown_profile",
+              "input_not_found",
+              "input_unavailable",
+              "idempotency_conflict",
+              "invalid_state_transition",
+              "result_not_available",
+              "quality_gate_blocked",
+              "engine_error",
+              "timeout",
+              "cancelled"
+            ]
+          },
+          "message": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/dto_text",
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "脱敏消息，禁止路径、凭据或个人信息。"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "details": {
+            "type": "object",
+            "properties": {
+              "extensions": {
+                "$ref": "#/components/schemas/Gateway_common/$defs/extensions"
+              }
+            },
+            "additionalProperties": false
+          },
+          "extensions": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/extensions"
+          }
+        },
+        "required": [
+          "contract",
+          "contract_version",
+          "code",
+          "message",
+          "retryable"
+        ],
+        "additionalProperties": false
+      },
+      "Gateway_result": {
+        "title": "AnalysisResult",
+        "type": "object",
+        "properties": {
+          "contract": {
+            "const": "analysis-gateway"
+          },
+          "contract_version": {
+            "type": "integer",
+            "const": 1
+          },
+          "analysis_task_id": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+          },
+          "input": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/input_ref"
+          },
+          "analysis_profile": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/profile_ref"
+          },
+          "version_manifest": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/version_manifest"
+          },
+          "quality_gate": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "enum": [
+                  "passed",
+                  "degraded",
+                  "blocked"
+                ]
+              },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "check_key": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$"
+                    },
+                    "status": {
+                      "enum": [
+                        "passed",
+                        "degraded",
+                        "blocked"
+                      ]
+                    },
+                    "detail_code": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                    }
+                  },
+                  "required": [
+                    "check_key",
+                    "status",
+                    "detail_code"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "status",
+              "checks"
+            ],
+            "additionalProperties": false
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "metric_key": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$"
+                },
+                "availability": {
+                  "enum": [
+                    "available",
+                    "unavailable",
+                    "blocked"
+                  ]
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": [
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/dto_text"
+                    }
+                  ]
+                },
+                "unit": {
+                  "$ref": "#/components/schemas/Gateway_common/$defs/unit_code"
+                },
+                "confidence": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "reason_code": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                },
+                "evidence_refs": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                  }
+                }
+              },
+              "required": [
+                "metric_key",
+                "availability",
+                "evidence_refs"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "availability": {
+                        "const": "available"
+                      }
+                    },
+                    "required": [
+                      "availability"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "value"
+                    ]
+                  },
+                  "else": {
+                    "required": [
+                      "reason_code"
+                    ],
+                    "not": {
+                      "required": [
+                        "value"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "diagnostic_key": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$"
+                },
+                "rule_version": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                },
+                "severity": {
+                  "enum": [
+                    "info",
+                    "minor",
+                    "major",
+                    "critical"
+                  ]
+                },
+                "confidence": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "review_state": {
+                  "enum": [
+                    "auto_confirmed",
+                    "needs_review"
+                  ]
+                },
+                "metric_refs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$"
+                  }
+                },
+                "evidence_refs": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                  }
+                }
+              },
+              "required": [
+                "diagnostic_key",
+                "rule_version",
+                "severity",
+                "confidence",
+                "review_state",
+                "metric_refs",
+                "evidence_refs"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "evidence_id": {
+                  "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                },
+                "kind": {
+                  "enum": [
+                    "frame",
+                    "time_range",
+                    "artifact"
+                  ]
+                },
+                "media_ref_id": {
+                  "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                },
+                "start_ms": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "end_ms": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "artifact_ref": {
+                  "type": "object",
+                  "properties": {
+                    "artifact_id": {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                    },
+                    "sha256": {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/sha256"
+                    },
+                    "media_type": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+$"
+                    }
+                  },
+                  "required": [
+                    "artifact_id",
+                    "sha256",
+                    "media_type"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "evidence_id",
+                "kind",
+                "media_ref_id"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "kind": {
+                        "const": "frame"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "start_ms"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "kind": {
+                        "const": "time_range"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "start_ms",
+                      "end_ms"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "kind": {
+                        "const": "artifact"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "artifact_ref"
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          "report_data_ref": {
+            "type": "object",
+            "properties": {
+              "artifact_id": {
+                "$ref": "#/components/schemas/Gateway_common/$defs/id"
+              },
+              "sha256": {
+                "$ref": "#/components/schemas/Gateway_common/$defs/sha256"
+              },
+              "report_schema_version": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+              }
+            },
+            "required": [
+              "artifact_id",
+              "sha256",
+              "report_schema_version"
+            ],
+            "additionalProperties": false,
+            "$comment": "MOCK(AG-M08): 报告结构登记前只传产物 ID、摘要和版本。"
+          },
+          "extensions": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/extensions"
+          }
+        },
+        "required": [
+          "contract",
+          "contract_version",
+          "analysis_task_id",
+          "input",
+          "analysis_profile",
+          "version_manifest",
+          "quality_gate",
+          "metrics",
+          "diagnostics",
+          "evidence"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "quality_gate": {
+                  "properties": {
+                    "status": {
+                      "const": "blocked"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              },
+              "required": [
+                "quality_gate"
+              ]
+            },
+            "then": {
+              "properties": {
+                "metrics": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "availability": {
+                          "const": "available"
+                        }
+                      },
+                      "required": [
+                        "availability"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Gateway_result-receipt": {
+        "title": "AnalysisResultReceipt",
+        "type": "object",
+        "properties": {
+          "contract": {
+            "const": "analysis-gateway"
+          },
+          "contract_version": {
+            "type": "integer",
+            "const": 1
+          },
+          "analysis_task_id": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+          },
+          "analysis_run_id": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "result_digest": {
+            "$ref": "#/components/schemas/Gateway_result-submission/$defs/result_digest"
+          },
+          "review_state": {
+            "const": "pending_review"
+          },
+          "accepted_at": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/utc_timestamp"
+          },
+          "provenance_kind": {
+            "enum": [
+              "engine",
+              "mock"
+            ]
+          }
+        },
+        "required": [
+          "contract",
+          "contract_version",
+          "analysis_task_id",
+          "analysis_run_id",
+          "attempt",
+          "result_digest",
+          "review_state",
+          "accepted_at",
+          "provenance_kind"
+        ],
+        "additionalProperties": false
+      },
+      "Gateway_event": {
+        "title": "AnalysisEvent",
+        "type": "object",
+        "properties": {
+          "contract": {
+            "const": "analysis-gateway"
+          },
+          "contract_version": {
+            "type": "integer",
+            "const": 1
+          },
+          "analysis_task_id": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+          },
+          "sequence": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "occurred_at": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/utc_timestamp"
+          },
+          "type": {
+            "enum": [
+              "state_changed",
+              "progress",
+              "run_started",
+              "run_finished"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/task_state"
+          },
+          "progress": {
+            "type": "object",
+            "properties": {
+              "stage": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+              },
+              "fraction": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "stage",
+              "fraction"
+            ],
+            "additionalProperties": false
+          },
+          "extensions": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/extensions"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "analysis_run_id": {
+                "$ref": "#/components/schemas/Gateway_common/$defs/id"
+              },
+              "attempt": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "state": {
+                "enum": [
+                  "succeeded",
+                  "failed",
+                  "cancelled"
+                ]
+              }
+            },
+            "required": [
+              "analysis_run_id",
+              "attempt"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contract",
+          "contract_version",
+          "analysis_task_id",
+          "sequence",
+          "occurred_at",
+          "type"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "state_changed"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "required": [
+                "state"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "progress"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "required": [
+                "progress"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "run_started",
+                    "run_finished"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "required": [
+                "payload"
+              ],
+              "properties": {
+                "state": false
+              }
+            },
+            "else": {
+              "properties": {
+                "payload": false
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "run_finished"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "required": [
+                    "state"
+                  ]
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "payload": {
+                  "properties": {
+                    "state": false
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Gateway_input-snapshot": {
+        "title": "AnalysisInputSnapshot",
+        "type": "object",
+        "properties": {
+          "contract": {
+            "const": "analysis-gateway"
+          },
+          "contract_version": {
+            "type": "integer",
+            "const": 1
+          },
+          "input_id": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+          },
+          "input_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/utc_timestamp"
+          },
+          "source": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "venue_capture"
+                  },
+                  "tenant_id": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                  },
+                  "site_id": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                  },
+                  "session_id": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                  },
+                  "edge_node_id": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                  },
+                  "device_id": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                  },
+                  "capture_id": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "tenant_id",
+                  "site_id",
+                  "session_id",
+                  "edge_node_id",
+                  "device_id",
+                  "capture_id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "personal_upload"
+                  },
+                  "owner_ref": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                  },
+                  "upload_ref": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                  },
+                  "workspace_ref": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "owner_ref",
+                  "upload_ref"
+                ],
+                "additionalProperties": false,
+                "$comment": "MOCK(AG-M02): PU-5 审批前使用不透明个人归属引用。"
+              }
+            ]
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "media_ref_id": {
+                  "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                },
+                "media_ref_kind": {
+                  "enum": [
+                    "cloud_video_asset",
+                    "edge_local_file",
+                    "personal_upload_file"
+                  ]
+                },
+                "role": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                },
+                "view_label": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sha256": {
+                  "$ref": "#/components/schemas/Gateway_common/$defs/sha256"
+                },
+                "size_bytes": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "container": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                },
+                "video_codec": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                },
+                "duration_ms": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "frame_rate": {
+                  "type": "object",
+                  "properties": {
+                    "num": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "den": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "num",
+                    "den"
+                  ],
+                  "additionalProperties": false
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "media_ref_id",
+                "media_ref_kind",
+                "role",
+                "sha256",
+                "size_bytes",
+                "container",
+                "video_codec",
+                "duration_ms",
+                "frame_rate",
+                "width",
+                "height"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1
+          },
+          "media_alignment": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "enum": [
+                  "single_media",
+                  "unaligned",
+                  "declared",
+                  "verified"
+                ]
+              },
+              "alignment_evidence_ref": {
+                "$ref": "#/components/schemas/Gateway_common/$defs/id"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "declared",
+                        "verified"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "alignment_evidence_ref"
+                  ]
+                },
+                "else": {
+                  "not": {
+                    "required": [
+                      "alignment_evidence_ref"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "subject_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+            },
+            "$comment": "MOCK(AG-M09): 业务档案落地前使用不透明主体引用。"
+          },
+          "extensions": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/extensions"
+          }
+        },
+        "required": [
+          "contract",
+          "contract_version",
+          "input_id",
+          "input_revision",
+          "created_at",
+          "source",
+          "media",
+          "media_alignment"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "media": {
+                  "minItems": 2
+                }
+              },
+              "required": [
+                "media"
+              ]
+            },
+            "then": {
+              "properties": {
+                "media_alignment": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "unaligned",
+                        "declared",
+                        "verified"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              },
+              "required": [
+                "media_alignment"
+              ]
+            },
+            "else": {
+              "properties": {
+                "media_alignment": {
+                  "properties": {
+                    "status": {
+                      "const": "single_media"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              },
+              "required": [
+                "media_alignment"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "media_alignment": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "declared",
+                        "verified"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              },
+              "required": [
+                "media_alignment"
+              ]
+            },
+            "then": {
+              "properties": {
+                "media": {
+                  "items": {
+                    "properties": {
+                      "view_label": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                      }
+                    },
+                    "required": [
+                      "role",
+                      "view_label"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "source": {
+                  "properties": {
+                    "kind": {
+                      "const": "personal_upload"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                }
+              },
+              "required": [
+                "source"
+              ]
+            },
+            "then": {
+              "properties": {
+                "media": {
+                  "items": {
+                    "properties": {
+                      "media_ref_kind": {
+                        "not": {
+                          "const": "edge_local_file"
+                        }
+                      }
+                    }
+                  }
+                },
+                "extensions": {
+                  "$ref": "#/components/schemas/Gateway_input-snapshot/$defs/personal_extensions"
+                }
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "personal_extensions": {
+            "propertyNames": {
+              "not": {
+                "enum": [
+                  "site_id",
+                  "session_id",
+                  "edge_node_id",
+                  "device_id"
+                ]
+              }
+            },
+            "items": {
+              "$ref": "#/components/schemas/Gateway_input-snapshot/$defs/personal_extensions"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Gateway_input-snapshot/$defs/personal_extensions"
+            }
+          }
+        }
+      },
+      "Gateway_task": {
+        "title": "AnalysisTask",
+        "type": "object",
+        "properties": {
+          "contract": {
+            "const": "analysis-gateway"
+          },
+          "contract_version": {
+            "type": "integer",
+            "const": 1
+          },
+          "analysis_task_id": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+          },
+          "input": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/input_ref"
+          },
+          "analysis_profile": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/profile_ref"
+          },
+          "state": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/task_state"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/utc_timestamp"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/utc_timestamp"
+          },
+          "latest_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Gateway_task/$defs/analysis_run"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rerun_of_task_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Gateway_common/$defs/id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/error"
+          },
+          "extensions": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/extensions"
+          }
+        },
+        "required": [
+          "contract",
+          "contract_version",
+          "analysis_task_id",
+          "input",
+          "analysis_profile",
+          "state",
+          "created_at",
+          "updated_at"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "failed"
+                }
+              },
+              "required": [
+                "state"
+              ]
+            },
+            "then": {
+              "required": [
+                "error"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "error"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "enum": [
+                    "accepted",
+                    "queued"
+                  ]
+                }
+              },
+              "required": [
+                "state"
+              ]
+            },
+            "then": {
+              "properties": {
+                "latest_run": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "succeeded"
+                }
+              },
+              "required": [
+                "state"
+              ]
+            },
+            "then": {
+              "properties": {
+                "latest_run": {
+                  "properties": {
+                    "state": {
+                      "const": "succeeded"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "latest_run"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "failed"
+                }
+              },
+              "required": [
+                "state"
+              ]
+            },
+            "then": {
+              "properties": {
+                "latest_run": {
+                  "properties": {
+                    "state": {
+                      "const": "failed"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "cancelled"
+                }
+              },
+              "required": [
+                "state"
+              ]
+            },
+            "then": {
+              "properties": {
+                "latest_run": {
+                  "properties": {
+                    "state": {
+                      "const": "cancelled"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "analysis_run": {
+            "type": "object",
+            "properties": {
+              "analysis_run_id": {
+                "$ref": "#/components/schemas/Gateway_common/$defs/id"
+              },
+              "attempt": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "state": {
+                "enum": [
+                  "running",
+                  "succeeded",
+                  "failed",
+                  "cancelled"
+                ]
+              },
+              "started_at": {
+                "$ref": "#/components/schemas/Gateway_common/$defs/utc_timestamp"
+              },
+              "finished_at": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/utc_timestamp"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "version_manifest": {
+                "$ref": "#/components/schemas/Gateway_common/$defs/version_manifest"
+              },
+              "error": {
+                "$ref": "#/components/schemas/Gateway_common/$defs/error"
+              }
+            },
+            "required": [
+              "analysis_run_id",
+              "attempt",
+              "state",
+              "started_at",
+              "version_manifest"
+            ],
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "state": {
+                      "const": "failed"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "error"
+                  ]
+                },
+                "else": {
+                  "not": {
+                    "required": [
+                      "error"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        }
       }
     },
     "securitySchemes": {

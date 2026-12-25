@@ -139,7 +139,7 @@ AG-M05 负责 HTTP 绑定、Cloud 持久化与授权实现，并以鉴权矩阵�
 
 DTO 仅传可授权的资源引用与必要元数据，禁止本地路径、URL、对象键、凭据、姓名、人脸图像、原始帧和其他个人信息。这一限制同样适用于错误消息、扩展和 Profile 参数。Schema 对指标字符串值、错误消息及任意深度的扩展对象键名与字符串值应用同一文本规则，拒绝含 `://` 的文本及常见的本地绝对路径，包括嵌在文本中的 POSIX 路径、Windows 盘符路径和 UNC 路径。提供者仍须校验授权与脱敏。鉴权由传输层身份决定。
 
-Cloud 持有分析任务分派和结果接纳、发布版本与读权限的权威，执行方持有运行事实。任务下发及结果上行待后续同步协议版本，沿用 M4 v1 事件白名单。结果接纳服务身份遵循[结果接纳规格](../../openspec/specs/analysis-result-ingest/spec.md)。HTTP 绑定、持久化及路由由 Cloud 实施 Change 定义。 `MOCK(AG-M05)` `MOCK(AG-M06)` [云边同步 v1 权威表](../architecture/cloud-edge-sync-v1.md#authority)
+Cloud 持有分析任务分派和结果接纳、发布版本与读权限的权威，执行方持有运行事实。任务下发及结果上行使用独立 Edge HTTP 绑定，M4 v1 事件白名单保持不变。结果接纳服务身份遵循[结果接纳规格](../../openspec/specs/analysis-result-ingest/spec.md)。HTTP 绑定、持久化及路由由 Cloud 实施 Change 定义。 `MOCK(AG-M05)` `MOCK(AG-M06)` [云边同步 v1 权威表](../architecture/cloud-edge-sync-v1.md#authority)
 
 | 消费者 | 契约接入点 |
 | --- | --- |
@@ -206,6 +206,29 @@ MOCK(AG-M12) examples 中带 freestyle 的文件均为结构测试数据，engin
 
 ### 结果摘要字节
 
-只对完整 AnalysisResult 按 RFC 8785 JCS 生成 UTF-8 字节并计算 SHA-256，输出小写十六进制。外层提交信封不参与计算。拒绝重复键、孤立 surrogate、NaN、Infinity、溢出到无穷的浮点数及超出 ±(2^53−1) 的整数。浮点使用 binary64 最短往返格式，遵循 ECMAScript 指数阈值，负零输出 0。对象键按 UTF-16 码元排序，数组保持顺序，字符串不做 NFC 归一化。摘要不符返回 422 `validation_failed`。
+只对完整 AnalysisResult 按 RFC 8785 JCS 生成 UTF-8 字节并计算 SHA-256，输出小写十六进制。外层提交信封不参与计算。规范化字节只用于计算摘要，请求体须提交原 JSON，因为较大浮点数（如 1e20）规范化后成为越界整数，会被严格解析拒绝。拒绝重复键、孤立 surrogate、NaN、Infinity、溢出到无穷的浮点数及超出 ±(2^53−1) 的整数。浮点使用 binary64 最短往返格式，遵循 ECMAScript 指数阈值，负零输出 0。对象键按 UTF-16 码元排序，数组保持顺序，字符串不做 NFC 归一化。摘要不符返回 422 `validation_failed`。
 
-[跨端测试向量](analysis-gateway/v1/jcs-vectors.json) 的 valid 逐项给出原文 raw、规范化字节 utf8_hex 与 sha256，reject 中的每个原文均应被拒绝。AG-M05 仍待 Cloud 结果接纳与鉴权矩阵落地、Edge 回贴核对结果。
+[跨端测试向量](analysis-gateway/v1/jcs-vectors.json) 的 valid 逐项给出原文 raw、规范化字节 utf8_hex 与 sha256，reject 中的每个原文均应被拒绝。[Tr-Div 已核对参考向量](https://github.com/TuIanL/zhiyong-swim-platform/pull/28#issuecomment-8040345940)。AG-M05 保持 open，待 Edge Runtime 实际摘要生成路径接入后复验。
+
+### HTTP 操作与重试
+
+媒体登记的 SHA-256 归一为小写，整数值（包括帧率分子分母）归一为整数后再比较、保存和返回。容器与编码名禁止尾换行。所有分析接口在数据库连接池耗尽时返回 429，响应头 `Retry-After: 1`，正文 `{"detail":{"code":"rate_limited","message":"请稍后重试","retryable":true}}`。等待至少一秒后按原键重试。锁超时和死锁不按限流处理。
+
+User 使用登录凭据。以下路径以 `/api/v1/tenants/{tenant_id}/sites/{site_id}` 为前缀。没有 S-read 返回 404，只有 S-read 返回 403。成功均返回 200，响应包含封闭的 `task` 和同层 `session_id`、`capture_id`、可空的 `cancel_requested_at`。
+
+- POST `/training-sessions/{session_id}/analysis-tasks` 要求 Idempotency-Key，必填 capture_id，可传 rerun_of_task_id、analysis_profile、parameters。默认为 freestyle.basic@1 和 `{"stroke":"freestyle","view":"side"}`。只引用单条已接纳的拼接成品，复用未变化的快照。媒体描述尚未登记时返回 422 input_unavailable，待登记后原键重试。
+- POST `/analysis-tasks/{analysis_task_id}/cancel` 可传脱敏 reason。记录请求后等待节点停止确认，终态保持不变。
+
+下列 Edge 接口以 `/api/v1/edge/analysis` 为前缀。任务越域返回 404，同域错节点返回 403 executor_mismatch。成功均返回 200。
+
+| 方法与路径 | 内容 |
+| --- | --- |
+| GET /assignments | 无认领副作用。limit 默认 50，范围 1–100。assignments 返回待执行任务及 snapshot、analysis_profile、parameters，cancellations 返回待停止任务。两组分别限量 |
+| POST /tasks/{analysis_task_id}/events | Idempotency-Key 必填。传 type、analysis_run_id、attempt。run_started 加 version_manifest，progress 加 progress，run_finished 加 state，failed 还须传 error。响应在任务包裹外层增加 event |
+| POST /tasks/{analysis_task_id}/cancel-ack | 空对象，确认未启动的待取消任务。返回任务包裹和 event |
+| POST /tasks/{analysis_task_id}/failures | 未启动时传 error，code 仅允许 input_unavailable。返回任务包裹和 event |
+| POST /tasks/{analysis_task_id}/result | 运行中提交完整 AnalysisResultSubmission，返回 AnalysisResultReceipt。相同绑定与摘要重放返回原收据。report_data_ref 随结果原样保存 |
+
+每任务仅允许 attempt=1。失败后重发开始请求（含原键）返回 409 invalid_state_transition，Edge 应移出重试队列。再次分析需用户新建任务。成功由结果接纳事务写入，单独上报 succeeded 仅可重放已接纳结束事件。
+
+输入和运行绑定错误按 input_id、input_revision、Profile、analysis_run_id、attempt、version_manifest 顺序核对。输入错误返回 409 input_revision_mismatch，运行错误返回 409 stale_run，`detail.details.extensions["zhiyong.binding_mismatch"]` 仅含首个不符字段名。Profile 单独返回 409 profile_mismatch。已接纳运行重放前校验绑定，未接纳运行先判断任务终态再判断运行是否过期。

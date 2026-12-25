@@ -29,7 +29,7 @@
 
 ### 已决定事项与待确认事项
 
-负责人 TuIan 于 2026-12-21 批准 Q1–Q5、Q7–Q11；决定选项与保留的替代方案如下。Q6 仍需 Mike 确认。
+负责人 TuIan 于 2026-12-21 批准 Q1–Q5、Q7–Q11；决定选项与保留的替代方案如下。Q6 已由 Mike 确认选 A。
 
 #### Q1 Edge 与 Cloud 传输（已决定，2026-12-21）
 
@@ -60,12 +60,12 @@
 - **A（已决定）**：具当前 Session 管理权限的 Coach 对整份真实报告发布/撤回，记录复核人和服务端时间。单条诊断复核、Athlete 可见范围留在关系 Change。
 - **B（保留选项）**：只生成 `pending_review` 报告，不做发布。
 
-#### Q6 拼接画面采集身份（推荐口径，仍需 Mike 确认）
+#### Q6 拼接画面采集身份（[Mike / Tr-Div 于 2026-12-24 已确认选 A](https://github.com/TuIanL/zhiyong-swim-platform/pull/28#issuecomment-8039418101)）
 
-- **A（推荐，待 Mike 确认）**：拼接输出登记为独立虚拟 Device，并有一条已正常接纳的 `capture.recorded`；AnalysisInputSnapshot 只引用这一条采集。
+- **A（Mike 已确认）**：拼接输出登记为独立虚拟 Device，并有一条已正常接纳的 `capture.recorded`；AnalysisInputSnapshot 只引用这一条采集。
 - **B（保留选项）**：沿用主机位 Device/`capture_id`，拼接仅为文件内容。
 - **C（保留选项）**：水上/水下分别保留 capture，再另建有关联的拼接 capture。
-- Cloud 不自行配对双机或改采集模型。任务与快照必须等待 Mike 对 Edge 侧事实确认。
+- Cloud 不自行配对双机或改采集模型。Mike 已确认上述 Edge 侧事实。
 
 #### Q7 PR 切分（已决定，2026-12-21）
 
@@ -111,7 +111,7 @@
 
 ### PR #24 采集投影、媒体登记与任务创建
 
-任务创建只核对 Inbox 中同一组 Tenant/Site/Session/EdgeNode/Device/`capture_id` 归属，消费 `capture.recorded` 且 `disposition=applied` 的事实。EdgeNode 固定为 capture 事实的 Node，客户端不能指定执行方。Q6 的虚拟 Device 与单条 capture 仍须 Mike 确认。
+任务创建只核对 Inbox 中同一组 Tenant/Site/Session/EdgeNode/Device/`capture_id` 归属，消费 `capture.recorded` 且 `disposition=applied` 的事实。EdgeNode 固定为 capture 事实的 Node，客户端不能指定执行方。Q6 的虚拟 Device 与单条 capture 已由 Mike 确认。
 
 EdgeCredential 媒体描述操作先验证该 capture 属于当前凭据 Node、Device 与路径 Session/Site 匹配，并已正常接纳。描述不可变；同内容重放返回原记录，异内容冲突。快照媒体元数据只来自此登记；没有描述返回 `input_unavailable`。Cloud 不读取 Edge 文件、不猜尺寸，也不要求上传 Cloud VideoAsset。当前分析 profile 只接收 `freestyle.basic@1`，媒体 role 为 `stitched_side`，单路对齐状态为 `single_media`。
 
@@ -175,7 +175,7 @@ Web 后续 Change 从一次已授权读取的 ReportData JSON 与用户有权看
 
 ## Migration Plan
 
-1. **PR 1（已决定的 Q7）**：等 PR #24 合并并核对迁移链；落地媒体描述、任务/快照/运行/事件/取消/运行前失败/结果接纳与完整鉴权矩阵，满足 AG-M05 退出条件后移除活动标记并登记 replaced。Q6 需 Mike 在对应实现前确认。
+1. **PR 1（已决定的 Q7）**：等 PR #24 合并并核对迁移链；落地媒体描述、任务/快照/运行/事件/取消/运行前失败/结果接纳与完整鉴权矩阵，满足 AG-M05 退出条件后移除活动标记并登记 replaced。Q6 已由 Mike 在对应实现前确认。
 2. **PR 2（已决定的 Q7）**：落地 ReportData Schema/正反样例、确定性派生、发布/撤回、只读查询与 OpenAPI；满足 AG-M08 退出条件后移除活动标记并登记 replaced。D4 的 PDF 由后续 Web Change 承接，不在 PR 2 实现。
 3. 迁移只在 PR #24 合并后追加；含任务数据的数据库不得通过降级丢弃记录。应用回滚保留新表和已接纳结果，后续前滚修复。
 4. PR 1/2 均保持 AG-M06 open（独立 Edge HTTP 方案未扩同步白名单）和 AG-M09 open（学员关系/本人读取不在范围）。
