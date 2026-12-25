@@ -3,6 +3,23 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  venue-console:
+    name: Venue Console Node 22
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/venue-console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - run: npm run test:e2e
   test:
     runs-on: ubuntu-latest
     steps:
