@@ -388,15 +388,13 @@ def test_identical_bytes_from_two_devices_verify_as_distinct_assets(
     digest = hashlib.sha256(content).hexdigest()
     org = build_edge_org(client, seeded_account)
     node_a, token_a = activate_node(client, org["oh"], org["base"], name="Camera cart A", key="same-byte-node-a")
-    node_b, token_b = activate_node(client, org["oh"], org["base"], name="Camera cart B", key="same-byte-node-b")
     device_a = make_device(client, org["oh"], org["base"], node_a["id"], name="CAM-A", key="same-byte-device-a")
-    device_b = make_device(client, org["oh"], org["base"], node_b["id"], name="CAM-B", key="same-byte-device-b")
+    device_b = make_device(client, org["oh"], org["base"], node_a["id"], name="CAM-B", key="same-byte-device-b")
     session = new_edge_session(client, org, key="same-byte-session")
 
-    nodes = {token_a: node_a, token_b: node_b}
 
     def upload_from(token, device, key, raw_capture_time):
-        sync = sync_request(client, org["oh"], org["base"], session["id"], nodes[token]["id"], device["id"])
+        sync = sync_request(client, org["oh"], org["base"], session["id"], node_a["id"], device["id"])
         headers = {"Authorization": f"Bearer {token}", "Idempotency-Key": key}
         metadata = {
             "device_time_basis": "unknown", "video_timebase_kind": "relative",
@@ -437,7 +435,7 @@ def test_identical_bytes_from_two_devices_verify_as_distinct_assets(
         return upload, read.json()
 
     upload_a, asset_a = upload_from(token_a, device_a, "same-bytes-a", "camera A capture")
-    upload_b, asset_b = upload_from(token_b, device_b, "same-bytes-b", "camera B capture")
+    upload_b, asset_b = upload_from(token_a, device_b, "same-bytes-b", "camera B capture")
     assert asset_a["id"] != asset_b["id"]
     assert upload_a["id"] != upload_b["id"]
     assert asset_a["source_device_id"] == device_a["id"]
@@ -1135,8 +1133,17 @@ def test_sync_request_reuses_ready_edge_asset(client, app, seeded_account, confi
         json={"parts": [{"part_number": 1, "etag": etag}]},
     )
     assert complete.status_code == 202, complete.text
+    from swimplatform.models import MediaSyncRequest
+    with app.state.sessions() as db:
+        assert db.get(MediaSyncRequest, first["id"]).status == "requested"
+        assert db.get(UploadSession, upload["id"]).status == "completing"
+        assert db.get(VideoAsset, asset["id"]).status == "pending_upload"
+    for kind in ("playback-url", "download-url"):
+        blocked = client.post(org["base"] + f"/video-assets/{asset['id']}/{kind}", headers=org["oh"])
+        assert blocked.status_code == 409 and "url" not in blocked.json()
     drain_worker(app)
     with app.state.sessions() as db:
+        assert db.get(MediaSyncRequest, first["id"]).status == "fulfilled"
         ready = db.get(VideoAsset, asset["id"])
         assert ready.status == "ready" and ready.source_capture_id == first["capture_id"]
         original = FIXTURE.read_bytes()

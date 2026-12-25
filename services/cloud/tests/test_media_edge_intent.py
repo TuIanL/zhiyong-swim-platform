@@ -43,13 +43,45 @@ def activate_node(client, owner_headers, base, *, name="N1", key="node-key-1"):
     return node, credential["token"]
 
 
+def admit_capture(client, base, session_id, node_id, device_id, capture_id=None):
+    """经过正式分配、接单和事件入口，重复请求复用已接纳的采集。"""
+    from uuid import uuid4
+    from test_task_control import SYNC, assign, auth
+    token, manager = next((key, headers) for key, (headers, _, ident) in _NODE_SCOPES.items()
+                          if ident == node_id)
+    url = base + f"/training-sessions/{session_id}/training-task"
+    view = client.get(url, headers=manager)
+    if view.status_code == 404:
+        result = assign(client, {"base": base, "oh": manager}, {"id": node_id},
+                        {"id": session_id}, key="media-" + session_id)
+        assert result.status_code == 201, result.text
+        view = client.get(url, headers=manager)
+    task = view.json()
+    capture_id = capture_id or str(uuid4())
+    if any(c["capture_id"] == capture_id for c in task["captures"]):
+        return capture_id
+    headers = auth(token)
+    assignment = task["assignment_id"]
+    seq = client.get(SYNC + "/reconcile?assignment_id=" + assignment, headers=headers).json()["next_edge_seq"]
+    events = [("capture.recorded", dict(device_id=device_id, capture_id=capture_id))]
+    if seq == 1:
+        events.insert(0, ("training_task.accepted", {}))
+    for position, (kind, payload) in enumerate(events, seq):
+        result = client.post(SYNC + "/events", headers=headers, json=dict(
+            tenant_id=base.split("/")[-3], site_id=base.split("/")[-1], edge_node_id=node_id,
+            session_id=session_id, task_id=task["task_id"], assignment_id=assignment,
+            schema_version=1, task_version=1, sequence=position, event_id=str(uuid4()),
+            type=kind, payload=payload, occurred_at="2026-12-18T00:00:00Z"))
+        assert result.status_code == 200 and result.json()["disposition"] == "applied", result.text
+    return capture_id
+
+
 def sync_request(client, owner_headers, base, session_id, node_id, device_id, *, capture_id=None,
                  purpose="coach_review"):
-    from uuid import uuid4
-
+    capture_id = admit_capture(client, base, session_id, node_id, device_id, capture_id)
     response = client.post(
         base + f"/training-sessions/{session_id}/media-sync-requests", headers=owner_headers,
-        json={"capture_id": capture_id or str(uuid4()), "target_edge_node_id": node_id,
+        json={"capture_id": capture_id, "target_edge_node_id": node_id,
               "target_device_id": device_id, "purpose": purpose},
     )
     assert response.status_code == 201, response.text
@@ -185,9 +217,8 @@ def test_edge_intent_replay_requires_current_credential(client, seeded_account):
 def test_identical_bytes_from_two_devices_keep_distinct_capture_identity(client, seeded_account):
     org = build(client, seeded_account)
     node, token = activate_node(client, org["oh"], org["base"])
-    node_b, token_b = activate_node(client, org["oh"], org["base"], name="N2", key="node-capture-b")
     device_a = make_device(client, org["oh"], org["base"], node["id"], name="CAM-A", key="device-capture-a")
-    device_b = make_device(client, org["oh"], org["base"], node_b["id"], name="CAM-B", key="device-capture-b")
+    device_b = make_device(client, org["oh"], org["base"], node["id"], name="CAM-B", key="device-capture-b")
     session = make_session(client, org)
     metadata_a = {
         "device_time_basis": "utc", "capture_started_at_utc": "2026-11-13T01:00:00Z",
@@ -204,7 +235,7 @@ def test_identical_bytes_from_two_devices_keep_distinct_capture_identity(client,
         capture_metadata=metadata_a,
     )
     second = edge_intent(
-        client, token_b, session["id"], device_b["id"], key="same-content-capture-b",
+        client, token, session["id"], device_b["id"], key="same-content-capture-b",
         capture_metadata=metadata_b,
     )
     assert first.status_code == second.status_code == 201

@@ -20,7 +20,7 @@ pytestmark = pytest.mark.postgresql
 
 
 @pytest.fixture
-def controlled(pg_databases, seeded_account, pg_environment, record_property):
+def controlled(pg_databases, seeded_account, pg_environment, record_property, request):
     database = pg_databases()
     app, engine = _pooled_app(database)
     @event.listens_for(engine, "begin")
@@ -30,7 +30,17 @@ def controlled(pg_databases, seeded_account, pg_environment, record_property):
 
     race = SyncRace(app, SESSION_LOCK, pg_environment, database.name)
 
-    def ordered(left, right, reverse):
+    def ordered(left, right, reverse, *, node_lock=False, during_wait=None):
+        if node_lock:
+            race.predicate = lambda sql: "from edge_nodes" in sql and "for update" in sql
+        if during_wait:
+            observe = race.observe_database_lock_wait
+
+            def observed(timeout_seconds):
+                observe(timeout_seconds)
+                during_wait()
+
+            race.observe_database_lock_wait = observed
         jobs = (right, left) if reverse else (left, right)
         results = run_ordered(race, *jobs, record_property)
         race.armed = False
@@ -40,8 +50,13 @@ def controlled(pg_databases, seeded_account, pg_environment, record_property):
 
     try:
         with TestClient(app) as client:
-            org, node, token, device, session, request = edge_scope(client, seeded_account, app)
-        yield app, ordered, org, node, token, device, session, request, database
+            if request.node.get_closest_marker("with_media"):
+                org, node, token, device, session, sync = edge_scope(client, seeded_account, app)
+            else:
+                from test_media_sync_requests import scope
+                org, node, token, device, session = scope(client, lambda name: seeded_account(name, application=app))
+                sync = None
+        yield app, ordered, org, node, token, device, session, sync, database
     finally:
         race.close()
         engine.dispose()
@@ -79,6 +94,7 @@ def test_l2_assignment(controlled, action, reverse):
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("target", ["parent", "task"])
 @pytest.mark.parametrize("action", ["request", "revoke", "intent", "replay", "read", "abort", "finalize"])
+@pytest.mark.with_media
 def test_l1_l3_same_session(controlled, target, action, reverse):
     app, ordered, org, node, token, device, session, request, _ = controlled
     url = f"/api/v1/edge/sessions/{session['id']}/upload-sessions"
@@ -90,7 +106,7 @@ def test_l1_l3_same_session(controlled, target, action, reverse):
                            json=intent_body(device, request, SHA))
 
     with TestClient(app) as client:
-        task = assign(client, org, node, session).json()
+        task = assign(client, org, node, session, key="media-" + session["id"]).json()
         if action in ("replay", "read", "abort", "revoke"):
             upload = intent(client).json()["upload_session"]
             resource = "/api/v1/edge/upload-sessions/" + upload["id"]
@@ -102,7 +118,7 @@ def test_l1_l3_same_session(controlled, target, action, reverse):
 
     def media(client):
         if action == "request":
-            return client.post(requests, headers=org["oh"], json=body(node, device))
+            return client.post(requests, headers=org["oh"], json=body(node, device, capture_id=request["capture_id"]))
         if action == "revoke":
             return client.post(requests + "/" + request["id"] + "/revoke", headers=org["oh"])
         if action in ("intent", "replay"):
@@ -156,6 +172,7 @@ def test_pg_history_guard(controlled):
     assert count(app, TaskCommand) == 1
 
 
+@pytest.mark.with_media
 def test_pg_replay_lock_order(controlled):
     app, _, org, node, token, device, session, request, _ = controlled
     locks = []
@@ -182,10 +199,11 @@ def test_pg_replay_lock_order(controlled):
 
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("action", ["replay", "read", "abort"])
+@pytest.mark.with_media
 def test_l1_edge_and_worker(controlled, action, reverse):
     app, ordered, org, node, token, device, session, request, _ = controlled
     with TestClient(app) as client:
-        task = assign(client, org, node, session).json()
+        task = assign(client, org, node, session, key="media-" + session["id"]).json()
     upload_id, asset_id, snapshot, obj = _completing_edge_upload(
         app, org, token, device, session, request, "edge-versus-worker")
     path = "/api/v1/edge/upload-sessions/" + upload_id
@@ -202,7 +220,7 @@ def test_l1_edge_and_worker(controlled, action, reverse):
     response, _ = ordered(edge, lambda _: _finalize(app, snapshot, obj), reverse)
     assert response.status_code == {"read": 200, "abort": 204, "replay": 201}[action]
     with app.state.sessions() as db:
-        assert db.get(TrainingTask, task["task_id"]).status == "assigned"
+        assert db.get(TrainingTask, task["task_id"]).status == "accepted"
         pair = db.get(UploadSession, upload_id).status, db.get(VideoAsset, asset_id).status
         if action == "abort" and not reverse:
             assert pair == ("aborted", "failed")

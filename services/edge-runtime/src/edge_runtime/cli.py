@@ -7,8 +7,8 @@ import sqlite3
 import sys
 import time
 from hmac import compare_digest
-from http.server import BaseHTTPRequestHandler, HTTPServer
-from threading import Event, Thread
+from http.server import BaseHTTPRequestHandler
+from threading import BoundedSemaphore, Event, Lock, Thread
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -16,11 +16,16 @@ from .adapters import FakeNetwork, MockCloudAdapter, SystemClock, stamp
 from .binding import IsolatedBindingRegistry
 from .db import LedgerError, initialize, upgrade
 from .files import FileIntegrityError
+from .local_http import BoundedHTTPServer, send_stream_chunk
 from .media import RecordingProbeTimeout, RecordingQueryError, checked_recording, list_recordings, verify_recording
 from .protocol import ContractError, uuid_value
 from .recording import (DEFAULT_MAX_PENDING_SEGMENTS, DEFAULT_MAX_SCRATCH_BYTES, RecordingError, record_assignment,
                         record_segments, replay_assignment_segment)
 from .runtime import Runtime
+
+
+MAX_MEDIA_HANDLERS = 2
+OTHER_HTTP_HANDLERS = 4
 
 
 def config():
@@ -67,36 +72,68 @@ def _byte_range(value, size):
 
 
 def serve(root, binding, port, *, local_media_token=None):
-    if local_media_token is not None and not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", local_media_token):
+    if local_media_token is not None and (
+        len(local_media_token) < 32 or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", local_media_token)
+    ):
         raise LedgerError("invalid_local_media_token")
     media_token = local_media_token.encode("ascii") if local_media_token is not None else None
     network = FakeNetwork(online=False)
     runtime = Runtime(root, binding, MockCloudAdapter(binding, network))
     stop = Event()
+    media_slots = BoundedSemaphore(MAX_MEDIA_HANDLERS)
+    snapshot_lock = Lock()
     snapshot = {"state": "recovering", "ready": False, "sync": "paused"}
 
-    def coordinator():
+    def publish_snapshot(value):
         nonlocal snapshot
-        try:
-            with runtime:
-                while not stop.is_set():
-                    snapshot = runtime.diagnostics()
-                    if snapshot["ready"]:
-                        runtime.work_once()
-                    stop.wait(0.2)
-        except FileNotFoundError:
+        with snapshot_lock:
+            snapshot = value
+
+    def read_snapshot():
+        with snapshot_lock:
+            return snapshot
+
+    def is_stopping():
+        return shutting_down
+
+    def publish_failure(exc):
+        if isinstance(exc, FileNotFoundError):
             has_ledger = (Path(root) / "db/edge-runtime.sqlite3").exists()
             state = "not_ready" if has_ledger else "recovery_required"
-            snapshot = {"state": state, "ready": False, "sync": "paused"}
+            view = {"state": state, "ready": False, "sync": "paused"}
             if not has_ledger:
-                snapshot["reason"] = "ledger_missing"
-        except (OSError, sqlite3.Error, ValueError, LedgerError) as exc:
+                view["reason"] = "ledger_missing"
+        else:
             state = "identity_mismatch" if isinstance(exc, LedgerError) and str(exc) == "identity_mismatch" else "not_ready"
-            snapshot = {"state": state, "ready": False, "sync": "paused"}
+            view = {"state": state, "ready": False, "sync": "paused"}
             if isinstance(exc, LedgerError) and str(exc) == "upgrade_manifest_missing":
-                snapshot["reason"] = "upgrade_manifest_missing"
+                view["reason"] = "upgrade_manifest_missing"
             elif getattr(runtime, "db", None) and runtime.db.invalid:
-                snapshot["reason"] = "active_ledger_invalid"
+                view["reason"] = "active_ledger_invalid"
+        publish_snapshot(view)
+
+    def coordinator():
+        try:
+            with runtime:
+                try:
+                    while not stop.is_set():
+                        view = runtime.diagnostics()
+                        publish_snapshot(view)
+                        if view["ready"]:
+                            runtime.work_once()
+                        stop.wait(0.2)
+                except Exception as exc:
+                    try:
+                        publish_failure(exc)
+                        if runtime.db.invalid:
+                            runtime._stop_detached_workers()
+                    finally:
+                        # Keep directory and ledger descriptors alive until HTTP handlers exit.
+                        stop.wait()
+                    # Unwind Runtime as a failure so the next startup verifies file digests.
+                    raise
+        except Exception as exc:
+            publish_failure(exc)
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 5 if media_token is not None else None
@@ -127,10 +164,21 @@ def serve(root, binding, port, *, local_media_token=None):
             if scheme.lower() != "bearer" or not compare_digest(offered.lstrip(" ").encode("latin-1"), media_token):
                 self._json(401, {"error": "unauthorized"}, media=True)
                 return False
-            if not snapshot["ready"]:
+            if not read_snapshot()["ready"]:
                 self._json(503, {"error": "recordings_unavailable"}, media=True)
                 return False
             return True
+
+        def _media(self, handler, *args):
+            if not self._media_allowed():
+                return
+            if not media_slots.acquire(blocking=False):
+                self._json(503, {"error": "media_busy"}, media=True)
+                return
+            try:
+                handler(*args)
+            finally:
+                media_slots.release()
 
         def _recordings(self, query):
             try:
@@ -214,17 +262,14 @@ def serve(root, binding, port, *, local_media_token=None):
                     if ranges:
                         self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
                     self.end_headers()
+                    self.connection.setblocking(False)
                     while remaining:
                         if shutting_down:
                             self.close_connection = True
                             return
                         chunk = recording.read(min(remaining, 64 * 1024))
-                        budget = deadline - time.monotonic()
-                        if budget <= 0:
-                            self.close_connection = True
-                            return
-                        self.connection.settimeout(min(self.timeout, budget))
-                        self.wfile.write(chunk)
+                        send_stream_chunk(self.connection, chunk, min(deadline, time.monotonic() + self.timeout),
+                                          is_stopping)
                         remaining -= len(chunk)
             except (ConnectionError, TimeoutError):
                 self.close_connection = True
@@ -242,19 +287,17 @@ def serve(root, binding, port, *, local_media_token=None):
         def do_GET(self):
             path, _, query = self.path.partition("?")
             if path == "/v1/local/recordings":
-                if self._media_allowed():
-                    self._recordings(query)
+                self._media(self._recordings, query)
                 return
             match = re.fullmatch(r"/v1/local/recordings/([^/]+)/(verification|content)", path)
             if match is not None:
-                if self._media_allowed():
-                    handler = self._verification if match[2] == "verification" else self._content
-                    handler(match[1], query)
+                handler = self._verification if match[2] == "verification" else self._content
+                self._media(handler, match[1], query)
                 return
             if self.path not in ("/healthz", "/readyz", "/diagnostics"):
                 self.send_error(404)
                 return
-            view = snapshot
+            view = read_snapshot()
             data = {"alive": True} if self.path == "/healthz" else view
             self._json(503 if self.path == "/readyz" and not view["ready"] else 200, data)
 
@@ -264,19 +307,22 @@ def serve(root, binding, port, *, local_media_token=None):
         nonlocal shutting_down
         shutting_down = True
 
-    with HTTPServer(("127.0.0.1", port), Handler) as server:
-        # Report the assigned port to support subprocess tests without port races.
-        print(json.dumps({"host": "127.0.0.1", "port": server.server_port}), flush=True)
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            signal.signal(sig, shutdown)
-        server.timeout = 0.2
-        thread = Thread(target=coordinator)
-        thread.start()
-        try:
+    thread = Thread(target=coordinator, name="edge-runtime-coordinator")
+    try:
+        with BoundedHTTPServer(("127.0.0.1", port), Handler,
+                               max_handlers=MAX_MEDIA_HANDLERS + OTHER_HTTP_HANDLERS) as server:
+            # Report the assigned port to support subprocess tests without port races.
+            print(json.dumps({"host": "127.0.0.1", "port": server.server_port}), flush=True)
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                signal.signal(sig, shutdown)
+            server.timeout = 0.2
+            thread.start()
             while not shutting_down:
                 server.handle_request()
-        finally:
-            stop.set()
+    finally:
+        # The server has already closed active sockets and joined all request threads.
+        stop.set()
+        if thread.ident is not None:
             thread.join()
 
 

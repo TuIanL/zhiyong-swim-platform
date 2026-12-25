@@ -43,6 +43,8 @@ python -m pytest -q -o junit_family=xunit1 --junitxml=/tmp/m42-junit.xml
 
 录像目录默认关闭。先结束使用同一数据目录的录制进程，再以原有隔离配置、原数据目录和原 Tenant/Site/Node 启用目录。在同一个 Shell 中生成台架凭据、启动服务和发起查询。
 
+启用 `--local-media` 时，`EDGE_LOCAL_MEDIA_TOKEN` 至少需要 32 个字符，并符合现有 Bearer 字符规则。缺失、过短或格式无效时，服务在监听端口前退出，返回 `invalid_local_media_token`。开发环境原有短 Token 请用下面的命令重新生成，并同步更新使用该凭据的本机调用方。
+
 ```sh
 export EDGE_LOCAL_MEDIA_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 edge-runtime serve --local-media --port 8765 &
@@ -82,6 +84,13 @@ printf 'header = "Authorization: Bearer %s"\n' "$EDGE_LOCAL_MEDIA_TOKEN" |
 ```
 
 回放支持 `bytes=起点-终点`、`bytes=起点-` 和 `bytes=-长度`。部分响应返回 `206`，并在 `Content-Range` 标明起止位置、在 `Content-Length` 标明实际发送字节数。全越界或多区间请求返回 `416` 与 `Content-Range: bytes */文件总字节数`。客户端断开时服务关闭文件引用，后续请求可继续使用同一录像。 [HTTP Range 语义](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.2)
+
+### 本机媒体并发与关闭顺序
+
+- 目录、核验和回放在鉴权及就绪检查后共用两个媒体名额。名额用尽立即返回 `503 media_busy`，媒体请求不在应用内排队。服务同时最多运行六个 HTTP 请求处理线程，为健康、就绪等非媒体请求保留容量。连接层达到上限时返回 `503 server_busy`。
+- Runtime 由单个协调线程进入、驱动并退出。健康请求只读取在锁内置换的快照，序列化和网络输出在锁外进行。停服先关闭监听和请求连接，等待请求线程结束，再通知协调线程关闭 Runtime。协调线程运行故障时先发布未就绪状态，保留目录和账本描述符到请求线程结束。
+- 每次 SQLite 读取和写入在执行线程打开并关闭自己的连接。运行账本使用 WAL，故障诊断等写入沿用 `BEGIN IMMEDIATE` 和有限的 `SQLITE_BUSY` 重试。媒体传输期间没有持有 SQLite 事务。
+- 每个媒体请求打开自己的 FileStore 文件描述符，保留现有的共享目录描述符固定、独立文件偏移、对象身份及摘要校验。响应正文使用非阻塞写入，沿用单块 5 秒和整次发送 10 秒预算。请求在上下文退出时关闭引用，再归还媒体名额。断开连接、IO 超时或服务关闭均走该释放路径。
 
 ## ES-02 合成流台架
 

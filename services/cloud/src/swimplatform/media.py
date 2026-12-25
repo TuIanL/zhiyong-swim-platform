@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Query, Request, Response
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -39,6 +39,8 @@ from .models import (
     IdempotencyRecord,
     MediaObject,
     SessionReadGrant,
+    SyncInbox,
+    TrainingTask,
     SiteMembership,
     TenantMembership,
     TrainingSession,
@@ -833,16 +835,27 @@ def _sync_request_or_404(db, session, request_id):
     return sync
 
 
-@router.post(SYNC_REQUESTS, response_model=MediaSyncRequestRead, status_code=201)
+@router.post(SYNC_REQUESTS, response_model=MediaSyncRequestRead, status_code=201,
+             responses={404: {"description": "capture_not_found"}})
 def create_media_sync_request(
     tenant_id: UUID, site_id: UUID, session_id: UUID, payload: MediaSyncRequestCreate,
     request: Request, user: Current, db: DB,
 ):
-    session, now = _manage_sync_session(db, tenant_id, site_id, session_id, user, request)
-    if session.status == "cancelled":
-        fail(409, "state_conflict", "已取消的会话不接受媒体同步请求")
-    target_device(db, session, str(payload.target_edge_node_id), str(payload.target_device_id))
-    # MOCK(AG-M10): Cloud Inbox 尚未接纳 capture.recorded，capture_id 目前是用户声明的标识。
+    try:
+        session, now = _manage_sync_session(db, tenant_id, site_id, session_id, user, request)
+        assignment = db.scalar(select(TrainingTask.assignment_id).filter_by(
+            tenant_id=session.tenant_id, site_id=session.site_id, session_id=session.id,
+            edge_node_id=str(payload.target_edge_node_id)))
+        if not assignment or not db.scalar(SyncInbox.captures(assignment).filter_by(
+            device_id=str(payload.target_device_id), capture_id=str(payload.capture_id))):
+            fail(404, "capture_not_found", "采集不存在或不可见")
+        if session.status == "cancelled":
+            fail(409, "state_conflict", "已取消的会话不接受媒体同步请求")
+        target_device(db, session, str(payload.target_edge_node_id), str(payload.target_device_id))
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            fail(404, "capture_not_found", "采集不存在或不可见")
+        raise
     sync = MediaSyncRequest(
         tenant_id=session.tenant_id, site_id=session.site_id, session_id=session.id,
         capture_id=str(payload.capture_id), target_edge_node_id=str(payload.target_edge_node_id),

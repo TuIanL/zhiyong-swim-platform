@@ -15,7 +15,7 @@ from test_recovery import ready
 
 DIRECTORY = "/v1/local/recordings"
 TOKEN_ENV = "EDGE_LOCAL_MEDIA_TOKEN"
-TOKEN = "synthetic-media-operator-token"
+TOKEN = "synthetic-media-operator-token-1"
 AUTH = f"Bearer {TOKEN}"
 
 
@@ -53,8 +53,12 @@ def test_media_http_is_disabled_by_default_and_preserves_diagnostics(root):
     assert server.returncode == 0
 
 
-@pytest.mark.parametrize("token", [None, "", "invalid token"])
-def test_media_http_refuses_to_start_without_valid_configuration(root, token):
+@pytest.mark.parametrize(
+    "token", [None, "", "invalid token".ljust(32, "x"), TOKEN[:-1]],
+    ids=["missing", "empty", "invalid-alphabet", "31-characters"],
+)
+def test_media_http_refuses_to_start_without_valid_configuration(tmp_path, token):
+    root = tmp_path / "uninitialized"
     env = cli_env(root)
     if token is None:
         env.pop(TOKEN_ENV, None)
@@ -65,6 +69,7 @@ def test_media_http_refuses_to_start_without_valid_configuration(root, token):
     assert result.returncode == 1
     assert not result.stdout
     assert result.stderr.strip() == "Edge Runtime: invalid_local_media_token"
+    assert not root.exists()
 
 
 def test_media_http_authorizes_before_catalog_queries_and_returns_paginated_metadata(root):

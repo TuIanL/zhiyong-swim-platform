@@ -18,6 +18,12 @@
 - Q1 确认**整个 v1 生命周期唯一**。同 `(tenant_id, site_id, session_id)` 最多一个任务，同任务最多一个分配，均以数据库唯一约束保护。任务成为 `completed`、`failed` 或 `cancelled` 后仍占名额，任何新键再建均返回 `409 task_exists`。新训练如需另起任务应对应真实的新 Session。活动任务唯一方案已舍弃。
 - 创建和取消键都按 `(tenant_id, site_id, user_id, operation, key_digest)` 隔离。先校验当前会话、角色及请求目标可见归属，再查当前作用域收据。同键同规范化参数重放原成功状态和逻辑收据，即使节点或 Session 此后已终结；收据不是当前任务视图。同键异参（含目标、Node 或期望版本）返回 `409 idempotency_conflict`。仅在未命中成功收据时评估新操作的状态门槛。并发主键/唯一冲突应回滚并按当前授权解释为重放或冲突，收据和副作用均至多一次。创建与取消为不同 operation。
 
+#### 按会话读取任务与正常采集
+
+`GET /api/v1/tenants/{tenant_id}/sites/{site_id}/training-sessions/{session_id}/training-task` 使用 User Bearer 和当前 S-read。同机构 Owner/Admin、有当前场馆访问权且为创建者或持有效 Session read grant 的 Coach 可读。未认证返回 401，无任务、越域、仅有场馆访问权或 Asset grant、读取权限失效均返回 404。读取不授予控制、S-manage 或媒体传输权限。
+
+200 返回 `task_id`、`assignment_id`、`edge_node_id`、`status`、`task_version`、`projection_revision`、可用时的 `terminal_at`（取消命令时间或执行终态的云端接收时间）、`conflict_count`（冲突事件数）及按上行序号排列的 `captures`。仅列本分配 applied 采集的 `capture_id`、`device_id` 和已知的 `captured_at_utc`、`device_observed_at_raw`。不返回其他节点、信封、指纹或冲突证据。任务状态变化推进修订号，采集与冲突本身不改变任务状态。
+
 #### 取消与竞争
 
 - 未来实现入口为 `POST /api/v1/tenants/{tenant_id}/sites/{site_id}/training-tasks/{task_id}/cancel`，使用相同控制权限和 `Idempotency-Key`。请求只接收 `expected_task_version` 正整数。服务端设置 `operator_cancelled`，父 Session 取消联动路径使用 `session_cancelled`。指定任务必须属于受权的场馆。停用节点的任务仍可由有权操作人取消。
@@ -110,6 +116,7 @@ Cloud 以当前有效的节点认证绑定推导 Tenant/Site/Node，客户端在
 | 可见场馆内 User 角色不足 | 403 `forbidden` | 无写入 |
 | 信封超过 8192 字节 | 413 `event_too_large` | 读取阶段拒绝超限信封，422 用于限额内的格式错误，错误不透露资源状态；无写入 |
 | 无效键、重复 JSON 键、非法枚举、未知字段、方向或版本不支持、页数非法、D4 因果校验不通过 | 422 `validation_error` | 不消费序号，无成功 ACK 或收据 |
+| 新 `event_id` 在下一连续序号复用本分配已消费的 `capture_id`（含冲突采集） | 422 `validation_error` | 不消费序号、不重复投影，按 R5 暂停该分配流待人工诊断 |
 | 上行序号有缺口，或 `through` 超当前可确认命令头 | 409 `sequence_gap` | 上行附期望序号；不越缺口。下行从已提交本地水位重拉 |
 | 历史或本地账本无法恢复 | 409 `recovery_required`（本地对应同名状态） | 挂起受影响的节点流或分配并保留全部证据 |
 | 同事件 ID 异信封，或同序号异事件 ID | 409 `event_conflict` | 原收据/投影不变 |

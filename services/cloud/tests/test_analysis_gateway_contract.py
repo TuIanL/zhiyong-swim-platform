@@ -595,6 +595,11 @@ def check_mock_tracking(root, document, registry_validator):
             assert marker in by_id, f"未登记 ID {marker}: {path}"
             entry = by_id[marker]
             historical = path.parts[:2] == ("openspec", "changes") or path == REGISTER_GUIDE
+            # 已合入的按需同步报告原文引用了当时的代码标记。只认可冻结版本的这一项。
+            if marker == "AG-M10" and path == Path("docs/verification/on-demand-media-sync-boundary-apply.md"):
+                historical = sha256((root / path).read_bytes()).hexdigest() == (
+                    "d8eebc570b2b904b9173c53081afd98fb24f2a72d51fab8529db8f583bd21ca4"
+                )
             if entry["status"] == "replaced" and not historical:
                 assert any(path.is_relative_to(prefix) for prefix in entry.get("retained_test_paths", [])), (
                     f"已替换 ID {marker} 残留: {path}"
@@ -743,6 +748,22 @@ def test_freestyle_semantic_errors(profiles, case):
         result["metrics"][0]["metric_key"] = "freestyle.unknown"
     with pytest.raises(AssertionError):
         validate_result_semantics(result, profiles)
+
+
+def test_m10_history_cannot_hide_new_markers(tmp_path, validators):
+    path = Path("docs/verification/on-demand-media-sync-boundary-apply.md")
+    target = tmp_path / path
+    target.parent.mkdir(parents=True)
+    original = (ROOT / path).read_bytes()
+    target.write_bytes(original)
+    document = read_json(CONTRACT / "placeholders.json")
+    item = next(item for item in document["placeholders"] if item["id"] == "AG-M10")
+    assert item["status"] == "replaced"
+    document["placeholders"] = [item]
+    check_mock_tracking(tmp_path, document, validators["placeholders"])
+    target.write_bytes(original + original)
+    with pytest.raises(AssertionError, match="已替换 ID AG-M10 残留"):
+        check_mock_tracking(tmp_path, document, validators["placeholders"])
 
 
 @pytest.mark.parametrize("key", ["url", "credentials", "path", "raw_frame", "name"])
