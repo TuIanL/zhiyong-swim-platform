@@ -203,7 +203,7 @@ $ export GIT_CONFIG_COUNT=0; git diff --check
 
 v1 原文和 Schema 未区分编码与显示宽高。原先解码已旋转，批内尺寸断言却把快照错误归到 engine_error。现在从首个采样帧起逐帧检查显示尺寸，覆盖重放和后续推理批次。未改 Schema 或样例。
 
-`test_display_dimensions` 用 PyAV 临时生成编码 320×180 的视频，验证无旋转显示 320×180、±90° 显示 180×320，正确快照均跑通。`test_reject_encoded_dimensions` 验证两种旋转误填编码尺寸均退出 2、validation_failed，未调用推理、未写检查点。`test_ffprobe_display_dimensions` 按契约命令比对三组尺寸，本机 3 项均实际执行并通过。CI 执行情况待本次推送后核对。
+`test_display_dimensions` 用 PyAV 临时生成编码 320×180 的视频，验证无旋转显示 320×180、±90° 显示 180×320，正确快照均跑通。`test_reject_encoded_dimensions` 验证两种旋转误填编码尺寸均退出 2、validation_failed，未调用推理、未写检查点。`test_ffprobe_display_dimensions` 按契约命令比对三组尺寸，本机 3 项均实际执行并通过。[93b1412 的 GitHub Actions 引擎作业](https://github.com/TuIanL/zhiyong-swim-platform/actions/runs/51726407513/job/159904979253) 输出 `117 passed, 3 skipped in 6.91s`。引擎测试中唯一的跳过条件是找不到 ffprobe，故 CI 未执行这 3 项。PyAV 解码、管线和拒绝测试均已执行，未改 CI 配置。
 
 ### 待负责人决定
 
