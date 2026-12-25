@@ -85,7 +85,8 @@ function projectPage(value: unknown, query: Query): RecordingPage {
 
 export function mediaToken(value: string | undefined): string | undefined {
   if (value === undefined || value === "") return undefined;
-  // Match ES-04's Bearer alphabet. Its own minimum-length change is tracked separately.
+  // Apply the same minimum length and Bearer format as Edge Runtime.
+  if (value.length < 32) throw new Error("EDGE_LOCAL_MEDIA_TOKEN 至少需要 32 个字符");
   if (!/^[A-Za-z0-9._~+/-]+=*$/.test(value) || /\s/.test(value)) throw new Error("EDGE_LOCAL_MEDIA_TOKEN 格式无效");
   return value;
 }
