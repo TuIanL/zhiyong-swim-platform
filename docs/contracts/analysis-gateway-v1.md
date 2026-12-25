@@ -229,6 +229,8 @@ User 使用登录凭据。以下路径以 `/api/v1/tenants/{tenant_id}/sites/{si
 | POST /tasks/{analysis_task_id}/failures | 未启动时传 error，code 仅允许 input_unavailable。返回任务包裹和 event |
 | POST /tasks/{analysis_task_id}/result | 运行中提交完整 AnalysisResultSubmission，返回 AnalysisResultReceipt。相同绑定与摘要重放返回原收据。report_data_ref 随结果原样保存 |
 
+未启动任务已有待确认取消请求时，`run_started` 返回 409 `invalid_state_transition`，Edge 应停止本地执行并调用 `cancel-ack`，不能只移出重试队列。
+
 每任务仅允许 attempt=1。失败后重发开始请求（含原键）返回 409 invalid_state_transition，Edge 应移出重试队列。再次分析需用户新建任务。成功由结果接纳事务写入，单独上报 succeeded 仅可重放已接纳结束事件。
 
 输入和运行绑定错误按 input_id、input_revision、Profile、analysis_run_id、attempt、version_manifest 顺序核对。输入错误返回 409 input_revision_mismatch，运行错误返回 409 stale_run，`detail.details.extensions["zhiyong.binding_mismatch"]` 仅含首个不符字段名。Profile 单独返回 409 profile_mismatch。已接纳运行重放前校验绑定，未接纳运行先判断任务终态再判断运行是否过期。

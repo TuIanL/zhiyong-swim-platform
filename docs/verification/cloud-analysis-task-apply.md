@@ -1,6 +1,23 @@
 # 云端分析任务 PR 1 第二批验证
 
-[PR #28](https://github.com/TuIanL/zhiyong-swim-platform/pull/28) 从 9484689 继续。main 仍为 86b21ef，未引入 PR #25 内容。第一批历史记录附后。
+[PR #28](https://github.com/TuIanL/zhiyong-swim-platform/pull/28) 从 9484689 继续。已通过 b634894 合入 main 的 1285556（PR #22），未引入 PR #25 内容。第一批历史记录附后。
+
+## 第二批独立复核修复（基准 b634894）
+
+- F1 取消前先检查机构和场馆权限，保留锁后身份与会话授权复核。`test_cancel_hides_task` 对非成员、无场馆权限的 Coach、无 S-read 的 Coach 分别比较真实与随机任务 ID，均为 404 且响应体逐字节相同，任务行、事件及各分析表行数不变。
+- F2 在 safe_message 拒绝 U+0000。`test_cancel_rejects_nul`、`test_edge_error_rejects_nul` 验证取消原因与运行失败消息均返回 422 validation_failed，任务与事件不变。
+- F3 从登记表取 Profile 标识与整数版本，查询与计算幂等指纹前统一两个 UUID。`test_create_normalizes_profile_and_ids` 覆盖 1.0 与 1 同键重放、保存和响应的版本类型、大写采集与重跑 ID。
+- `test_pending_cancel_blocks_start_until_ack` 验证待取消任务拒绝启动（409 invalid_state_transition），收到 cancel-ack 后返回 200 cancelled，未产生 Run。
+
+| 命令 | 实际输出 |
+| --- | --- |
+| `OPENSPEC_TELEMETRY=0 openspec validate add-cloud-analysis-task-and-report --strict` | Change 'add-cloud-analysis-task-and-report' is valid |
+| `OPENSPEC_TELEMETRY=0 openspec validate --specs --strict` | Totals: 9 passed, 0 failed (9 items) |
+| `python -m pytest` | 493 passed, 198 skipped, 202 warnings in 85.46s |
+| `python scripts/test-postgresql.py` | 491 passed, 200 skipped in 198.00s，shared=312，postgresql=179 |
+| `git diff --check` | 无输出 |
+
+PG17 运行 447bc1d38712a044，passed，removed。JUnit 已核对上述 7 个共享用例均执行通过，必需场景跳过 0。OpenAPI 快照与运行时一致。迁移、任务勾选与 AG-M05 状态保持不变。
 
 ## 决定与验收边界
 

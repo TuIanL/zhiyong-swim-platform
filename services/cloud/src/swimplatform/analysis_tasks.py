@@ -159,7 +159,14 @@ def check(schema, data):
 def safe_message(value):
     if value and any(
         token in value.lower()
-        for token in ("bearer ", "swim_edge_", "password=", "token=", "authorization:")
+        for token in (
+            "\x00",
+            "bearer ",
+            "swim_edge_",
+            "password=",
+            "token=",
+            "authorization:",
+        )
     ):
         invalid()
 
@@ -289,6 +296,7 @@ def create(
         and not request.app.state.settings.analysis_mock_enabled
     ):
         reject(422, "unknown_profile")
+    profile = {"profile_id": p["profile_id"], "profile_version": p["profile_version"]}
     params = check(
         p["parameters_schema"],
         data.get(
@@ -296,8 +304,8 @@ def create(
             {"stroke": "freestyle", "view": "side"} if profile == DEFAULT else {},
         ),
     )
-    capture = data["capture_id"]
-    rerun = data.get("rerun_of_task_id")
+    capture = str(UUID(data["capture_id"]))
+    rerun = str(UUID(data["rerun_of_task_id"])) if "rerun_of_task_id" in data else None
     old, record = replay(
         db, [user.id, session.id], key, [capture, rerun, profile, params]
     )
@@ -422,6 +430,7 @@ def cancel(
     user: Current,
     db: DB,
 ):
+    site_access(db, tenant_id, site_id, user)
     sid = discover(db, tenant_id, site_id, analysis_task_id)
     authorize(db, request, user, tenant_id, site_id, sid)
     t = locked(db, analysis_task_id)

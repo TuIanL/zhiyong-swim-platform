@@ -620,3 +620,101 @@ def test_explicit_mock(client, raw, app, monkeypatch):
         )
     )
     assert ok(raw.post(client, "result", b))["provenance_kind"] == "mock"
+
+
+def task_snapshot(app, case):
+    with app.state.sessions() as db:
+        task = db.execute(select(tasks).filter_by(id=case.tid)).one()
+        history = read_events(db, case.tid)
+    return task, history, counts(app)
+
+
+@pytest.mark.parametrize("scope", ["nonmember", "no_site", "no_session_read"])
+def test_cancel_hides_task(client, case, app, seeded_account, scope):
+    actor, headers = seeded_account("outsider")
+    org = case.org
+    if scope != "nonmember":
+        ok(
+            client.post(
+                "/api/v1/tenants/" + org["tenant"]["id"] + "/members",
+                headers=org["oh"],
+                json=dict(user_id=actor["id"], role="coach"),
+            )
+        )
+    if scope == "no_session_read":
+        ok(
+            client.post(
+                org["base"] + "/members",
+                headers=org["oh"],
+                json=dict(user_id=actor["id"]),
+            )
+        )
+    before = task_snapshot(app, case)
+    real = client.post(case.cancel, headers=headers, json={})
+    missing = client.post(
+        case.cancel.replace(case.tid, str(uuid4())), headers=headers, json={}
+    )
+    assert real.status_code == missing.status_code == 404
+    assert real.content == missing.content
+    assert task_snapshot(app, case) == before
+
+
+def test_cancel_rejects_nul(client, case, app):
+    before = task_snapshot(app, case)
+    response = client.post(
+        case.cancel, headers=case.org["oh"], json={"reason": "a\x00b"}
+    )
+    denied(response, 422, "validation_failed")
+    assert task_snapshot(app, case) == before
+
+
+def test_edge_error_rejects_nul(client, case, app):
+    ok(case.begin(client))
+    before = task_snapshot(app, case)
+    body = dict(
+        case.run,
+        type="run_finished",
+        state="failed",
+        error=dict(ERROR, message="a\x00b"),
+    )
+    denied(case.post(client, "events", body, "end-with-nul"), 422, "validation_failed")
+    assert task_snapshot(app, case) == before
+
+
+def test_create_normalizes_profile_and_ids(client, raw, app):
+    ok(raw.put(client))
+    capture = raw.body["capture_id"]
+    profile = dict(profile_id="freestyle.basic", profile_version=1.0)
+    first = ok(raw.create(client, capture_id=capture.upper(), analysis_profile=profile))
+    assert first["capture_id"] == capture
+    assert type(first["task"]["analysis_profile"]["profile_version"]) is int
+    profile["profile_version"] = 1
+    assert ok(raw.create(client, analysis_profile=profile)) == first
+    tid = first["task"]["analysis_task_id"]
+    rerun = ok(raw.create(client, "second-key", rerun_of_task_id=tid.upper()))
+    assert rerun["task"]["rerun_of_task_id"] == tid
+    assert ok(raw.create(client, "second-key", rerun_of_task_id=tid)) == rerun
+    with app.state.sessions() as db:
+        saved = db.scalar(select(tasks.c.data).filter_by(id=tid))
+        assert type(saved["analysis_profile"]["profile_version"]) is int
+
+
+def test_pending_cancel_blocks_start_until_ack(client, case, app):
+    pending = ok(case.request_cancel(client))
+    assert pending["cancel_requested_at"] and pending["task"]["state"] == "queued"
+    denied(case.begin(client), 409, "invalid_state_transition")
+    ack = case.post(client, "cancel-ack", {})
+    assert ack.status_code == 200
+    assert ack.json()["task"]["state"] == "cancelled"
+    with app.state.sessions() as db:
+        assert (
+            db.scalar(
+                select(func.count()).select_from(runs).filter_by(task_id=case.tid)
+            )
+            == 0
+        )
+        assert [e["state"] for e in read_events(db, case.tid)] == [
+            "accepted",
+            "queued",
+            "cancelled",
+        ]
