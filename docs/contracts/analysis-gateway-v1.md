@@ -23,6 +23,14 @@ Venue Capture 与 Personal Upload 经各自的来源适配器提交同一种分�
 - 媒体按引用 ID、SHA-256、类型与媒体元数据交付。单媒体用 `single_media`；多段媒体用 `unaligned`、`declared` 或 `verified`。后两者需要每段的 `role`、非空 `view_label` 与快照的 `alignment_evidence_ref`。多视频本身无同步保证；`unaligned` 只能按单路分析，依赖跨媒体同步的指标标为 `blocked`。
 - `subject_refs` 为可选的不透明对象引用。 `MOCK(AG-M09)`
 
+快照中每项媒体的 `media.width`、`media.height` 是应用显示矩阵（rotation 元数据）后的显示宽高。无旋转时等于编码宽高，旋转 ±90° 时宽高互换。本段补充 v1 原先未定义的口径，JSON Schema 和样例不变。Mike 已于评审中认可，Edge 侧实现与兼容待 ES-05 / 1.4b 确认。快照与显示尺寸不一致时，即使恰好宽高对调，引擎也在推理前返回 `validation_failed`，不报 `engine_error`，不猜测或自动纠正。若需过渡期兼容，由 Mike 决定后另开任务。
+
+Edge 可用以下命令探测首路视频。不同 FFmpeg 版本的旋转信息位置可能不同，优先读 `side_data_list[].rotation`，再查 `tags.rotate`，均缺省时按 0° 处理。旋转 ±90° 或 ±270° 时交换流的 width 和 height，0° 或 180° 时保持原值。
+
+```sh
+ffprobe -v error -select_streams v:0 -show_entries stream=width,height:stream_side_data=rotation:stream_tags=rotate -of json "$VIDEO"
+```
+
 提交引用 [Profile 登记表](analysis-gateway/v1/profiles.json) 的 `(profile_id, profile_version)`，由登记项决定 Pipeline 选择、`parameters_schema`、指标键、来源及诊断复核阈值。结构校验后须查登记表，未知 Profile 返回 `unknown_profile`，参数不符返回 `validation_failed`。v1 登记合成测试 Profile `mock.synthetic@1`，参数对象为空，只允许登记的 `mock.*` 指标键及 `mock` 来源。 `MOCK(AG-M01)`
 
 ## 任务、运行与事件
@@ -38,6 +46,8 @@ accepted ──> queued ──> running ──> succeeded
 `accepted` 或 `queued` 的 `latest_run` 缺省或为 `null`。`succeeded` 必须带 `latest_run` 对象，且其状态为 `succeeded`。`failed` 仅在任何运行开始前失败时可省略 `latest_run` 或设为 `null`，例如任务因输入未就绪而被拒。开始运行后失败须返回状态为 `failed` 的最近运行。取消任务携带最近运行对象时，其状态须为 `cancelled`。
 
 `state_changed` 的 `state` 记录任务状态，`progress` 记录阶段和 0–1 进度。每任务的 `sequence` 连续递增，重放同序号的内容一致。消费者发现缺口须重新拉取，等待缺失事件后才推进本地状态。
+
+Q6 恢复约定待 Mike 确认（1.4b）。已有通过复验的成功结果时，取消请求不会覆盖它，进程退出码为 0，Edge 恢复时应先校验并导入该成功结果。
 
 ### 重试与运行关联
 

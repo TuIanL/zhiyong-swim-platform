@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -90,16 +91,16 @@ class Slow(Motion):
         return super().infer(frames)
 
 
-def video(path, times, rotation=0):
+def video(path, times, rotation=0, size=(96, 64)):
     with av.open(str(path), "w", format="mp4") as c:
         s = c.add_stream("mpeg4", rate=100)
-        s.width, s.height = 96, 64
+        s.width, s.height = size
         s.pix_fmt = "yuv420p"
         s.time_base = Fraction(1, 100)
         s.codec_context.time_base = s.time_base
         s.set_display_rotation(rotation)
         for t in times:
-            img = np.zeros((64, 96, 3), np.uint8)
+            img = np.zeros((s.height, s.width, 3), np.uint8)
             img[:, :20, 0] = 255
             f = av.VideoFrame.from_ndarray(img, format="rgb24")
             f.pts = t
@@ -494,12 +495,114 @@ def test_redaction(job, monkeypatch, exc):
     )
 
 
+TEST_DIR = Path(__file__).resolve().parent
+TEST_PATH = os.pathsep.join((str(TEST_DIR.parent), str(TEST_DIR)))
+
+
+@pytest.fixture
+def completed(job, monkeypatch):
+    # 仅在本测试进程模拟正式分支，不改变生产加载器和验证专用类的默认限制。
+    cfg, folder = job
+    monkeypatch.setattr(Motion, "verification_only", False)
+    cfg["verification_only"] = False
+    ctx = read(folder.parent / "context")
+    grant = read(folder.parent / "grant")
+    ctx["task"]["latest_run"]["version_manifest"].update(
+        provenance={"kind": "engine"}, engine_build="freestyle-test"
+    )
+    grant["binding"]["context_sha256"] = digest(ctx)
+    write(folder.parent / "context", ctx)
+    write(folder.parent / "grant", grant)
+    code, out = launch(job)
+    assert code == 0 and out["state"] == "succeeded"
+    return (folder / "result.json").read_bytes()
+
+
+def resume(stop):
+    execute = cli.execute
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(cli, "execute", lambda args, _: execute(args, stop))
+        return cli.main()
+
+
+@pytest.mark.parametrize("case", ["stop", "missing", "digest", "timeout", "weights"])
+def test_resume_success(job, completed, case):
+    cfg, folder = job
+    media = Path(read(folder.parent / "grant")["local_file"])
+    if case == "missing":
+        media.unlink()
+    elif case == "digest":
+        media.write_bytes(bytes(media.stat().st_size))
+    elif case == "timeout":
+        write(folder.parent / "config", dict(cfg, timeout_seconds=0))
+    elif case == "weights":
+        Path(cfg["weights_path"]).unlink()
+    assert resume(lambda: case == "stop") == 0
+    assert (folder / "result.json").read_bytes() == completed
+
+
+def test_resume_verification_only(job):
+    _, folder = job
+    assert launch(job)[0] == 0
+    before = (folder / "result.json").read_bytes()
+    assert resume(lambda: True) == 0
+    assert (folder / "result.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("damage", ["digest", "missing", "schema"])
+def test_resume_invalid_report(job, completed, damage):
+    _, folder = job
+    saved = json.loads(completed)
+    result = saved["result"]
+    report = folder / result["report_data_ref"]["artifact_id"]
+    if damage == "missing":
+        report.unlink()
+    elif damage == "schema":
+        rewrite_report(folder, result, lambda _, body: body.pop("review_state"))
+        write(folder / "result.json", saved)
+    else:
+        report.write_bytes(report.read_bytes() + b" ")
+    artifacts = {p: p.read_bytes() for p in folder.iterdir() if p.name != "result.json"}
+    assert resume(lambda: True) == 2
+    out = read(folder / "result.json")
+    assert out["state"] == "failed" and out["error"]["code"] == "engine_error"
+    assert all(p.read_bytes() == data for p, data in artifacts.items())
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+def test_end_preserves_success(job, completed, cancel):
+    _, folder = job
+    output = folder / "result.json"
+    output.unlink()
+
+    def stop():
+        output.write_bytes(completed)
+        return cancel
+
+    if not cancel:
+        Path(job[0]["weights_path"]).unlink()
+    assert resume(stop) == 0
+    assert output.read_bytes() == completed
+
+
+def test_term_after_success(job, completed):
+    _, folder = job
+    with subprocess.Popen(
+        [sys.executable, "-m", "analysis_engine.cli", *sys.argv[1:]],
+        env=dict(os.environ, PYTHONPATH=TEST_PATH),
+    ) as proc:
+        proc.send_signal(signal.SIGTERM)
+        # 处理器安装前到达的信号由系统直接终止进程。
+        assert proc.wait(timeout=10) in (0, -signal.SIGTERM)
+    assert (folder / "result.json").read_bytes() == completed
+
+
 def test_term(job):
     cfg, folder = job
     write(folder.parent / "config", dict(cfg, pose_adapter="test_pipeline:Slow"))
     proc = subprocess.Popen(
         [sys.executable, "-m", "analysis_engine.cli", *sys.argv[1:]],
-        env=dict(os.environ, PYTHONPATH=str(Path(__file__).parent)),
+        env=dict(os.environ, PYTHONPATH=TEST_PATH),
     )
     limit = time.monotonic() + 25
     while not (folder / "checkpoint.json").exists():
@@ -573,3 +676,62 @@ def test_reject_version(job):
     write(folder.parent / "context", ctx)
     write(folder.parent / "grant", grant)
     assert launch(job)[0] == 2
+
+
+def configure_video(folder, rotation, size):
+    ctx = read(folder.parent / "context")
+    grant = read(folder.parent / "grant")
+    path = Path(grant["local_file"])
+    video(path, range(0, 320, 10), rotation, (320, 180))
+    ctx["snapshot"]["media"][0].update(
+        sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        size_bytes=path.stat().st_size,
+        width=size[0],
+        height=size[1],
+    )
+    grant["binding"]["context_sha256"] = digest(ctx)
+    write(folder.parent / "context", ctx)
+    write(folder.parent / "grant", grant)
+    return path
+
+
+@pytest.mark.parametrize("rotation", [0, 90, -90])
+def test_display_dimensions(job, rotation):
+    _, folder = job
+    size = (180, 320) if rotation else (320, 180)
+    path = configure_video(folder, rotation, size)
+    frame = next(decode(path, 10))
+    assert (frame["width"], frame["height"]) == size
+    assert launch(job)[0] == 0
+
+
+@pytest.mark.parametrize("rotation", [90, -90])
+def test_reject_encoded_dimensions(job, rotation, monkeypatch):
+    _, folder = job
+    configure_video(folder, rotation, (320, 180))
+    monkeypatch.setattr(Motion, "infer", lambda *_: pytest.fail("不应开始推理"))
+    code, out = launch(job)
+    assert code == 2 and out["error"]["code"] == "validation_failed"
+    assert out["position"] == 0 and not (folder / "checkpoint.json").exists()
+
+
+@pytest.mark.skipif(not shutil.which("ffprobe"), reason="未安装 ffprobe")
+@pytest.mark.parametrize("rotation", [0, 90, -90])
+def test_ffprobe_display_dimensions(tmp_path, rotation):
+    path = tmp_path / "clip.mp4"
+    video(path, [0, 10], rotation, (320, 180))
+    data = subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+        "stream=width,height:stream_side_data=rotation:stream_tags=rotate",
+        "-of", "json", str(path),
+    ])
+    stream = json.loads(data)["streams"][0]
+    angle = next(
+        (d["rotation"] for d in stream.get("side_data_list", []) if "rotation" in d),
+        stream.get("tags", {}).get("rotate", 0),
+    )
+    size = (stream["width"], stream["height"])
+    if int(angle) % 180 == 90:
+        size = size[::-1]
+    frame = next(decode(path, 10))
+    assert size == (frame["width"], frame["height"])

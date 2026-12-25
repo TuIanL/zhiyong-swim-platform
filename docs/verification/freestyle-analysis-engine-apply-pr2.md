@@ -185,3 +185,47 @@ $ export GIT_CONFIG_COUNT=0; git diff --check
 ```
 
 直接使用当前 shell 的 `python -m pytest services/cloud/tests/test_analysis_gateway_contract.py` 时，环境中的 jsonschema 未注册 `date-time` 格式检查器而失败 1 项；根锁文件包含 `rfc3339-validator==0.1.4`，但该 Conda 环境未安装它。通过独立锁环境提供该锁定校验依赖后复跑，契约测试 177 项通过。引擎 pytest 与 Cloud pytest 的缓存目录均因 worktree 权限限制产生一条 pytest cache 警告；测试本身通过。5.2 已完成，运行统计、证据抽查及未评估的误差项见本报告「5.2 授权样例真实推理」。
+
+## Mike 评审修复（R1、R2）
+
+针对 [Mike 对 972ab6a 的评审](https://github.com/TuIanL/zhiyong-swim-platform/pull/25#pullrequestreview-6463139841) 复核并修复以下两项。
+
+### R2 恢复与取消
+
+旧流程先检查停止和超时，后复验成功结果。取消可把成功写成 stopped，再次启动会直接退出 20。媒体缺失（input_unavailable）、大小或摘要不符（validation_failed）、适配器或权重加载失败（engine_error）和超时（timeout）也可能先写 failed。
+
+现在启动及 end() 写入 stopped 或 failed 前都调用 recover()。同一绑定下，先核对检查点位置、验证模式、版本清单、媒体引用、任务、运行、attempt、输入和 Profile，再调用 verify() 校验报告、引用和摘要。保持原有采样率冲突拒绝行为。有效 succeeded 或 verification_only 保留原字节并退出 0，复验无需读取媒体或加载权重。产物损坏或缺失时保留现有产物，写脱敏 engine_error 并退出 2。验证专用结果仍不得提交。
+
+- `test_resume_success` 用进程内合成适配器模拟 succeeded，覆盖启动即停止、媒体缺失、摘要变化、超时设为零和权重缺失。`test_resume_verification_only` 覆盖验证模式。`test_end_preserves_success` 模拟退出前出现有效结果。
+- `test_resume_invalid_report` 覆盖报告摘要不符、缺失和 Schema 不符。`test_term_after_success` 对真实子进程立即发 SIGTERM，允许退出 0 或处理器安装前由系统终止，两种情况都要求成功文件逐字节不变。`test_term` 验证未完成运行仍退出 20，stopped 位置与检查点一致。
+
+### R1 显示尺寸
+
+v1 原文和 Schema 未区分编码与显示宽高。原先解码已旋转，批内尺寸断言却把快照错误归到 engine_error。现在从首个采样帧起逐帧检查显示尺寸，覆盖重放和后续推理批次。未改 Schema 或样例。
+
+`test_display_dimensions` 用 PyAV 临时生成编码 320×180 的视频，验证无旋转显示 320×180、±90° 显示 180×320，正确快照均跑通。`test_reject_encoded_dimensions` 验证两种旋转误填编码尺寸均退出 2、validation_failed，未调用推理、未写检查点。`test_ffprobe_display_dimensions` 按契约命令比对三组尺寸，本机 3 项均实际执行并通过。CI 执行情况待本次推送后核对。
+
+### 待负责人决定
+
+- Mike 已认可显示尺寸。引擎在推理前拒绝不匹配的尺寸，即使宽高恰好对调也不自动纠正。若需过渡期兼容，由 Mike 决定后另开任务。
+- ES-05 尚待 Mike 实现探测和快照写入，并以 Edge 实际生成的快照联调。Q6 的运行映射、检查点恢复、停止证明和成功结果优先校验导入仍待确认。实际兼容性验证和评审记录尚未完成，1.4b 保持未勾选。
+- 既有 6 passed / 7 degraded 仅作临时模型门禁基线，本轮未重跑真实样例或调整 RULES、阈值、门禁。
+
+### 本机验证
+
+引擎虚拟环境另有安装副本，使用 PYTHONPATH 并核对 pipeline.__file__ 指向本 worktree 源码，子进程也优先加载该源码。当前 shell 缺少 rfc3339-validator，沿用上次的引擎锁定环境补足根锁同版本依赖。两组 pytest 均 0 跳过。
+
+```text
+$ OPENSPEC_TELEMETRY=0 openspec validate add-freestyle-analysis-engine --strict
+Change 'add-freestyle-analysis-engine' is valid
+$ OPENSPEC_TELEMETRY=0 openspec validate --specs --strict
+Totals: 9 passed, 0 failed (9 items)
+$ cd services/analysis-engine && export PYTHONPATH="$PWD" && .venv/bin/python -m pytest -q
+120 passed in 4.68s
+$ PYTHONPATH="services/analysis-engine/.venv/lib/python3.13/site-packages" python -m pytest services/cloud/tests/test_analysis_gateway_contract.py
+177 passed in 0.33s
+$ RUFF_CACHE_DIR=/tmp/swim-pr2-ruff-cache ruff check services/analysis-engine
+All checks passed!
+$ export GIT_CONFIG_COUNT=0; git diff --check
+退出码 0，无输出
+```

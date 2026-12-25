@@ -43,6 +43,8 @@ python -m venv .venv
 3. 等待退出并核对 binding。成功退出 0，result.json 中 state=succeeded，result 为完整 AnalysisResult。按 result.report_data_ref、manifest_ref 的 artifact_id 在私有运行目录读取同名文件，按实际字节比对 sha256。清单含原始 JSONL 的 raw 引用、派生轨迹 track 引用、实际采样序列、版本和参数。原图不写入这些文件。运行目录、批文件和清单限本机授权访问，不能直接上行。
 4. 阻断、超时、推理错误退出 2，state=failed，仅取脱敏 error，不得读取成功报告。停止退出 20，核对 stopped 与最后提交位置。重试使用新 run ID 和目录。禁止在同一运行切换模式。验证专用适配器只允许独立验证配置 verification_only=true 和 mock 来源、mock-AG-M12 构建，返回 verification_only，永不提交或发布。
 
+Q6 恢复约定待 Mike 确认（1.4b）。已有通过复验的成功结果时，取消请求不会覆盖它，进程退出码为 0，Edge 恢复时应先校验并导入该成功结果。
+
 ### 仅检查输入的兼容调用
 
 不传 --config 时沿用 PR 1 的以下字节检查点和 input_verified 约定。

@@ -187,7 +187,78 @@ def analyze(args, ctx, binding, path, media, stop, write, read):
     output = folder / "result.json"
     position = 0
 
+    config = args.local_config
+    token = config.get("verification_only", False)
+    run = ctx["task"]["latest_run"]
+    versions = run["version_manifest"]
+
+    def recover():
+        if not output.exists():
+            return None
+        try:
+            old = read(output)
+        except (ValueError, OSError):
+            return 2
+        if not isinstance(old, dict) or old.get("binding") != binding:
+            return 2
+        if old.get("state") == "stopped":
+            return 20
+        if old.get("state") not in ("succeeded", "verification_only"):
+            return None
+
+        # 完成后无需重新打开媒体或加载模型，执行超时也不再适用。
+        try:
+            prior = read(cp)
+            if prior["binding"] != binding:
+                return 2
+            require(
+                type(old["position"]) is int
+                and old["position"] == prior["position"] == len(prior["batches"]) > 0
+            )
+            require(type(token) is bool)
+            manifest = json.loads(resolve(folder, old["manifest_ref"]))
+            require(old["state"] == ("verification_only" if token else "succeeded"))
+            require(
+                manifest["version_manifest"] == versions
+                and manifest["media_ref_id"] == media["media_ref_id"]
+            )
+            require(
+                all(
+                    manifest[k] == binding[k]
+                    for k in ("analysis_task_id", "analysis_run_id", "attempt")
+                )
+            )
+            require(
+                manifest["input"] == ctx["task"]["input"]
+                and manifest["analysis_profile"] == ctx["task"]["analysis_profile"]
+            )
+            verify(folder, args.contracts, old["result"], manifest)
+            if manifest["sample_fps"] != config.get("sample_fps", 10):
+                return 2
+            return 0
+        except Exception:  # noqa: BLE001 - 复验失败只输出脱敏错误。
+            saved = old.get("position")
+            write(
+                output,
+                {
+                    "binding": binding,
+                    "state": "failed",
+                    "position": saved if type(saved) is int and saved >= 0 else 0,
+                    "error": failure("engine_error"),
+                },
+            )
+            return 2
+
+    def failure(code):
+        return {
+            "code": code,
+            "message": "本地分析失败",
+            "retryable": code in ("timeout", "input_unavailable"),
+        }
+
     def end(state, code, **payload):
+        if code and (status := recover()) is not None:
+            return status
         write(output, dict(binding=binding, state=state, position=position, **payload))
         return code
 
@@ -205,13 +276,8 @@ def analyze(args, ctx, binding, path, media, stop, write, read):
         )
 
     try:
-        if output.exists():
-            old = read(output)
-            if old["binding"] != binding:
-                return 2
-            if old["state"] == "stopped":
-                return 20
-        config = args.local_config
+        if (status := recover()) is not None:
+            return status
         deadline = time.monotonic() + config.get("timeout_seconds", 600)
         fps = config.get("sample_fps", 10)
         require(type(fps) is int and 0 < fps <= 1000)
@@ -230,15 +296,12 @@ def analyze(args, ctx, binding, path, media, stop, write, read):
             progress("verify_media", 0)
         if path.stat().st_size != media["size_bytes"] or sha(path) != media["sha256"]:
             raise Halt("validation_failed")
-        token = config.get("verification_only", False)
         require(type(token) is bool)
         require("replay_path" not in config)
         adapter = load_adapter(config, verification=token)
         require(not isinstance(adapter, Replay))
         desc = adapter.describe()
         require(bool(getattr(adapter, "verification_only", False)) == token)
-        run = ctx["task"]["latest_run"]
-        versions = run["version_manifest"]
         require(versions["pipeline"] == {"id": "freestyle.basic", "version": "1"})
         require(
             versions["metrics_schema_version"]
@@ -275,28 +338,16 @@ def analyze(args, ctx, binding, path, media, stop, write, read):
                 else "正式模型"
             )
         guard()
-        if output.exists() and old["state"] in ("succeeded", "verification_only"):
-            require(old["position"] == position and position > 0)
-            manifest = json.loads(resolve(folder, old["manifest_ref"]))
-            require(old["state"] == ("verification_only" if token else "succeeded"))
-            require(
-                manifest["version_manifest"] == versions
-                and manifest["media_ref_id"] == media["media_ref_id"]
-            )
-            require(
-                all(
-                    manifest[k] == binding[k]
-                    for k in ("analysis_task_id", "analysis_run_id", "attempt")
-                )
-            )
-            require(
-                manifest["input"] == ctx["task"]["input"]
-                and manifest["analysis_profile"] == ctx["task"]["analysis_profile"]
-            )
-            verify(folder, args.contracts, old["result"], manifest)
-            return 0
         progress("decode", 0.05)
-        stream = iter(batched(decode(path, fps), 8))
+
+        def checked_frames():
+            # 首帧即核对显示尺寸，后续采样帧和检查点重放也使用同一检查。
+            for frame in decode(path, fps):
+                if (frame["width"], frame["height"]) != (media["width"], media["height"]):
+                    raise Halt("validation_failed")
+                yield frame
+
+        stream = batched(checked_frames(), 8)
         rows = []
 
         def replay():
@@ -315,12 +366,6 @@ def analyze(args, ctx, binding, path, media, stop, write, read):
         for frames in stream:
             progress(
                 "infer", 0.1 + 0.65 * min(1, frames[-1]["t_ms"] / media["duration_ms"])
-            )
-            require(
-                all(
-                    (f["width"], f["height"]) == (media["width"], media["height"])
-                    for f in frames
-                )
             )
             predictions = infer_checked(adapter, list(frames))
             require(adapter.describe() == desc)
@@ -434,12 +479,4 @@ def analyze(args, ctx, binding, path, media, stop, write, read):
             return end("stopped", 20)
     except Exception:  # noqa: BLE001 - 禁止将提供方异常或媒体路径传出。
         code = "engine_error"
-    return end(
-        "failed",
-        2,
-        error={
-            "code": code,
-            "message": "本地分析失败",
-            "retryable": code in ("timeout", "input_unavailable"),
-        },
-    )
+    return end("failed", 2, error=failure(code))
