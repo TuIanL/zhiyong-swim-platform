@@ -23,6 +23,14 @@ Venue Capture 与 Personal Upload 经各自的来源适配器提交同一种分�
 - 媒体按引用 ID、SHA-256、类型与媒体元数据交付。单媒体用 `single_media`；多段媒体用 `unaligned`、`declared` 或 `verified`。后两者需要每段的 `role`、非空 `view_label` 与快照的 `alignment_evidence_ref`。多视频本身无同步保证；`unaligned` 只能按单路分析，依赖跨媒体同步的指标标为 `blocked`。
 - `subject_refs` 为可选的不透明对象引用。 `MOCK(AG-M09)`
 
+快照中每项媒体的 `media.width`、`media.height` 是应用显示矩阵（rotation 元数据）后的显示宽高。无旋转时等于编码宽高，旋转 ±90° 时宽高互换。本段补充 v1 原先未定义的口径，JSON Schema 和样例不变。Mike 已于评审中认可，Edge 侧实现与兼容待 ES-05 / 1.4b 确认。快照与显示尺寸不一致时，即使恰好宽高对调，引擎也在推理前返回 `validation_failed`，不报 `engine_error`，不猜测或自动纠正。若需过渡期兼容，由 Mike 决定后另开任务。
+
+Edge 可用以下命令探测首路视频。不同 FFmpeg 版本的旋转信息位置可能不同，优先读 `side_data_list[].rotation`，再查 `tags.rotate`，均缺省时按 0° 处理。旋转 ±90° 或 ±270° 时交换流的 width 和 height，0° 或 180° 时保持原值。
+
+```sh
+ffprobe -v error -select_streams v:0 -show_entries stream=width,height:stream_side_data=rotation:stream_tags=rotate -of json "$VIDEO"
+```
+
 提交引用 [Profile 登记表](analysis-gateway/v1/profiles.json) 的 `(profile_id, profile_version)`，由登记项决定 Pipeline 选择、`parameters_schema`、指标键、来源及诊断复核阈值。结构校验后须查登记表，未知 Profile 返回 `unknown_profile`，参数不符返回 `validation_failed`。v1 登记合成测试 Profile `mock.synthetic@1`，参数对象为空，只允许登记的 `mock.*` 指标键及 `mock` 来源。 `MOCK(AG-M01)`
 
 ## 任务、运行与事件
@@ -38,6 +46,8 @@ accepted ──> queued ──> running ──> succeeded
 `accepted` 或 `queued` 的 `latest_run` 缺省或为 `null`。`succeeded` 必须带 `latest_run` 对象，且其状态为 `succeeded`。`failed` 仅在任何运行开始前失败时可省略 `latest_run` 或设为 `null`，例如任务因输入未就绪而被拒。开始运行后失败须返回状态为 `failed` 的最近运行。取消任务携带最近运行对象时，其状态须为 `cancelled`。
 
 `state_changed` 的 `state` 记录任务状态，`progress` 记录阶段和 0–1 进度。每任务的 `sequence` 连续递增，重放同序号的内容一致。消费者发现缺口须重新拉取，等待缺失事件后才推进本地状态。
+
+Q6 恢复约定待 Mike 确认（1.4b）。已有通过复验的成功结果时，取消请求不会覆盖它，进程退出码为 0，Edge 恢复时应先校验并导入该成功结果。
 
 ### 重试与运行关联
 
@@ -55,7 +65,7 @@ accepted ──> queued ──> running ──> succeeded
 | `metrics` | `metric_key` 由 Profile 登记，使用命名空间。 `available` 必须带 `value`。 `unavailable` 或 `blocked` 必须带 `reason_code`，禁止带值。 `unit` 采用下述 UCUM 风格写法 |
 | `diagnostics` | 分开记录 `severity`、`confidence`、规则版本和 `review_state`。低于 Profile 阈值的诊断须以 `needs_review` 保留 |
 | `evidence` | 使用媒体 ID、帧时间、时间范围或带 SHA-256 的产物 ID。时间范围使用毫秒；结束时间不得早于开始时间 |
-| `report_data_ref` | 可选，含产物 ID、SHA-256 和报告 Schema 版本。报告内容结构、渲染与发布规则待后续定义。 `MOCK(AG-M08)` |
+| `report_data_ref` | 可选，含产物 ID、SHA-256 和报告 Schema 版本。自由泳正文见下文。渲染与发布由 Web 承接。 `MOCK(AG-M08)` |
 
 ### 指标单位
 
@@ -170,3 +180,25 @@ Cloud 持有分析任务分派和结果接纳、发布版本与读权限的权�
 七个键各出现一次。near-valid-v1 取有效点比例较高一侧为近侧，持平待复核。远侧角度可选，无法计算时保留键、单位及 unavailable 原因，不单独触发 degraded。Edge 提交单路拼接侧视视频，single_media，role 可为 stitched_side。
 
 MOCK(AG-M12) examples 中带 freestyle 的文件均为结构测试数据，engine 用于校验正式来源约束，禁止提交或发布。不代表真实报告已生成。
+
+## 自由泳报告数据 v1
+
+[报告正文](analysis-gateway/v1/report-data.schema.json) 为封闭的独立文档。freestyle.basic@1 成功时先将正文写为 UTF-8 JSON，再按文件字节计算 SHA-256，最后向结果添加 report_data_ref。正文不反向引用结果摘要。
+
+| 字段 | 校验约定 |
+| --- | --- |
+| contract、contract_version、report_schema_version | analysis-gateway、整数 1、字符串 1，报告版本与清单和引用相同 |
+| analysis_task_id、analysis_run_id、attempt、input、analysis_profile、version_manifest | 与分派、运行和结果对应，保留模型摘要和版本 |
+| annotation_ref、model_notice | 原始预标注的 artifact_id 和 sha256，临时基线模型（AG-M11）须明确展示 |
+| quality_gate、metrics、diagnostics、evidence | 与结果同值。证据按媒体 ID 和毫秒区间定位，引用闭合，指标值仅允许数值 |
+| confirmation_state、review_state、publication_state | 初始只允许 pending_confirmation、pending_review、unpublished |
+
+先人工确认预标注，再由教练独立复核和授权发布。更正影响指标的点须新建输入修订和任务。报告不含媒体路径、URL、凭据、原帧或身份数据。MOCK(AG-M12) 合成报告仅验证结构，mock 来源禁止作为正式 Profile 结果上行。
+
+torso-v2 只使用未缺失、在画内且置信度至少 0.3 的点。候选须有肩和髋中心；肩或髋中心可分别由该关节的有效左右点取均值。各分项归一到 0–1，按 `0.35 × 肩髋有效比例 + 0.35 × 躯干方向分 + 0.15 × 相对长度分 + 0.15 × 连续性分` 计分。躯干方向为肩中点到髋中点与水平线的夹角，方向分为 `max(0, 1 − min(夹角, 90°) / 90°)`；相对长度分为本帧候选躯干长度除以本帧最长候选长度；连续性分为 `max(0, 1 − 相对位移 / 1.2)`，相对位移按相对前一选中帧中心位移除以前一躯干长度。没有前一选中帧时连续性分为 1。最高候选相对位移大于 1.2 或最高与次高分差不大于 0.12 时不选目标并切段；输入缺口超过采样步长的 2.5 倍也切段。每帧保留候选的各分项、总分与选择原因。规则不依赖 bbox、person_score 或 track_id，原始坐标不平滑。
+
+near-valid-v1 比较两侧肩肘腕髋膝踝六点的有效比例，持平时待复核并对两侧角度保守检查。`freestyle.visibility` 按近侧有效比例判定；近侧不确定时使用两侧较低比例，低于 0.80 才触发，因此远侧遮挡不会单独触发可见度诊断。肘和膝角度剔除零向量并记录计数。
+
+wrist-v2 在每个选中连续段分别计算腕纵坐标减肩纵坐标，仅对派生信号使用 `[1, 2, 1] / 4` 三点平滑，原始点与轨迹产物保持不变。局部峰须左邻严格较低、右邻不高，且显著度不低于该帧躯干长度的 0.20；显著度为峰值减去左右各 700 ms 窗口（段边界处裁剪）内较低的局部回落值，以相对人体尺度抑制像素噪声。最小峰距为 300 ms。缺点和选中段变化处重启，不跨段计算间隔。至少两个同段有效间隔后，以 60000 除以所有有效间隔毫秒的中位数计算节奏；优先取有效间隔最多的一侧，平局取有效率较高侧。
+
+`freestyle.cycle_support` 的置信度为 `min(1, 有效间隔数 / 4) × max(0, 1 − (IQR / 中位间隔) / 0.5)`；无间隔时为 0。低于 0.80 必须 needs_review，并附对应选中段或回退到完整采样范围的证据。置信度只用于复核分流，不是准确率。其他诊断同样引用触发段或帧。每项角度指标引用参与计算的连续段；节奏引用参与计算的首末峰时间范围；不可用指标引用判断依据。可附一条 JSON 派生产物证据，其 artifact_id 与 SHA-256 必须能在运行目录校验。证据 ID 唯一且所有引用闭合。节奏与近侧肘膝全有为 passed，部分为 degraded，全缺为 blocked。
