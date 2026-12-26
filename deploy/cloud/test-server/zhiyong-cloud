@@ -56,7 +56,7 @@ deploy)
   undo() {
     echo "部署失败，退回原版本"
     [ "$(head_of)" = "$BEFORE" ] || restore "$F"
-    if [ -n "$OLD" ]; then ln -sfn "$OLD" $APP/current; systemctl start $SVC; else rm -f $APP/current; fi
+    if [ -n "$OLD" ]; then ln -sfn "$OLD" $APP/current; systemctl start $SVC; wait_ready && echo "原版本已恢复"; else rm -f $APP/current; fi
     exit 1
   }
   withenv "$R/venv/bin/python" $APP/bin/bucket.py || undo
