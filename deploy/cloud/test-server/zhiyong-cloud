@@ -1,0 +1,96 @@
+#!/bin/bash
+# 智泳云枢 Cloud 测试环境管理。用法见 zhiyong-cloud help
+set -euo pipefail
+umask 022
+export LC_ALL=C.UTF-8
+APP=/opt/zhiyong-cloud ETC=/etc/zhiyong-cloud BK=/var/lib/zhiyong-cloud/backups DB=swim_cloud_test
+SVC="zhiyong-cloud-api zhiyong-cloud-worker"
+[ "$(id -u)" = 0 ] || { echo "请用 root 运行"; exit 1; }
+pg() { (cd / && runuser -u postgres -- "$@"); }
+withenv() { (set -a; . $ETC/cloud.env; . $ETC/migrate.env; set +a; "$@"); }
+head_of() { pg psql -AtX -d $DB -c 'SELECT version_num FROM swim_cloud.alembic_version' 2>/dev/null || true; }
+wait_ready() {
+  for _ in $(seq 40); do
+    curl -fsS -m 3 http://127.0.0.1:18200/ready >/dev/null 2>&1 && systemctl is-active -q $SVC && return 0
+    sleep 1
+  done
+  journalctl -u zhiyong-cloud-api -u zhiyong-cloud-worker -n 30 --no-pager; return 1
+}
+backup() {
+  local f=$BK/$(date +%Y%m%d-%H%M%S)-${1:-manual}.dump
+  (umask 077; pg pg_dump -Fc -n swim_cloud $DB > "$f") || return 1
+  echo "$f"
+}
+restore() {
+  pg psql -qX -v ON_ERROR_STOP=1 -d $DB -c 'DROP SCHEMA swim_cloud CASCADE'
+  pg pg_restore --exit-on-error -d $DB < "$1"
+}
+grants() {
+  pg psql -qX -v ON_ERROR_STOP=1 -d $DB <<'U'
+GRANT USAGE ON SCHEMA swim_cloud TO swim_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA swim_cloud TO swim_app;
+REVOKE ALL ON swim_cloud.alembic_version FROM swim_app;
+GRANT SELECT ON swim_cloud.alembic_version TO swim_app;
+U
+}
+case "${1:-help}" in
+deploy)
+  REF=${2:?用法：zhiyong-cloud deploy <提交号或分支名>}
+  T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+  curl -fL --retry 5 --retry-all-errors -sS -o "$T/src.tgz" "https://codeload.github.com/TuIanL/zhiyong-swim-platform/tar.gz/$REF"
+  SHA=$(python3 -c 'import sys,tarfile;print(tarfile.open(sys.argv[1]).pax_headers["comment"][:12])' "$T/src.tgz")
+  R=$APP/releases/$SHA
+  if [ ! -f "$R/.built" ]; then
+    rm -rf "$R"; mkdir -p "$R/src"; tar xzf "$T/src.tgz" -C "$R/src" --strip-components=1
+    python3 -m venv "$R/venv"
+    P="$R/venv/bin/pip --disable-pip-version-check install -q --no-cache-dir -i https://mirrors.aliyun.com/pypi/simple/"
+    $P -r "$R/src/requirements-dev.lock"; $P --no-deps "$R/src"
+    touch "$R/.built"
+  fi
+  OLD=$(readlink $APP/current || true)
+  if [ "$OLD" = "$R" ]; then echo "已经是 $SHA"; exit 0; fi
+  systemctl stop $SVC 2>/dev/null || true
+  BEFORE=$(head_of)
+  F=$(backup "before-$SHA") || { echo "备份失败，未做改动"; [ -z "$OLD" ] || systemctl start $SVC; exit 1; }
+  { echo "OLD=$OLD"; echo "BEFORE=$BEFORE"; echo "BACKUP=$F"; } > "$R/.previous"
+  undo() {
+    echo "部署失败，退回原版本"
+    [ "$(head_of)" = "$BEFORE" ] || restore "$F"
+    if [ -n "$OLD" ]; then ln -sfn "$OLD" $APP/current; systemctl start $SVC; else rm -f $APP/current; fi
+    exit 1
+  }
+  withenv "$R/venv/bin/python" $APP/bin/bucket.py || undo
+  withenv "$R/venv/bin/python" -c 'import os;from swimplatform.migrate import migrate_database;migrate_database(os.environ["SWIM_MIGRATION_DATABASE_URL"])' || undo
+  grants || undo
+  ln -sfn "$R" $APP/current
+  systemctl enable -q $SVC; systemctl restart $SVC
+  wait_ready || { systemctl stop $SVC; undo; }
+  echo "已部署 $SHA，数据库迁移 $(head_of)" ;;
+rollback)
+  R=$(readlink -f $APP/current); OLD= BEFORE= BACKUP=
+  . "$R/.previous"
+  [ -n "$OLD" ] || { echo "没有更早的版本"; exit 1; }
+  systemctl stop $SVC
+  if [ "$(head_of)" != "$BEFORE" ]; then
+    echo "数据库结构变过：先备份当前数据到 $(backup before-rollback)，再恢复部署前的数据"
+    restore "$BACKUP"
+  fi
+  ln -sfn "$OLD" $APP/current; systemctl start $SVC; wait_ready
+  echo "已回退到 $(basename "$OLD")" ;;
+stop)
+  systemctl disable -q --now $SVC zhiyong-rustfs postgresql; systemctl stop postgresql@17-main
+  echo "测试环境已停止，开机也不再启动；数据保留" ;;
+start)
+  systemctl enable -q --now postgresql zhiyong-rustfs $SVC; systemctl start postgresql@17-main; wait_ready; echo "测试环境已启动" ;;
+status)
+  echo "版本：$(basename "$(readlink $APP/current || echo 无)")  数据库迁移：$(head_of)"
+  for s in $SVC zhiyong-rustfs postgresql@17-main nginx; do
+    printf '%-24s %-9s %s MB\n' "$s" "$(systemctl is-active $s || true)" "$(( $(systemctl show -P MemoryCurrent $s | grep -E '^[0-9]+$' || echo 0) / 1048576 ))"
+  done
+  echo "测试环境合计：$(( $(systemctl show -P MemoryCurrent zhiyongtest.slice) / 1048576 )) MB，峰值 $(( $(systemctl show -P MemoryPeak zhiyongtest.slice) / 1048576 )) MB（含文件缓存）"
+  free -m; df -h / | tail -1 ;;
+smoke) withenv $APP/current/venv/bin/python $APP/bin/smoke.py $APP/current/src ;;
+backup) backup manual ;;
+logs) journalctl -u zhiyong-cloud-api -u zhiyong-cloud-worker -u zhiyong-rustfs -n "${2:-100}" --no-pager ;;
+*) echo "zhiyong-cloud deploy <提交号>|rollback|stop|start|status|smoke|backup|logs [行数]" ;;
+esac
