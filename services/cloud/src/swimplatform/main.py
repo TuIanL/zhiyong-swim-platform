@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .api import router
 from .athletes import router as athletes_router
+from .participation import router as participation_router
 from .analysis_contract import bind_openapi
 from .analysis_tasks import router as analysis_router, users
 from .config import Settings
@@ -49,6 +50,7 @@ def create_app(settings: Settings | None = None):
     app.state.storage_provider = storage_provider
     app.include_router(router)
     app.include_router(athletes_router)
+    app.include_router(participation_router)
     app.include_router(edge_registry_router)
     app.include_router(media_router)
     app.include_router(task_control_router)

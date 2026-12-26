@@ -1,14 +1,14 @@
 """机构档案与显式场馆成员。只按当前关系投影教练可见档案。"""
 
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
-from sqlalchemy import select, and_, or_
+from sqlalchemy import and_, or_, select
 
 from .api import DB, Current, commit, fail, identity, manager, membership, site_access
 from .athlete_lifecycle import (
@@ -20,11 +20,11 @@ from .athlete_lifecycle import (
 )
 from .edge_registry import server_now
 from .media_access import (
-    is_manager,
-    is_coach,
     _encode,
     build_page,
     decode_cursor,
+    is_coach,
+    is_manager,
     page_limit,
 )
 from .models import (
@@ -117,7 +117,9 @@ class CreateProfile(ProfileFields):
 
 
 class EditProfile(ProfileFields):
-    display_name: Name | None = None
+    model_config = ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1})
+    # 允许省略，显式 null 不能清除必填的显示名。
+    display_name: Name = Field(default_factory=lambda: None)
 
 
 class Account(Closed):
@@ -144,7 +146,7 @@ class Profiles(Closed):
 class ExplicitMembers(Closed):
     items: list[MemberRead]
     next_cursor: str | None
-    managers_have_implicit_access: Literal[True] = True
+    managers_have_implicit_access: Literal[True]
 
 
 def recheck(request, db, tenant, user_id, *targets):
@@ -234,7 +236,7 @@ def list_athletes(
     tenant_id: UUID,
     user: Current,
     db: DB,
-    limit: int | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
     cursor: str | None = None,
 ) -> Profiles:
     tid = str(tenant_id)
@@ -263,10 +265,11 @@ def list_site_members(
     site_id: UUID,
     user: Current,
     db: DB,
-    limit: int | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
     cursor: str | None = None,
 ) -> ExplicitMembers:
-    site_access(db, tenant_id, site_id, user, manage=True)
+    site_access(db, tenant_id, site_id, user)
+    manager(db, tenant_id, user.id)
     tid, sid = str(tenant_id), str(site_id)
     query = (
         select(User, TenantMembership.role)
@@ -294,6 +297,7 @@ def list_site_members(
         lambda row: (row[0].created_at, row[0].id),
     )
     return ExplicitMembers(
+        managers_have_implicit_access=True,
         items=[
             MemberRead(user_id=u.id, display_name=u.display_name, role=role)
             for u, role in result["items"]
@@ -307,7 +311,8 @@ def create(
     tenant_id: UUID, payload: CreateProfile, request: Request, user: Current, db: DB
 ) -> Profile:
     tid = str(tenant_id)
-    recheck(request, db, tid, user.id)
+    if recheck(request, db, tid, user.id).role == "athlete":
+        missing()
     manager(db, tid, user.id)
     p = AthleteProfile(
         tenant_id=tid, created_at=server_now(request), **payload.model_dump()
@@ -353,7 +358,7 @@ def edit(
     fields = payload.model_dump(exclude_unset=True)
     if is_coach(member) and fields.keys() - {"level", "note"}:
         fail(403, "forbidden", "无字段修改权限")
-    if not fields or fields.get("display_name", "") is None:
+    if not fields:
         fail(422, "validation_error", "档案字段无效")
     for key, value in fields.items():
         setattr(p, key, value)

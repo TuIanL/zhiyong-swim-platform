@@ -1,17 +1,17 @@
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 
 import pytest
 from alembic import command
 from alembic.operations import Operations
-from sqlalchemy import create_engine, inspect, text, select
+from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from swimplatform.models import (
     AthleteProfile,
     CoachAthleteRelation,
-    Tenant,
-    User,
     Site,
+    Tenant,
     TrainingSession,
+    User,
     uid,
 )
 from test_media_migration_guards import alembic_config

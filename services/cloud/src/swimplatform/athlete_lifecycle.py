@@ -1,9 +1,10 @@
 """成员生命周期与档案写入共享的锁顺序和历史记录。"""
 
 from sqlalchemy import select, update
+
 from .models import (
-    AthleteProfile,
     AthleteBindingHistory,
+    AthleteProfile,
     CoachAthleteRelation,
     TenantMembership,
 )
@@ -68,8 +69,11 @@ def end_links(db, links, actor, now):
         link.ended_by, link.ended_at = actor, now
 
 
-def detach_member(db, member, actor, now):
+def detach_member(db, member, actor, request):
     """在删除成员或改变角色前结束授权。历史仅引用稳定的账号和档案。"""
+    from .edge_registry import server_now
+
+    now = server_now(request)
     tenant_id, target = member.tenant_id, member.user_id
     if member.role == "coach":
         links = active_links(tenant_id).filter_by(coach_user_id=target)

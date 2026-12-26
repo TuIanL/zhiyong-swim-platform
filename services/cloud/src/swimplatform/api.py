@@ -189,7 +189,7 @@ def change_member(request: Request, tenant_id: UUID, user_id: UUID, payload: Mem
     if target.role == "owner":
         fail(409, "owner_transfer_required", "首版不支持修改机构所有者")
     if target.role != payload.role:
-        detach_member(db, target, user.id, request.app.state.clock())
+        detach_member(db, target, user.id, request)
     target.role = payload.role
     db.commit()
     account = db.get(User, str(user_id))
@@ -204,7 +204,7 @@ def remove_member(request: Request, tenant_id: UUID, user_id: UUID, user: Curren
     target = membership(db, tenant_id, str(user_id))
     if target.role == "owner":
         fail(409, "owner_transfer_required", "不能移除机构所有者")
-    detach_member(db, target, user.id, request.app.state.clock())
+    detach_member(db, target, user.id, request)
     db.delete(target)
     db.commit()
     return Response(status_code=204)
