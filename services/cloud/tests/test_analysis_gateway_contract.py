@@ -22,6 +22,8 @@ INVALID_EVENT_HISTORIES = sorted((CONTRACT / "examples/invalid-semantic").glob("
 
 # 文件名的后缀声明失败原因。校验位置、规则及被拒绝的字段，避免接受无关失败。
 EXPECTED_SCHEMA_ERRORS = {
+    "freestyle-published": (("publication_state",), "const", ""),
+    "freestyle-sensitive": ((), "additionalProperties", "raw_frame"),
     "unknown-field": ((), "additionalProperties", "invented_field"),
     "bad-contract-version": (("contract_version",), "const", ""),
     "venue-missing-id": (("source",), "required", "device_id"),
@@ -762,3 +764,14 @@ def test_m10_history_cannot_hide_new_markers(tmp_path, validators):
     target.write_bytes(original + original)
     with pytest.raises(AssertionError, match="已替换 ID AG-M10 残留"):
         check_mock_tracking(tmp_path, document, validators["placeholders"])
+
+
+@pytest.mark.parametrize("key", ["url", "credentials", "path", "raw_frame", "name"])
+def test_freestyle_report_closed(validators, key):
+    # MOCK(AG-M12): 报告样例仅验证数据形状。
+    report = read_json(CONTRACT / "examples/valid/report-data--freestyle.json")
+    validators["report-data"].validate(report)
+    for field in ("confirmation_state", "review_state", "publication_state"):
+        assert not validators["report-data"].is_valid({**report, field: "approved"})
+    report["annotation_ref"][key] = "forbidden"
+    assert not validators["report-data"].is_valid(report)

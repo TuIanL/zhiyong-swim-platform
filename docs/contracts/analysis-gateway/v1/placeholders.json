@@ -171,7 +171,7 @@
     },
     {
       "id": "AG-M08",
-      "summary": "只有 `report_data_ref`，没有报告内容结构",
+      "summary": "报告正文已登记，旧 ADR 和结果 Schema 中仍有活动标记，待协调清理",
       "reason": "报告结构依赖首版指标",
       "replacement": "ReportData Schema 与发布流程",
       "exit_criteria": "报告 Schema 登记并有样例",
@@ -252,7 +252,10 @@
         "notion_url": "https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde"
       },
       "status": "open",
-      "example_files": []
+      "example_files": [
+        "docs/contracts/analysis-gateway/v1/report-data.schema.json",
+        "services/analysis-engine/engine.example.json"
+      ]
     },
     {
       "id": "AG-M12",
@@ -270,7 +273,11 @@
         "docs/contracts/analysis-gateway/v1/examples/invalid/submit-request--freestyle-parameters.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/result--freestyle.json",
         "docs/contracts/analysis-gateway/v1/examples/valid/submit-request--freestyle.json",
-        "docs/contracts/analysis-gateway/v1/examples/valid/task--freestyle.json"
+        "docs/contracts/analysis-gateway/v1/examples/valid/task--freestyle.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/report-data--freestyle.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/report-data--freestyle-published.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/report-data--freestyle-sensitive.json",
+        "docs/contracts/analysis-gateway/v1/report-data.schema.json"
       ]
     },
     {

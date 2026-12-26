@@ -1,0 +1,7 @@
+{
+  "pose_adapter": "analysis_engine.adapters.rtmo:RtmoBody7Adapter",
+  "weights_path": "end2end.onnx",
+  "weights_sha256": "090096ca90f29163cc4f67137dcc0cd4b2ee95ea0af11764fbfda88dd2ae1140",
+  "sample_fps": 10,
+  "timeout_seconds": 600
+}

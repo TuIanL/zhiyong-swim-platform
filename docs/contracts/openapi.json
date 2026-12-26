@@ -8945,6 +8945,159 @@
           }
         }
       },
+      "Gateway_report-data": {
+        "type": "object",
+        "properties": {
+          "contract": {
+            "$ref": "#/components/schemas/Gateway_result/properties/contract"
+          },
+          "contract_version": {
+            "$ref": "#/components/schemas/Gateway_result/properties/contract_version"
+          },
+          "analysis_task_id": {
+            "$ref": "#/components/schemas/Gateway_result/properties/analysis_task_id"
+          },
+          "input": {
+            "$ref": "#/components/schemas/Gateway_result/properties/input"
+          },
+          "analysis_profile": {
+            "$ref": "#/components/schemas/Gateway_result/properties/analysis_profile",
+            "const": {
+              "profile_id": "freestyle.basic",
+              "profile_version": 1
+            }
+          },
+          "version_manifest": {
+            "$ref": "#/components/schemas/Gateway_result/properties/version_manifest"
+          },
+          "quality_gate": {
+            "$ref": "#/components/schemas/Gateway_result/properties/quality_gate",
+            "properties": {
+              "status": {
+                "enum": [
+                  "passed",
+                  "degraded"
+                ]
+              }
+            }
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/Gateway_result/properties/metrics",
+            "items": {
+              "properties": {
+                "value": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "diagnostics": {
+            "$ref": "#/components/schemas/Gateway_result/properties/diagnostics"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/Gateway_result/properties/evidence"
+          },
+          "analysis_run_id": {
+            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "annotation_ref": {
+            "type": "object",
+            "properties": {
+              "artifact_id": {
+                "$ref": "#/components/schemas/Gateway_common/$defs/id"
+              },
+              "sha256": {
+                "$ref": "#/components/schemas/Gateway_common/$defs/sha256"
+              }
+            },
+            "required": [
+              "artifact_id",
+              "sha256"
+            ],
+            "additionalProperties": false
+          },
+          "model_notice": {
+            "enum": [
+              "临时基线模型（AG-M11）",
+              "Mock / 非真实分析（AG-M12）",
+              "正式模型"
+            ]
+          },
+          "report_schema_version": {
+            "const": "1"
+          },
+          "confirmation_state": {
+            "const": "pending_confirmation"
+          },
+          "review_state": {
+            "const": "pending_review"
+          },
+          "publication_state": {
+            "const": "unpublished"
+          }
+        },
+        "required": [
+          "contract",
+          "contract_version",
+          "analysis_task_id",
+          "input",
+          "analysis_profile",
+          "version_manifest",
+          "quality_gate",
+          "metrics",
+          "diagnostics",
+          "evidence",
+          "analysis_run_id",
+          "attempt",
+          "annotation_ref",
+          "model_notice",
+          "report_schema_version",
+          "confirmation_state",
+          "review_state",
+          "publication_state"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "version_manifest": {
+                  "properties": {
+                    "provenance": {
+                      "properties": {
+                        "kind": {
+                          "const": "mock"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_notice": {
+                  "const": "Mock / 非真实分析（AG-M12）"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "model_notice": {
+                  "enum": [
+                    "正式模型",
+                    "临时基线模型（AG-M11）"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
       "Gateway_common": {
         "title": "AnalysisGateway v1 通用类型",
         "$defs": {
