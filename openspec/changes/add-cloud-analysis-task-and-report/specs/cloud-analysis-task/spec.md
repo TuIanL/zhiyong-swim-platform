@@ -120,6 +120,29 @@ Cloud SHALL 持久化符合 AnalysisGateway v1 的任务事件；每任务 `sequ
 - **WHEN** Node 上报未启动的运行、attempt 不为 1 的启动或结束事件、跨任务 run ID、冲突的终态或终态回退
 - **THEN** Cloud MUST 拒绝该事件且不得写入部分事件或状态变更
 
+### Requirement: 启动被拒绝时提供可判定的原因
+Cloud SHALL 仅为 `run_started` 的 409 `invalid_state_transition` 返回 `detail.details.extensions["zhiyong.transition_reason"]`，在任务锁内按以下优先级只选择第一个匹配项。拒绝不得写入或占用幂等键。
+
+#### Scenario: 终态优先于尝试次数
+- **WHEN** 任务在启动前或运行后失败，或未启动即确认取消，Edge 再次上报启动
+- **THEN** Cloud MUST 对失败任务返回 `failed`，对已取消任务返回 `cancelled`，即使 attempt 为 2 也一样。Edge MUST 停止本地执行，移出重试队列并保留本地证据
+
+#### Scenario: 排队待取消优先于尝试次数
+- **WHEN** queued 任务已有取消请求，即使未列入本次取消列表或 attempt 为 2
+- **THEN** Cloud MUST 返回 `cancel_pending`，Edge MUST 停止后发 `cancel-ack`。确认取消或先接纳运行前失败后，原启动键重发 MUST 分别得到 `cancelled` 或 `failed`
+
+#### Scenario: 不允许的尝试次数
+- **WHEN** 普通排队、运行中或已成功任务收到通过 Schema 校验但 attempt 不为 1 的启动
+- **THEN** Cloud MUST 返回 `attempt_not_allowed`，Edge MUST 挂起并报警，不重试、不发 `cancel-ack`
+
+#### Scenario: 原因缺失或未知
+- **WHEN** Edge 收到启动的 409 `invalid_state_transition` 但原因缺失或无法识别
+- **THEN** Edge MUST 停止本地执行并发一次 `cancel-ack`。200 表示已取消，409 表示没有可由它确认的取消，Edge MUST 移出启动重试队列并挂起核实
+
+#### Scenario: 已启动任务重放原启动事件
+- **WHEN** 原启动请求在运行中待取消、已取消或已成功时重放
+- **THEN** Cloud MUST 返回 200、原事件和当前任务状态，不新增事件。Edge MUST 检查 `task.state` 与 `cancel_requested_at`，运行中待取消时停止后发 `run_finished(cancelled)` 而不发 `cancel-ack`，已取消或已成功时停止并移出重试队列
+
 ### Requirement: 取消在 Edge 确认停止后才终结
 Cloud 侧 `cancel` SHALL 只记录待处理取消请求；只有分派 Edge 确认未开始或已停止后任务才可进入 `cancelled`，成功结果先于停止确认接纳时任务 SHALL 保持 `succeeded`。
 

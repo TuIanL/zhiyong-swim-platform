@@ -186,5 +186,6 @@ Web 后续 Change 从一次已授权读取的 ReportData JSON 与用户有权看
 - Descriptor 覆盖已接纳/未接纳采集、同/异 Node、同内容重放与异内容冲突、无描述创建任务返回 `input_unavailable`。
 - Event 流覆盖所有 state_changed 和 Edge run events 共用序号、首次启动先 state_changed(running) 后 run_started、成功先 run_finished(succeeded) 后 state_changed(succeeded)（样例 08/09 顺序）、失败或取消先结束运行再写对应终态、运行前失败，以及 after_sequence 无缺口还原状态。
 - Q11=A 仅接受 attempt 1，失败后再启动返回 409 `invalid_state_transition`，样例 06–08 的同任务重试不能完成。新任务重跑从 1 开始，取消后也不可重启。Q10=A 逐项验证五种脱敏扩展、错误码和零写入。
+- Q11 补充决定（2026-12-26）：TuIan 决定先在 Draft PR #28 实施[启动拒绝原因方案](https://github.com/TuIanL/zhiyong-swim-platform/pull/28#issuecomment-8082745966)，Mike 待确认。只有 `run_started` 的 409 `invalid_state_transition` 携带 `zhiyong.transition_reason`。在任务锁内，终态 failed、cancelled 优先于排队待取消，再判断 attempt。保留重放前和插入 Run 前两个拒绝点，让已启动后取消的原请求仍能重放。Edge 按网关契约检查当前状态，无法识别拒绝原因时先停止再尝试一次取消确认。
 - ReportData Schema 有效/无效样例覆盖全部 Web 渲染字段；同一报告 revision 和 lifecycle snapshot 生成稳定 JSON；Mock/未发布标签满足后续 Web 打印要求。
 - User OpenAPI 每个 route 有唯一稳定 operationId、完整 Schema 和安全声明；只读授权按 S-read 与可选 A-read 媒体类型组合验证。

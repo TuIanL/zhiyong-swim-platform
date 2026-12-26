@@ -135,7 +135,7 @@ def binding(operation, body=None, response=None, edge=True):
     )
 
 
-def reject(status, code, field=None):
+def reject(status, code, field=None, *, transition_reason=None):
     detail = dict(
         code=code,
         message="分析请求未通过校验或当前状态不允许该操作",
@@ -143,6 +143,10 @@ def reject(status, code, field=None):
     )
     if field:
         detail["details"] = {"extensions": {"zhiyong.binding_mismatch": field}}
+    if transition_reason:
+        detail["details"] = {
+            "extensions": {"zhiyong.transition_reason": transition_reason}
+        }
     raise HTTPException(status, detail)
 
 
@@ -496,8 +500,17 @@ def manifest_ok(m, p):
     ].startswith(p["engine_build_prefix"])
 
 
-def transition_error():
-    reject(409, "invalid_state_transition")
+def start_rejection_reason(t, attempt):
+    if t["state"] in ("failed", "cancelled"):
+        return t["state"]
+    if t["state"] == "queued" and t["cancel_at"] is not None:
+        return "cancel_pending"
+    if attempt != 1:
+        return "attempt_not_allowed"
+
+
+def transition_error(reason=None):
+    reject(409, "invalid_state_transition", transition_reason=reason)
 
 
 def finish(db, t, run, now, state, error=None):
@@ -526,7 +539,7 @@ def append(analysis_task_id: UUID, request: Request, db: DB, key: Key):
     state = data.get("state")
     rid = data["analysis_run_id"]
     if kind == "run_started" and (data["attempt"] != 1 or t["state"] == "failed"):
-        transition_error()
+        transition_error(start_rejection_reason(t, data["attempt"]))
     old, record = replay(db, [t["id"], "event"], key, data)
     if old:
         return dict(wrap(t), event=old.data["event"])
@@ -542,7 +555,7 @@ def append(analysis_task_id: UUID, request: Request, db: DB, key: Key):
         if run:
             return dict(wrap(t), event=prior_event(db, t, "run_started"))
         if t["state"] != "queued" or t["cancel_at"]:
-            transition_error()
+            transition_error(start_rejection_reason(t, data["attempt"]))
         run = dict(
             analysis_run_id=rid,
             attempt=1,

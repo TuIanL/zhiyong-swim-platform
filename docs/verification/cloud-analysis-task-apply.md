@@ -2,6 +2,24 @@
 
 [PR #28](https://github.com/TuIanL/zhiyong-swim-platform/pull/28) 从 9484689 继续。已通过 b634894 合入 main 的 1285556（PR #22），未引入 PR #25 内容。第一批历史记录附后。
 
+## 同步 #25 与启动拒绝原因（基准 31b14f9）
+
+- 普通合并提交 `6b2612f5e335dd4ff0bbf6c91c52f3b2a95534b5` 合入 main 的 `9daa8502129dd1baed6641a936d477a7461caf9e`。唯一冲突在网关文档，逐段比对两个父提交，完整保留「Edge HTTP 绑定与媒体描述」和「自由泳报告数据 v1」。Cloud 的 report-data.schema.json 与契约逐字节相同。通过 FastAPI `create_app().openapi()` 生成快照，只增加 `Gateway_report-data`，路径仍为 61 条。增加拒绝原因后再次生成，字节不变。
+- TuIan 于 2026-12-26 决定先实施，Mike 待确认。仅在任务锁内原有两个启动拒绝点填充 `detail.details.extensions["zhiyong.transition_reason"]`。优先级为 failed、cancelled、cancel_pending、attempt_not_allowed。任务 2.5、2.6、2.7 仍未勾选，AG-M05 保持 open。未实施任务组 3、4。
+- `test_start_rejection_priority` 覆盖启动前后失败、未启动即取消、待取消以及普通排队、运行中、已成功任务的 attempt=2。`test_start_cancel_beyond_poll_limit` 验证三个取消只返回一个时，其余两个均可确认。`test_rejected_start_key_rechecked` 覆盖同键重判、确认重放以及 failures 先到。`test_started_replay_current_state` 校验三种 200 重放的原事件、当前状态和取消时间。
+- `test_transition_reason_only_on_start` 验证 stale_run 和其他操作的拒绝不带新字段。加强 `test_matrix`、`test_rejections`、`test_pending_cancel_blocks_start_until_ack`，检查鉴权、完整错误响应及写入。共享测试用任务快照、事件和八张分析表计数核对拒绝无写入。
+- `test_pg_start_cancel_order[True]` 取消先到，启动返回 409 cancel_pending，未产生 Run。`test_pg_start_cancel_order[False]` 启动先到，返回 200，最终为 running 且有取消时间。
+
+| 命令 | 实际输出 |
+| --- | --- |
+| `OPENSPEC_TELEMETRY=0 openspec validate add-cloud-analysis-task-and-report --strict` | Change 'add-cloud-analysis-task-and-report' is valid |
+| `OPENSPEC_TELEMETRY=0 openspec validate --specs --strict` | Totals: 10 passed, 0 failed (10 items) |
+| `python -m pytest` | 515 passed, 200 skipped, 202 warnings in 69.71s (0:01:09) |
+| `python scripts/test-postgresql.py` | 507 passed, 208 skipped in 180.68s (0:03:00)，shared=326，postgresql=181 |
+| `git diff --check` | 无输出 |
+
+PostgreSQL 17.11 运行 `7472978188f5d2da`，passed，removed。JUnit 确认 14 个新增共享用例、2 个新增并发用例和 3 个加强用例全部通过。两组持锁、等待和监控 PID 分别为 459/460/461 和 467/468/469，均观测到 Lock/transactionid。SQLite 警告为日期适配器弃用提示。RustFS 由独立 CI 作业验证。
+
 ## 第二批独立复核修复（基准 b634894）
 
 - F1 取消前先检查机构和场馆权限，保留锁后身份与会话授权复核。`test_cancel_hides_task` 对非成员、无场馆权限的 Coach、无 S-read 的 Coach 分别比较真实与随机任务 ID，均为 404 且响应体逐字节相同，任务行、事件及各分析表行数不变。

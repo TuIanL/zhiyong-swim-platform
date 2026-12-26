@@ -239,9 +239,18 @@ User 使用登录凭据。以下路径以 `/api/v1/tenants/{tenant_id}/sites/{si
 | POST /tasks/{analysis_task_id}/failures | 未启动时传 error，code 仅允许 input_unavailable。返回任务包裹和 event |
 | POST /tasks/{analysis_task_id}/result | 运行中提交完整 AnalysisResultSubmission，返回 AnalysisResultReceipt。相同绑定与摘要重放返回原收据。report_data_ref 随结果原样保存 |
 
-未启动任务已有待确认取消请求时，`run_started` 返回 409 `invalid_state_transition`，Edge 应停止本地执行并调用 `cancel-ack`，不能只移出重试队列。
+每任务仅允许 `attempt=1`。仅当 `run_started` 返回 409 `invalid_state_transition` 时，Cloud 才在 `detail.details.extensions["zhiyong.transition_reason"]` 给出原因。在任务锁内按下表从上到下判断，只返回首个命中项。被拒绝的启动不占用幂等键，原键重发按当时的任务状态重新判断。
 
-每任务仅允许 attempt=1。失败后重发开始请求（含原键）返回 409 invalid_state_transition，Edge 应移出重试队列。再次分析需用户新建任务。成功由结果接纳事务写入，单独上报 succeeded 仅可重放已接纳结束事件。
+| 原因 | 条件 | Edge 处置 |
+| --- | --- | --- |
+| `failed` | 任务已失败，包括启动前失败和运行后失败 | 停止本地执行，移出重试队列，保留本地证据。再次分析需用户新建任务 |
+| `cancelled` | 任务已取消 | 停止本地执行，移出重试队列，保留本地证据，无需再确认取消 |
+| `cancel_pending` | 任务为 `queued` 且已有取消请求 | 停止本地执行后发 `cancel-ack` |
+| `attempt_not_allowed` | 未命中以上条件且 `attempt` 不为 1 | 不重试，不发 `cancel-ack`，挂起并报警 |
+
+收到此类 409 但原因缺失或无法识别时，Edge 应停止本地执行，发一次 `cancel-ack`。200 表示已取消。409 表示没有可由它确认的取消，应移出启动重试队列并挂起核实。若待取消时 Cloud 已先接纳 `failures`，则按失败处理。
+
+`cancellations` 有数量上限，未列出某任务不代表没有取消请求。`run_started` 返回 200 时，即使返回的是原事件，也必须检查当前 `task.state` 和外层 `cancel_requested_at`。若为 `running` 且已有取消请求，停止本地执行后发 `run_finished(cancelled)`，不发 `cancel-ack`。若为 `cancelled` 或 `succeeded`，停止本地执行并移出重试队列。成功由结果接纳事务写入，单独上报 `succeeded` 仅可重放已接纳结束事件。
 
 输入和运行绑定错误按 input_id、input_revision、Profile、analysis_run_id、attempt、version_manifest 顺序核对。输入错误返回 409 input_revision_mismatch，运行错误返回 409 stale_run，`detail.details.extensions["zhiyong.binding_mismatch"]` 仅含首个不符字段名。Profile 单独返回 409 profile_mismatch。已接纳运行重放前校验绑定，未接纳运行先判断任务终态再判断运行是否过期。
 

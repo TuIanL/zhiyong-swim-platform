@@ -1,5 +1,5 @@
 import json
-from copy import deepcopy
+from copy import copy, deepcopy
 from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
@@ -36,6 +36,8 @@ def ok(r):
 def denied(r, status, code):
     assert r.status_code == status, r.text
     assert r.json()["detail"]["code"] == code, r.text
+    if status in (401, 403, 404) or code == "stale_run":
+        assert "zhiyong.transition_reason" not in r.text
     return r.json()["detail"]
 
 
@@ -63,8 +65,8 @@ class Case:
             json={**self.body, **extra},
         )
 
-    def prepare(self, client):
-        self.created = ok(self.create(client))
+    def prepare(self, client, key="create-01"):
+        self.created = ok(self.create(client, key))
         task = self.created["task"]
         self.tid = task["analysis_task_id"]
         self.path_task = EDGE + "/tasks/" + self.tid
@@ -244,11 +246,7 @@ def test_success(client, case, app):
 
 def test_rejections(client, case, app):
     c = case
-    denied(
-        c.post(client, "events", dict(c.start, attempt=2)),
-        409,
-        "invalid_state_transition",
-    )
+    reject_start(client, c, app, "attempt_not_allowed", attempt=2)
     ok(c.begin(client))
     before = counts(app)
     b = deepcopy(c.data)
@@ -264,7 +262,7 @@ def test_rejections(client, case, app):
     denied(c.post(client, "result", b), 409, "input_revision_mismatch")
     assert counts(app) == before
     ok(c.stop(client, "failed"))
-    denied(c.begin(client), 409, "invalid_state_transition")
+    reject_start(client, c, app, "failed")
     denied(
         c.post(client, "result", dict(c.data, attempt=2)),
         409,
@@ -291,13 +289,14 @@ def test_cancel_and_failure(client, case):
     )
 
 
-def test_matrix(client, case):
+def test_matrix(client, case, app):
     c = case
     other = auth(
         activate_node(client, c.org["oh"], c.org["base"], name="N2", key="other-node")[
             1
         ]
     )
+    before = counts(app)
     for op in ("events", "result", "failures", "cancel-ack"):
         for headers in ({}, c.org["oh"], auth("invalid")):
             denied(
@@ -305,13 +304,19 @@ def test_matrix(client, case):
                 401,
                 "edge_unauthorized",
             )
+        assert counts(app) == before
         body = {
             "events": c.start,
             "result": c.data,
             "failures": dict(error=dict(ERROR, code="input_unavailable")),
             "cancel-ack": {},
         }[op]
+        denied(
+            c.post(client, op, body, headers=auth("invalid")), 401, "edge_unauthorized"
+        )
+        assert counts(app) == before
         denied(c.post(client, op, body, headers=other), 403, "executor_mismatch")
+        assert counts(app) == before
         denied(
             client.post(
                 EDGE + "/tasks/" + str(uuid4()) + "/" + op,
@@ -321,6 +326,7 @@ def test_matrix(client, case):
             404,
             "not_found",
         )
+        assert counts(app) == before
 
 
 def test_rollback(client, case, app):
@@ -702,7 +708,7 @@ def test_create_normalizes_profile_and_ids(client, raw, app):
 def test_pending_cancel_blocks_start_until_ack(client, case, app):
     pending = ok(case.request_cancel(client))
     assert pending["cancel_requested_at"] and pending["task"]["state"] == "queued"
-    denied(case.begin(client), 409, "invalid_state_transition")
+    reject_start(client, case, app, "cancel_pending")
     ack = case.post(client, "cancel-ack", {})
     assert ack.status_code == 200
     assert ack.json()["task"]["state"] == "cancelled"
@@ -718,3 +724,160 @@ def test_pending_cancel_blocks_start_until_ack(client, case, app):
             "queued",
             "cancelled",
         ]
+
+
+def assert_transition(response, reason=None):
+    detail = denied(response, 409, "invalid_state_transition")
+    expected = dict(
+        code="invalid_state_transition",
+        message="分析请求未通过校验或当前状态不允许该操作",
+        retryable=False,
+    )
+    if reason:
+        expected["details"] = {"extensions": {"zhiyong.transition_reason": reason}}
+    assert detail == expected
+
+
+def reject_start(client, case, app, reason, attempt=1):
+    before = task_snapshot(app, case)
+    response = case.post(client, "events", dict(case.start, attempt=attempt))
+    assert_transition(response, reason)
+    assert task_snapshot(app, case) == before
+
+
+def fail_before_start(client, case):
+    ok(case.post(client, "failures", dict(error=dict(ERROR, code="input_unavailable"))))
+
+
+@pytest.mark.parametrize(
+    "state,reason",
+    [
+        ("failed_before", "failed"),
+        ("failed_after", "failed"),
+        ("cancelled", "cancelled"),
+        ("cancel_pending", "cancel_pending"),
+        ("queued", "attempt_not_allowed"),
+        ("running", "attempt_not_allowed"),
+        ("succeeded", "attempt_not_allowed"),
+    ],
+)
+def test_start_rejection_priority(client, case, app, state, reason):
+    if state == "failed_before":
+        fail_before_start(client, case)
+    elif state in ("failed_after", "running", "succeeded"):
+        ok(case.begin(client))
+        if state == "failed_after":
+            ok(case.stop(client, "failed"))
+        elif state == "succeeded":
+            ok(case.submit(client))
+    elif state in ("cancelled", "cancel_pending"):
+        ok(case.request_cancel(client))
+        if state == "cancelled":
+            ok(case.post(client, "cancel-ack", {}))
+    if reason != "attempt_not_allowed":
+        reject_start(client, case, app, reason)
+    reject_start(client, case, app, reason, attempt=2)
+
+
+def test_start_cancel_beyond_poll_limit(client, case, app):
+    cases = [
+        case,
+        copy(case).prepare(client, "create-02"),
+        copy(case).prepare(client, "create-03"),
+    ]
+    for item in cases:
+        ok(item.request_cancel(client))
+    pending = ok(client.get(EDGE + "/assignments?limit=1", headers=case.edge))[
+        "cancellations"
+    ]
+    assert len(pending) == 1
+    listed = pending[0]["task"]["analysis_task_id"]
+    assert listed in {item.tid for item in cases}
+    for item in cases:
+        if item.tid != listed:
+            reject_start(client, item, app, "cancel_pending")
+            assert item.post(client, "cancel-ack", {}).status_code == 200
+
+
+@pytest.mark.parametrize("terminal", ["cancelled", "failed"])
+def test_rejected_start_key_rechecked(client, case, app, terminal):
+    ok(case.request_cancel(client))
+    reject_start(client, case, app, "cancel_pending")
+    if terminal == "failed":
+        fail_before_start(client, case)
+    else:
+        ack = case.post(client, "cancel-ack", {})
+        assert ack.status_code == 200
+        before = task_snapshot(app, case)
+        replay = case.post(client, "cancel-ack", {})
+        assert replay.status_code == 200 and replay.json() == ack.json()
+        assert task_snapshot(app, case) == before
+    reject_start(client, case, app, terminal)
+    if terminal == "failed":
+        before = task_snapshot(app, case)
+        assert_transition(case.post(client, "cancel-ack", {}))
+        assert task_snapshot(app, case) == before
+
+
+@pytest.mark.parametrize("state", ["running", "cancelled", "succeeded"])
+def test_started_replay_current_state(client, case, app, state):
+    original = ok(case.begin(client))["event"]
+    requested = ok(case.request_cancel(client))["cancel_requested_at"]
+    assert requested
+    if state == "cancelled":
+        ok(case.stop(client, state))
+    elif state == "succeeded":
+        ok(case.submit(client))
+    before = task_snapshot(app, case)
+    replay = case.begin(client)
+    assert replay.status_code == 200
+    body = replay.json()
+    assert body["event"] == original
+    assert body["task"]["state"] == state
+    assert body["cancel_requested_at"] == requested
+    assert task_snapshot(app, case) == before
+    assert_transition(case.post(client, "cancel-ack", {}))
+    assert task_snapshot(app, case) == before
+
+
+def test_transition_reason_only_on_start(client, case, app):
+    ok(case.begin(client))
+    before = task_snapshot(app, case)
+    stale = dict(case.start, analysis_run_id=str(uuid4()))
+    denied(case.post(client, "events", stale, "stale-01"), 409, "stale_run")
+    assert task_snapshot(app, case) == before
+    ok(case.stop(client, "failed"))
+    before = task_snapshot(app, case)
+    for op, body in [
+        (
+            "events",
+            dict(
+                case.run, type="progress", progress=dict(stage="detect", fraction=0.5)
+            ),
+        ),
+        ("events", dict(case.run, type="run_finished", state="cancelled")),
+        ("failures", dict(error=dict(ERROR, code="input_unavailable"))),
+        ("cancel-ack", {}),
+        ("result", case.data),
+    ]:
+        assert_transition(case.post(client, op, body, "denied-01"))
+        assert task_snapshot(app, case) == before
+
+
+@pytest.mark.postgresql
+@pytest.mark.parametrize("cancel_first", [True, False])
+def test_pg_start_cancel_order(controlled, assigned, cancel_first):
+    app, ordered, org, _, token, *_ = controlled
+    with TestClient(app) as client:
+        case = Case(client, org, token, *assigned[1][:2]).prepare(client)
+    before = counts(app)
+    started, cancelled = ordered(case.begin, case.request_cancel, cancel_first)
+    requested = ok(cancelled)["cancel_requested_at"]
+    task, _, after = task_snapshot(app, case)
+    assert requested and task.cancel_at == requested
+    if cancel_first:
+        assert_transition(started, "cancel_pending")
+        assert task.state == "queued" and after == before and after[2] == 0
+    else:
+        assert started.status_code == 200
+        assert task.state == "running" and after[2] == 1
