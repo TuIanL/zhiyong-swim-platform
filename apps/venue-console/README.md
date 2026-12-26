@@ -71,4 +71,4 @@ VENUE_CONSOLE_EDGE_PORT=8765 VENUE_CONSOLE_PORT=8080 npm start
 
 播放器无法播放时提示返回目录重试。接口用 `404` 和 `409` 区分录像不可查与完整性校验失败，`416` 保留原始字节总数。上游 Token 失配返回 `502 media_unavailable`，本机会话仍有效。媒体并发已满返回 `503 media_busy`，未就绪返回 `503 runtime_not_ready`，连接失败返回 `503 media_unavailable`。
 
-接入与台架验收见 [OpenSpec 任务清单](../../openspec/changes/add-edge-venue-console/tasks.md)。
+接入与台架验收见 [OpenSpec 任务清单](../../openspec/changes/archive/2026-12-26-add-edge-venue-console/tasks.md)。
