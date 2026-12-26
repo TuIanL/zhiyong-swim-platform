@@ -133,7 +133,7 @@ def test_postgresql_sync_downgrade_refuses_history(pg_databases, blocker):
             command.downgrade(alembic_config(url), TRANSFER)
         assert f"{blocker}=1" in str(error.value)
         with engine.connect() as conn:
-            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "20261220_0007"
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "20261223_0008"
             assert conn.scalar(text("SELECT count(*) FROM media_sync_requests")) == int(blocker == "media_sync_requests")
             assert conn.scalar(text("SELECT count(source_capture_id) FROM video_assets")) == int(blocker != "media_sync_requests")
     finally:

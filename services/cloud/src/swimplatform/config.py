@@ -34,6 +34,12 @@ class Settings:
     media_ffprobe_path: str = "ffprobe"
     media_ffprobe_version: str = "6.1.1"
 
+    analysis_mock_enabled: bool = False
+
+    def __post_init__(self):
+        if self.analysis_mock_enabled and self.media_environment not in ("development", "isolated-test"):
+            raise ValueError("测试分析仅限开发或隔离环境")
+
     @classmethod
     def from_environment(cls):
         # 不读取旧项目或父目录的 .env，不使用泛化 DATABASE_URL。
@@ -41,6 +47,7 @@ class Settings:
         values = {
             "database_url": os.getenv("SWIM_CLOUD_DATABASE_URL", f"sqlite:///{ROOT / 'var/cloud.sqlite3'}"),
             "media_enabled": enabled,
+            "analysis_mock_enabled": os.getenv("SWIM_ANALYSIS_MOCK_ENABLED") == "true",
             "media_endpoint_url": os.getenv("SWIM_MEDIA_ENDPOINT_URL"),
             "media_region": os.getenv("SWIM_MEDIA_REGION", "us-east-1"),
             "media_bucket": os.getenv("SWIM_MEDIA_BUCKET"),
