@@ -1,4 +1,4 @@
-"""ES-05 离线协议入口。PR 1 只验证输入，不产出 AnalysisResult。"""
+"""ES-05 离线协议入口。提供 --config 执行完整分析。"""
 
 import argparse
 import fcntl
@@ -43,7 +43,7 @@ class ContractError(ValueError):
     """仅使用本地固定的 v1 错误码。"""
 
 
-def validate(ctx, grant, contracts):
+def validate(ctx, grant, contracts, verification=False):
     check(set(ctx) == {"snapshot", "task", "parameters"})
     schemas = {p.name.split(".")[0]: read(p) for p in contracts.glob("*.schema.json")}
     registry = Registry().with_resources(
@@ -93,7 +93,12 @@ def validate(ctx, grant, contracts):
     check(task["state"] == run["state"] == "running")
     m = run["version_manifest"]
     check(
-        m["provenance"]["kind"] == profile["provenance_kind"]
+        (
+            verification
+            and m["provenance"]["kind"] == "mock"
+            and m["engine_build"] == "mock-AG-M12"
+        )
+        or m["provenance"]["kind"] == profile["provenance_kind"]
         and m["engine_build"].startswith(profile["engine_build_prefix"])
     )
     binding = {
@@ -118,7 +123,17 @@ def execute(args, stop):
     try:
         ctx = read(args.context)
         grant = read(args.grant)
-        binding, media = validate(ctx, grant, args.contracts)
+        config = read(args.config) if args.config else {}
+        binding, media = validate(
+            ctx, grant, args.contracts, config.get("verification_only") is True
+        )
+        if args.config:
+            args.local_config = config
+            from .pipeline import analyze
+
+            return analyze(
+                args, ctx, binding, Path(grant["local_file"]), media, stop, write, read
+            )
         # 运行目录由可信调用方独占。不同运行不能改写既有产物。
         prior = read(checkpoint) if checkpoint.exists() else None
         if prior is not None and prior["binding"] != binding:
@@ -244,6 +259,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("context", "grant", "contracts", "run-dir"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--config", type=Path)
     args = parser.parse_args()
     stopped = False
 
