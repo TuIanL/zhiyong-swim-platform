@@ -55,7 +55,7 @@ install -d -m 700 -o zhiyong-rustfs -g zhiyong-rustfs $DATA/rustfs
 echo "== RustFS 1.0.5"
 if ! echo "$RUSTFS_SHA  $APP/bin/rustfs" | sha256sum -c --status 2>/dev/null; then
   curl -fL --retry 5 --retry-all-errors -C - -sS -o $APP/src/rustfs.zip \
-    https://github.com/rustfs/rustfs/releases/download/1.0.5/rustfs-linux-x86_64-musl-v1.0.5.zip
+    https://dl.rustfs.com/artifacts/rustfs/release/rustfs-linux-x86_64-musl-v1.0.5.zip
   rm -rf $APP/src/rustfs && mkdir $APP/src/rustfs && unzip -q $APP/src/rustfs.zip -d $APP/src/rustfs
   F=$(find $APP/src/rustfs -type f -name rustfs | head -1)
   echo "$RUSTFS_SHA  $F" | sha256sum -c -
