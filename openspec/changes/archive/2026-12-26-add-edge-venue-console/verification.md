@@ -198,7 +198,7 @@ Chromium 登录后看到两条目录记录，健康状态为本地就绪并同�
 
 ### 开发启动与回退
 
-用独立隔离账本复核 [场馆启动与回退说明](../../../deploy/venue/README.md)。从 PR 候选安装的 Edge 执行 `serve --local-media`，控制台执行 `npm start`，均分配临时回环端口。登录查到录像，经控制台请求 32 字节获 `206`。仅停止控制台后，其回环端口拒绝连接，Edge `/readyz` 仍为 `200`，直连同一录像 Range 仍为 `206`。使用原数据目录重新运行 Edge `serve`，去掉 `--local-media` 后仍就绪，目录返回 `404`。停服后 `edge-runtime verify-files` 退出码为 `0`，原 FileRecord、CaptureFact、Outbox 和录像 SHA-256 与启动前一致。以带清单和证据的最终提交再次在 Debian 检出复核 strict 和代码树一致性。
+用独立隔离账本复核 [场馆启动与回退说明](../../../../deploy/venue/README.md)。从 PR 候选安装的 Edge 执行 `serve --local-media`，控制台执行 `npm start`，均分配临时回环端口。登录查到录像，经控制台请求 32 字节获 `206`。仅停止控制台后，其回环端口拒绝连接，Edge `/readyz` 仍为 `200`，直连同一录像 Range 仍为 `206`。使用原数据目录重新运行 Edge `serve`，去掉 `--local-media` 后仍就绪，目录返回 `404`。停服后 `edge-runtime verify-files` 退出码为 `0`，原 FileRecord、CaptureFact、Outbox 和录像 SHA-256 与启动前一致。以带清单和证据的最终提交再次在 Debian 检出复核 strict 和代码树一致性。
 
 ## 独立 Verify 修复录像目录繁忙映射
 
@@ -250,4 +250,8 @@ Debian 原生台架的 `openspec validate add-edge-venue-console --strict`、`op
 | 已安装控制台与已合入 Edge 的真实流 | 独立 15 MiB 合成 MP4 的完整正文 SHA-256 匹配，验证 `200/206/416`。客户端断开后 `0.026` 秒释放 Edge 文件描述符。慢客户端产生背压时，下游收到截断，Edge 于 `5.340` 秒释放文件描述符，健康状态仍可读取。 |
 | 播放中退出 | 真实流已发送 `206` 后退出，控制台中断下游，`0.041` 秒释放 Edge 文件描述符。旧 Cookie 返回 `401`，新会话可以请求预期 Range。 |
 
-浏览器暂停实测使用原生播放器的正常缓冲行为。主动施加背压和验证连接截断使用独立真实 HTTP 流夹具。此次复验为回环、合成录像和本地账户，范围为组合验收所需的播放与传输回归。候选 `28aa925` 的 GitHub CI 及 TG 最终审阅待发布后确认。
+浏览器暂停实测使用原生播放器的正常缓冲行为。主动施加背压和验证连接截断使用独立真实 HTTP 流夹具。此次复验为回环、合成录像和本地账户，范围为组合验收所需的播放与传输回归。
+
+## PR 合并记录
+
+最终候选 `8610edfd1545382d0adbbc88ee34cd90664d8896` 的必需 CI 与 Venue Console Node 22 作业通过。TG 在最终评审中批准该提交，并补测一段 16,027,391 字节的 30 秒合成录像，确认部分缓冲时暂停约 16 秒造成原请求中断，恢复后 Chromium 自动发起新 Range 并播至结尾。TG 合并 PR #22 后，主分支提交为 `12855565ed563eecce6607d9824e7c5b38aea00f`。 [最终评审](https://github.com/TuIanL/zhiyong-swim-platform/pull/22#pullrequestreview-6504557413) · [CI 检查](https://github.com/TuIanL/zhiyong-swim-platform/pull/22/checks) · [合并提交](https://github.com/TuIanL/zhiyong-swim-platform/commit/12855565ed563eecce6607d9824e7c5b38aea00f)
