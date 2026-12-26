@@ -1,4 +1,4 @@
-# 云端身份与隔离验证（依赖 Q1、Q3、Q6、Q9、Q15）
+# 云端身份与隔离验证
 
 ## MODIFIED Requirements
 

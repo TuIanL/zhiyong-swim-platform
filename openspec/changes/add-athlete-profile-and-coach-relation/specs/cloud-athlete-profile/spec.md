@@ -6,9 +6,9 @@
 
 ## ADDED Requirements
 
-### Requirement: P1 档案可见性与字段（依赖 Q1、Q2、Q3）
+### Requirement: P1 档案可见性与字段
 
-Cloud SHALL 用独立 athlete_id 支持创建、修改、停用、列表和详情。owner/admin 可管理本机构全部档案，coach 仅见当前有效关联档案，athlete 不得使用管理接口。
+Cloud SHALL 用独立 athlete_id 支持创建、修改、停用、重新启用、列表和详情。owner/admin 可管理本机构全部档案，coach 仅见当前有效关联档案，athlete 不得使用管理接口。
 
 #### Scenario: 无账号登记
 
@@ -18,14 +18,19 @@ Cloud SHALL 用独立 athlete_id 支持创建、修改、停用、列表和详�
 #### Scenario: 教练编辑
 
 - **WHEN** 有效教练修改水平或备注
-- **THEN** 返回 200，夹带显示名等越权字段整单 403。不可见档案统一 404。停用后管理员可查历史，不再允许编辑或新关联
+- **THEN** 返回 200，夹带显示名等越权字段整单 403。不可见档案统一 404。停用后管理员可查历史，停用期间禁止编辑或新关联
+
+#### Scenario: 重新启用
+
+- **WHEN** owner/admin 对停用档案调用 POST P/activate（activateAthlete）并重复提交
+- **THEN** 均返回 204，恢复同一 athlete_id 的档案，保留历史参与和归属，不自动恢复账号绑定和师生关系。须显式重建，其他角色不得启用
 
 #### Scenario: 过滤后分页
 
 - **WHEN** 管理员或教练读列表后翻页
 - **THEN** 每页先重算权限再取 items 和 next_cursor，不得返回总数。列表和详情均给有效教练 user_id 和显示名，教练列机构成员仍为 403
 
-### Requirement: P2 账号绑定历史（依赖 Q1、Q3、Q8）
+### Requirement: P2 账号绑定历史
 
 Cloud SHALL 仅允许 owner/admin 绑定、解绑和原子换绑到当前同机构有效 athlete。非空绑定按机构和账号唯一，沿用按用户 ID 加成员。
 
@@ -39,7 +44,7 @@ Cloud SHALL 仅允许 owner/admin 绑定、解绑和原子换绑到当前同机�
 - **WHEN** 停用档案、移出成员或失去 athlete 角色后再加入
 - **THEN** 同事务已解绑定并留痕，必须显式重新绑定才能恢复本人读取
 
-### Requirement: P3 教练关系生命周期（依赖 Q3、Q4）
+### Requirement: P3 教练关系生命周期
 
 Cloud SHALL 由 owner/admin 管理多对多关系，建立时校验本机构当前 coach 和有效档案。以机构、教练、档案及结束时间为空的部分唯一索引保证最多一条有效记录。
 
@@ -58,7 +63,7 @@ Cloud SHALL 由 owner/admin 管理多对多关系，建立时校验本机构当�
 - **WHEN** 仅有关系的教练访问其他教练的课，或原创建教练解除关系但仍保有场馆和教练权限
 - **THEN** 前者没有其他授权时 404，后者按既有 S-read/A-read 仍可读自己课上历史录像与报告，档案详情 404
 
-### Requirement: P4 场馆显式名单（依赖 Q3、Q9）
+### Requirement: P4 场馆显式名单
 
 Cloud SHALL 仅允许 owner/admin 分页读取本机构指定场馆的显式 SiteMembership。
 
@@ -67,7 +72,7 @@ Cloud SHALL 仅允许 owner/admin 分页读取本机构指定场馆的显式 Sit
 - **WHEN** 管理员无显式授权时列名单
 - **THEN** 200，仅返回显式成员的 user_id、显示名、角色及分页信息，并标记管理角色无需显式授权。不得补造成员行，跨域 404
 
-### Requirement: P5 接口契约与隐私（依赖 Q9）
+### Requirement: P5 接口契约与隐私
 
 Cloud SHALL 为本提案所有上线接口提供稳定唯一 operationId、认证和完整请求、响应及错误 Schema，更新 openapi.json。
 
