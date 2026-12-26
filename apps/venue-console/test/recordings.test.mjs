@@ -207,7 +207,14 @@ test("错误上游 JSON、重复标识和无效 id 不会生成链接或泄露�
     assert.equal(response.status, 502);
     assert.deepEqual(await response.json(), { error: "invalid_recording_response" });
   }
+});
+
+test("媒体 Token 可缺省，配置时须符合 32 字符下限和 Bearer 格式", () => {
+  const minimum = "t".repeat(32);
   assert.equal(mediaToken(undefined), undefined);
+  assert.equal(mediaToken(""), undefined);
+  assert.throws(() => mediaToken("t".repeat(31)), /EDGE_LOCAL_MEDIA_TOKEN.*32/);
+  assert.equal(mediaToken(minimum), minimum);
   assert.equal(mediaToken(token), token);
-  assert.throws(() => mediaToken("private token\n"), (error) => error.message === "EDGE_LOCAL_MEDIA_TOKEN 格式无效");
+  assert.throws(() => mediaToken(`${minimum}\n`), (error) => error.message === "EDGE_LOCAL_MEDIA_TOKEN 格式无效");
 });
