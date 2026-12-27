@@ -227,8 +227,8 @@ def test_mock_result_submission_and_receipt():
     assert receipt["accepted_at"] == task["latest_run"]["finished_at"]
     assert receipt["provenance_kind"] == result["version_manifest"]["provenance"]["kind"]
 
-    # 仅固定此样例的摘要输入字节，跨端规范化规则由 AG-M05 定稿。
-    sample_bytes = json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    from swimplatform.jcs import canonicalize
+    sample_bytes = canonicalize(result)
     assert submission["result_digest"] == sha256(sample_bytes).hexdigest()
 
 

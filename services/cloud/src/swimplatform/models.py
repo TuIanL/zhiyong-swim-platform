@@ -1094,3 +1094,18 @@ class SyncInbox(Base):
     @classmethod
     def captures(cls, assignment_id):
         return select(cls).filter_by(assignment_id=assignment_id, kind="capture.recorded", disposition="applied")
+
+
+class AnalysisMediaDescriptor(Base):
+    __tablename__ = "analysis_media_descriptors"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "site_id", "edge_node_id", "session_id", "capture_id",
+                         name="uq_analysis_media_scope"),
+    )
+    event_id: Mapped[str] = mapped_column(ForeignKey("sync_inbox.event_id"), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(36))
+    site_id: Mapped[str] = mapped_column(String(36))
+    edge_node_id: Mapped[str] = mapped_column(String(36))
+    session_id: Mapped[str] = mapped_column(String(36))
+    capture_id: Mapped[str] = mapped_column(String(36))
+    descriptor: Mapped[dict] = mapped_column(JSON)

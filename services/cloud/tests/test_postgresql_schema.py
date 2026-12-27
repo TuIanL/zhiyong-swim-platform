@@ -21,14 +21,15 @@ from pg_support import SCHEMA
 pytestmark = pytest.mark.postgresql
 
 BASE_REVISION = "20261106_0001"
-REVISION = "20261220_0007"
+REVISION = "20261223_0008"
 REGISTRY_REVISION = "20261110_0002"
 TABLES = {"users", "auth_sessions", "tenants", "tenant_memberships", "sites", "site_memberships"}
 REGISTRY_TABLES = {"edge_nodes", "devices", "edge_credentials", "idempotency_records"}
 MEDIA_TABLES = {
     "training_sessions", "video_assets", "upload_sessions", "session_read_grants", "asset_read_grants",
     "media_objects", "upload_parts", "media_jobs", "media_cleanup_candidates", "media_sync_requests",
-    "training_tasks", "command_streams", "task_commands", "control_receipts", "assignment_streams", "sync_inbox",
+    "training_tasks", "command_streams", "task_commands", "control_receipts", "assignment_streams", "sync_inbox", "analysis_media_descriptors",
+    'analysis_inputs', 'analysis_tasks', 'analysis_runs', 'analysis_events', 'analysis_keys', 'analysis_results', 'analysis_receipts', 'analysis_audit',
 }
 
 
