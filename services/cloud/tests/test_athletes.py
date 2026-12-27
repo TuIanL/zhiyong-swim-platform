@@ -1,10 +1,12 @@
+import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
 from conftest import SEEDED_PASSWORD_HASH
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.exc import OperationalError
 from swimplatform.models import (
     AthleteBindingHistory,
     AuthSession,
@@ -187,6 +189,11 @@ def test_account_and_reactivation(world):
         assert profile["active"] == (action == "activate")
         assert profile["user_id"] is None and profile["coaches"] == []
         assert profile["athlete_id"] == w.aid
+        if action == "deactivate":
+            w.call("PATCH", w.p, 409, body={"level": "入门"})
+            bind(a, status=409)
+            w.call("PUT", w.link, 409)
+            bind(None)
     bind(a)
     w.call("DELETE", w.t + "/members/" + a, 204)
     w.join("学员甲", "athlete")
@@ -277,3 +284,30 @@ def test_pr1_contract(app):
                 schema = response["content"]["application/json"]["schema"]
                 if code.startswith("4"):
                     assert schema == {"$ref": "#/components/schemas/AthleteError"}
+
+
+def test_profile_insert_error_hides_parameters(world, caplog):
+    engine = world.app.state.engine
+    payload = {"display_name": "学员乙", "note": "虚构的训练备注"}
+
+    def interrupt(cursor, statement, parameters, context):
+        if statement.startswith("INSERT INTO athlete_profiles "):
+            raise engine.dialect.dbapi.OperationalError("模拟连接中断")
+
+    event.listen(engine, "do_execute", interrupt)
+    try:
+        with pytest.raises(OperationalError) as caught:
+            try:
+                world.client.post(world.a, headers=world.headers["管理员甲"], json=payload)
+            except OperationalError:
+                logging.getLogger(__name__).exception("写入档案失败")
+                raise
+    finally:
+        event.remove(engine, "do_execute", interrupt)
+
+    assert isinstance(caught.value.orig, engine.dialect.dbapi.OperationalError)
+    assert "模拟连接中断" in caplog.text
+    for value in payload.values():
+        assert value in str(caught.value.params)
+        assert value not in str(caught.value)
+        assert value not in caplog.text
