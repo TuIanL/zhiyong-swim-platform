@@ -39,3 +39,25 @@
 |`export GIT_CONFIG_COUNT=0; export GIT_CONFIG_COUNT=0; git diff --check`|无输出，退出码 0|
 
 从本次 var/postgresql-junit.xml 复核 12 组竞态，全部记录三个不同的 backend PID 及第二连接的 Lock 等待。库与容器状态见本地 var/postgresql-validation-summary.json，运行产物不入库。推送前再次 fetch，main 仍为 `9daa850`、#28 仍为 `f4f6f95` 且未合并。main 无报告发布/撤回操作，任务 2.2 暂留 PR 2，合并前仍须再查。
+
+## PR #32 独立复核修复（基线 1d3951a）
+
+### 复现与修复
+
+- F1 逐字段比对 WEB-M06、WEB-M07、WEB-M10，三条记录各五个字段与 MOCKS.md 一致，scope 和替换状态不变。
+- F2 共享用例 `test_profile_insert_error_hides_parameters` 在执行 athlete_profiles INSERT 时抛出当前驱动的 OperationalError。原实现的异常文字和捕获日志均含虚构姓名和备注。SQLite 修复前为 `1 failed in 0.21s`，开启 hide_parameters 后为 `1 passed in 0.19s`。两库均确认参数实际存在，但异常字符串与日志不再输出这些值。
+- F3 `test_media_identity_lock_before_coach_link` 使用两个业务连接及独立监控连接，先锁账号，再通过 pg_blocking_pids 确认建关系请求正在等待，最后由持锁方锁成员并提交。修复前触发 `psycopg.errors.DeadlockDetected`。修复后在成员锁之前按 users.id 升序取 FOR KEY SHARE，两个事务均完成，接口返回 204，关系恰好一条。SQLite 和媒体代码未变。
+- PostgreSQL 上述两项修复前合跑 `2 failed in 2.29s`（061b94c183206b4e），仅复跑这两项得到 `2 passed in 1.07s`（1cc2d10480b08a33），两次实例均已移除。
+- 补充停用断言，修改、非空绑定及建立关系均为 409，传 null 解绑为 204。未变更任务 1.5、1.7 状态。
+
+### 本轮全量验证
+
+|命令|实际结果|
+|---|---|
+|`python -m pytest`|539 passed, 213 skipped, 202 warnings in 88.15s (0:01:28)。警告为 SQLite 日期适配器弃用提示|
+|`python scripts/test-postgresql.py`|544 passed, 208 skipped in 226.34s (0:03:46)。PostgreSQL 17.11，shared=350, postgresql=194，运行 d00b38dab942a778，result=passed，cleanup=removed。JUnit 确认原 12 组竞争和新增用例全部通过，新增用例两个业务 PID 分别为 1868、1870|
+|apps/web 下 `npm ci`|added 55 packages in 14s。默认 Node 20.20.2 有 EBADENGINE 警告，退出码 0|
+|apps/web 下 `npm run typecheck`|最终使用 Node 24.15.0，tsc --noEmit 退出码 0，无诊断|
+|apps/web 下 `npm test`|Vitest 5.1.2，Test Files 4 passed (4)，Tests 18 passed (18)，Duration 253ms|
+|`OPENSPEC_TELEMETRY=0 openspec validate add-athlete-profile-and-coach-relation --strict`|Change 'add-athlete-profile-and-coach-relation' is valid|
+|`export GIT_CONFIG_COUNT=0; export GIT_CONFIG_COUNT=0; git diff --check`|无输出，退出码 0|

@@ -7,11 +7,16 @@ from .models import (
     AthleteProfile,
     CoachAthleteRelation,
     TenantMembership,
+    User,
 )
 
 
 def lock_members(db, tenant_id, user_ids):
-    """课内写调用者先锁课。其余写从成员开始，锁档案后不再取成员写锁。"""
+    """课内写先锁课，再按账号（共享）→ 成员 → 档案 → 归属及历史加锁。
+
+    PostgreSQL 先按 ID 锁住相关账号，避免持有成员锁时因外键检查
+    等待媒体校验已锁定的账号。非课内写跳过课锁。
+    """
     query = (
         select(TenantMembership)
         .where(
@@ -30,6 +35,12 @@ def lock_members(db, tenant_id, user_ids):
             .values(role=TenantMembership.role)
         )
     else:
+        db.scalars(
+            select(User.id)
+            .where(User.id.in_(user_ids))
+            .order_by(User.id)
+            .with_for_update(read=True, key_share=True)
+        ).all()
         db.scalars(query.with_for_update()).all()
     db.expire_all()
 

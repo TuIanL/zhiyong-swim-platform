@@ -1,5 +1,8 @@
 """两个独立业务 backend 竞争同一行，第三个 backend 确认实际锁等待。"""
 
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -12,6 +15,7 @@ from swimplatform.models import (
     SessionParticipant,
     TenantMembership,
     TrainingSession,
+    User,
 )
 from test_athletes import World
 from test_media_edge_intent import (
@@ -143,3 +147,42 @@ def test_athlete_race(case, reverse, pg_databases, pg_environment, record_proper
     finally:
         race.close()
         engine.dispose()
+
+
+def test_media_identity_lock_before_coach_link(pg_databases, pg_environment, record_property):
+    """模拟媒体校验先锁账号，再锁成员。建立关系不得持有成员锁等待账号。"""
+    database = pg_databases()
+    app, engine = _pooled_app(database)
+    with TestClient(app) as client, ThreadPoolExecutor(max_workers=1) as worker:
+        w = World(app, client)
+        actor = w.ids["管理员甲"]
+        with app.state.sessions.begin() as media:
+            media.connection().exec_driver_sql("SET LOCAL lock_timeout = '5s'")
+            holder = media.connection().exec_driver_sql("SELECT pg_backend_pid()").scalar_one()
+            assert media.scalar(select(User.id).where(User.id == actor).with_for_update()) == actor
+            pending = worker.submit(client.put, w.link, headers=w.headers["管理员甲"])
+            with pg_environment.admin(database.name) as monitor:
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    blocked = monitor.execute(
+                        "SELECT pid FROM pg_stat_activity WHERE datname = current_database() "
+                        "AND wait_event_type = 'Lock' AND %s = ANY(pg_blocking_pids(pid))",
+                        (holder,),
+                    ).fetchone()
+                    if blocked:
+                        break
+                    time.sleep(0.05)
+                else:
+                    pytest.fail("未观察到建关系请求等待媒体校验的账号锁")
+            assert blocked[0] != holder
+            record_property("media_backend_pid", str(holder))
+            record_property("blocked_link_backend_pid", str(blocked[0]))
+            member = media.scalar(
+                select(TenantMembership).filter_by(tenant_id=w.tid, user_id=actor).with_for_update()
+            )
+            assert member is not None
+        assert pending.result(timeout=10).status_code == 204
+        with app.state.sessions() as db:
+            link = db.scalars(select(CoachAthleteRelation)).one()
+            assert link.started_by == actor and link.ended_at is None
+            assert link.athlete_id == w.aid and link.coach_user_id == w.ids["教练甲"]
