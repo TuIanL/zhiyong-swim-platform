@@ -15,13 +15,14 @@ from pathlib import Path
 import av
 import numpy as np
 import pytest
+from example import CONTRACT, build
+from test_pose import DESCRIPTION
+
 from analysis_engine import cli
 from analysis_engine.adapters.rtmo import geometry, inverse
 from analysis_engine.cli import digest, read, write
 from analysis_engine.metrics import RULES, associate, measure
 from analysis_engine.pipeline import decode, resolve, verify
-from example import CONTRACT, build
-from test_pose import DESCRIPTION
 
 
 def person(i, x=30, index=0, *, vertical=False):
@@ -41,7 +42,7 @@ def person(i, x=30, index=0, *, vertical=False):
         joints = [
             (5, x, 20),
             (7, x + 5, 20),
-            (9, x + 5, 30 + [0, 5, 0, -5][i % 4]),
+            (9, x + 5, 30 + 5 * float(np.sin(2 * np.pi * i / 12))),
             (11, x + 20, 20),
             (13, x + 26, 20),
             (15, x + 26, 30),
@@ -50,6 +51,9 @@ def person(i, x=30, index=0, *, vertical=False):
         *joints,
     ]:
         pts[k] = {"x": u, "y": v, "missing": False, "confidence": 0.9}
+    if not vertical:
+        pts[6] = pts[5].copy()
+        pts[10] = dict(pts[9], y=60 - pts[9]["y"])
     return {"person_index": index, "points": pts}
 
 
@@ -148,12 +152,12 @@ def analyze(rows):
 
 
 def test_metrics():
-    rows = sequence()
+    rows = sequence(80)
     original = deepcopy(rows)
     gate, metrics, diags, stats, _evidence = analyze(rows)
     assert rows == original and gate["status"] == "passed" and stats["near"] == "left"
     assert [metrics[i]["value"] for i in [0, 1, 4]] == pytest.approx(
-        [90, 90, 150], abs=1e-6
+        [90, 90, 50], abs=1e-6
     )
     assert all(
         "value" not in metrics[i] and metrics[i]["reason_code"] for i in (2, 3, 5, 6)
@@ -163,18 +167,18 @@ def test_metrics():
         r["persons"][0]["points"][15] = r["persons"][0]["points"][13]
     gate, _, _, stats, _evidence = analyze(rows)
     assert (
-        gate["status"] == "degraded" and stats["zero_lengths"]["left_knee_mean"] == 16
+        gate["status"] == "degraded" and stats["zero_lengths"]["left_knee_mean"] == 80
     )
 
 
 def test_crossing_gap():
     rows = sequence()
-    rows[7]["persons"].append(person(7, 31, 1))
+    rows[7]["persons"].append(person(7, 39, 1))
     rows[8]["persons"] = []
     track = associate(rows, DESCRIPTION, 10)
     assert track[7]["selected"] is None and track[8]["selected"] is None
     assert track[6]["segment"] != track[9]["segment"]
-    assert analyze(rows)[3]["intervals_ms"][0] == [400]
+    assert analyze(rows)[3]["cycle_support"]["samples"] == 14
     assert analyze(rows)[0]["status"] == "degraded"
     for r in rows:
         for p in r["persons"]:
@@ -185,7 +189,7 @@ def test_crossing_gap():
 
 def test_metric_evidence_splits_at_selection_gap():
     rows = sequence()
-    rows[7]["persons"].append(person(7, 31, 1))
+    rows[7]["persons"].append(person(7, 39, 1))
     rows[8]["persons"] = []
     track = associate(rows, DESCRIPTION, 10)
     _gate, metrics, _diagnostics, _stats, evidence = measure(
@@ -202,16 +206,16 @@ def test_metric_evidence_splits_at_selection_gap():
 
 def test_tie():
     rows = sequence()
-    for row in rows:
-        p = row["persons"][0]["points"]
-        for i in range(5, 17, 2):
-            p[i + 1] = p[i]
+    for row in rows[:8]:
+        for point in row["persons"][0]["points"]:
+            if not point["missing"]:
+                point["x"] = 90 - point["x"]
     _, _, d, stats, _evidence = analyze(rows)
     assert stats["near"] is None and d[0]["review_state"] == "needs_review"
 
 
 def test_torso_v2_ignores_static_vertical_observer():
-    rows = sequence()
+    rows = sequence(80)
     baseline = analyze(rows)
     for row in rows:
         row["persons"].append(person(0, 70, 1, vertical=True))
@@ -238,38 +242,43 @@ def test_torso_v2_abstains_on_similar_horizontal_people():
     )
     assert all(row["selected"] is None for row in track)
     assert gate["status"] == "blocked"
-    assert not stats["intervals_ms"][0]
+    assert stats["cycle_support"]["samples"] == 0
     target = next(d for d in diagnostics if d["diagnostic_key"] == "freestyle.target_ambiguous")
     assert target["review_state"] == "needs_review"
     assert "freestyle.cycle_rate" in target["metric_refs"]
 
 
 @pytest.mark.parametrize("seed", [7, 11, 23, 47])
-def test_wrist_v2_recovers_noisy_1200ms_cycle(seed):
+def test_wrist_v3_recovers_noisy_1200ms_cycle(seed):
     rows = sequence(121)
     rng = np.random.default_rng(seed)
     for i, row in enumerate(rows):
         signal = 5 * np.sin(2 * np.pi * i / 12) + rng.normal(0, 1)
         row["persons"][0]["points"][9]["y"] = 30 + signal
+        row["persons"][0]["points"][10]["y"] = 30 - signal
     _gate, metrics, _diagnostics, _stats, _evidence = analyze(rows)
     rate = metrics[4]["value"]
     assert abs(rate - 50) / 50 <= 0.05
 
 
-def test_wrist_v2_pure_noise_has_no_rate_and_requests_review():
+def test_wrist_v3_pure_noise_has_no_rate_and_requests_review():
     rows = sequence(121)
     rng = np.random.default_rng(101)
     for row in rows:
         row["persons"][0]["points"][9]["y"] = 30 + rng.normal(0, 1)
+        row["persons"][0]["points"][10]["y"] = 30 + rng.normal(0, 1)
     _gate, metrics, diagnostics, _stats, _evidence = analyze(rows)
     assert metrics[4]["availability"] == "unavailable"
     support = next(d for d in diagnostics if d["diagnostic_key"] == "freestyle.cycle_support")
-    assert support["rule_version"] == RULES["peak"] == "wrist-v2"
+    assert support["rule_version"] == RULES["peak"] == "wrist-v3"
     assert support["confidence"] < 0.8 and support["review_state"] == "needs_review"
 
 
 def test_visibility_uses_near_side_only():
     rows = sequence()
+    for row in rows:
+        for j in (6, 10):
+            row["persons"][0]["points"][j]["missing"] = True
     _gate, _metrics, diagnostics, stats, _evidence = analyze(rows)
     assert stats["ratios"] == [1.0, 0.0]
     assert not any(d["diagnostic_key"] == "freestyle.visibility" for d in diagnostics)
@@ -283,13 +292,13 @@ def job(tmp_path, monkeypatch):
     monkeypatch.setattr(socket, "socket", deny)
     ctx, grant = build(tmp_path)
     path = Path(grant["local_file"])
-    video(path, range(0, 320, 10))
+    video(path, range(0, 800, 10))
     ctx["snapshot"]["media"][0].update(
         sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
         size_bytes=path.stat().st_size,
         width=96,
         height=64,
-        duration_ms=3200,
+        duration_ms=8000,
     )
     m = ctx["task"]["latest_run"]["version_manifest"]
     m.update(
@@ -359,9 +368,9 @@ def test_pipeline(job):
         out["state"] == "verification_only"
         and result["version_manifest"]["provenance"]["kind"] == "mock"
     )
-    assert result["metrics"][4]["value"] == pytest.approx(150)
+    assert result["metrics"][4]["value"] == pytest.approx(50)
     manifest = json.loads(resolve(folder, out["manifest_ref"]))
-    assert len(manifest["samples"]) == 32
+    assert len(manifest["samples"]) == 80
     raw = resolve(folder, manifest["raw"])
     assert json.loads(raw.splitlines()[0])["persons"] == [person(0)]
     assert manifest["track"] != manifest["raw"]
@@ -372,15 +381,15 @@ def test_pipeline(job):
     evidence = {item["evidence_id"]: item for item in result["evidence"]}
     elbow = evidence[result["metrics"][0]["evidence_refs"][0]]
     cycle = evidence[result["metrics"][4]["evidence_refs"][0]]
-    assert elbow["kind"] == "time_range" and (elbow["start_ms"], elbow["end_ms"]) == (0, 3100)
-    assert cycle["kind"] == "time_range" and cycle["start_ms"] > 0
-    assert cycle["end_ms"] < 3100
+    assert elbow["kind"] == "time_range" and (elbow["start_ms"], elbow["end_ms"]) == (0, 7900)
+    assert cycle["kind"] == "time_range" and cycle["start_ms"] == 0
+    assert cycle["end_ms"] == 7900
     assert any(item["kind"] == "artifact" for item in result["evidence"])
     cp = read(folder / "checkpoint.json")
     (folder / "result.json").unlink()
     write(folder / "checkpoint.json", dict(cp, position=2, batches=cp["batches"][:2]))
     code, again = launch(job)
-    assert code == 0 and again["position"] == 4
+    assert code == 0 and again["position"] == 10
     assert (
         json.loads(resolve(folder, again["manifest_ref"]))["raw"]["sha256"]
         == manifest["raw"]["sha256"]
@@ -648,7 +657,7 @@ def test_configuration_and_replay(job):
     code, first = launch(job, sample_fps=5)
     assert code == 0
     assert launch(job, sample_fps=5) == (0, first)
-    assert len(json.loads(resolve(folder, first["manifest_ref"]))["samples"]) == 16
+    assert len(json.loads(resolve(folder, first["manifest_ref"]))["samples"]) == 40
     assert launch(job, sample_fps=10) == (2, first)
 
 
@@ -682,7 +691,7 @@ def configure_video(folder, rotation, size):
     ctx = read(folder.parent / "context")
     grant = read(folder.parent / "grant")
     path = Path(grant["local_file"])
-    video(path, range(0, 320, 10), rotation, (320, 180))
+    video(path, range(0, 800, 10), rotation, (320, 180))
     ctx["snapshot"]["media"][0].update(
         sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
         size_bytes=path.stat().st_size,
@@ -735,3 +744,151 @@ def test_ffprobe_display_dimensions(tmp_path, rotation):
         size = size[::-1]
     frame = next(decode(path, 10))
     assert size == (frame["width"], frame["height"])
+
+
+def alternating(rate, length=240, harmonic=0.0, noise=0.0):
+    rows = sequence(length)
+    rng = np.random.default_rng(1226)
+    for row in rows:
+        phase = 2 * np.pi * rate * row["t_ms"] / 60000
+        points = row["persons"][0]["points"]
+        for index, sign in ((9, 1), (10, -1)):
+            signal = sign * np.sin(phase) + harmonic * np.sin(2 * phase)
+            points[index]["y"] = float(32 + 6 * signal + rng.normal(0, noise))
+    return rows
+
+
+@pytest.mark.parametrize("rate", [18, 25, 35, 45, 55, 65, 70])
+def test_cycle_with_missing_frames(rate):
+    rows = alternating(rate, harmonic=0.6, noise=1.2)
+    dropped = np.random.default_rng(42).choice(len(rows), 96, replace=False)
+    for index in dropped:
+        rows[index]["persons"] = []
+    gate, metrics, _, stats, _ = analyze(rows)
+    assert gate["status"] == "passed"
+    assert stats["cycle_support"]["samples"] == 144
+    assert metrics[4]["value"] == pytest.approx(rate, rel=0.05)
+
+
+def test_double_ripple_and_gap():
+    rows = alternating(30, harmonic=1.4)
+    del rows[60:90]
+    track = associate(rows, DESCRIPTION, 10)
+    assert track[59]["segment"] != track[60]["segment"]
+    _, metrics, _, stats, evidence = measure(track, "00000000-0000-0000-0000-000000000099")
+    assert metrics[4]["value"] == pytest.approx(30)
+    support = stats["cycle_support"]
+    assert support["samples"] == len(track) == 210
+    times = {row["t_ms"] for row in rows}
+    assert times == {row["t_ms"] for row in track}
+    lookup = {e["evidence_id"]: e for e in evidence}
+    for ref, window in zip(metrics[4]["evidence_refs"], support["windows"], strict=True):
+        for key in ("start_ms", "end_ms"):
+            assert lookup[ref][key] == window[key] in times
+
+
+@pytest.mark.parametrize("case", ["short", "one_arm", "noise", "low", "high", "rival"])
+def test_cycle_rejected(case):
+    rows = alternating({"low": 15, "high": 75}.get(case, 30), 39 if case == "short" else 240)
+    rng = np.random.default_rng(43)
+    for row in rows:
+        points = row["persons"][0]["points"]
+        if case == "one_arm":
+            points[10]["missing"] = True
+        elif case == "noise":
+            points[9]["y"], points[10]["y"] = rng.normal(30, 2, 2).tolist()
+        elif case == "rival":
+            points[9]["y"] += 12 * np.sin(2 * np.pi * row["t_ms"] / 1000)
+    gate, metrics, _, stats, _ = analyze(rows)
+    assert gate["status"] == "degraded"
+    assert metrics[4]["reason_code"] == "insufficient_cycles"
+    assert metrics[4]["availability"] == "unavailable" and "value" not in metrics[4]
+    support = stats["cycle_support"]
+    if case == "rival":
+        assert support["rival"] * 2 > support["r2"] > 0.3
+    if case in ("low", "high"):
+        assert support["r2"] == pytest.approx(1)
+
+
+def directed_rows(left, right):
+    rows = sequence(left + right)
+    for i, row in enumerate(rows):
+        points = row["persons"][0]["points"]
+        for j in (8, 12, 14, 16):
+            points[j] = points[j - 1].copy()
+        if i >= left:
+            for point in points:
+                if not point["missing"]:
+                    point["x"] = 90 - point["x"]
+        # 远侧肘膝伸直，混入均值会偏离 90 度。
+        offset = int(i < left)
+        for j in (7, 13):
+            a, b, c = points[j - 2 + offset : j + 3 + offset : 2]
+            b.update(x=(a["x"] + c["x"]) / 2, y=(a["y"] + c["y"]) / 2)
+    return rows
+
+
+@pytest.mark.parametrize(("left", "right", "near"), [
+    (100, 0, "left"), (0, 100, "right"), (100, 20, "left"), (19, 61, "right"),
+])
+def test_direction_majority(left, right, near):
+    gate, metrics, diagnostics, stats, _ = analyze(directed_rows(left, right))
+    assert gate["status"] == "passed" and stats["near"] == near
+    assert metrics[0]["value"] == pytest.approx((90 * left + 180 * right) / (left + right))
+    assert not any(d["diagnostic_key"] == "freestyle.direction_changed" for d in diagnostics)
+
+
+def test_round_trip_direction_evidence_visibility_and_gate():
+    rows = directed_rows(80, 20)
+    gate, metrics, diagnostics, stats, evidence = analyze(rows)
+    assert stats["near"] == "both" and gate["status"] == "passed"
+    assert [m["value"] for m in metrics[:4]] == pytest.approx([90] * 4)
+    change = next(d for d in diagnostics if d["diagnostic_key"] == "freestyle.direction_changed")
+    assert change["severity"] == "minor" and change["review_state"] == "needs_review"
+    assert change["metric_refs"] == [m["metric_key"] for m in metrics[:4]]
+    assert [(e["start_ms"], e["end_ms"]) for e in evidence
+            if e["evidence_id"] in change["evidence_refs"]] == [(0, 7900), (8000, 9900)]
+    for row in rows[80:]:
+        for j in (14, 16):
+            row["persons"][0]["points"][j]["missing"] = True
+    gate, metrics, diagnostics, stats, _ = analyze(rows)
+    assert gate["status"] == "degraded" and metrics[3]["availability"] == "unavailable"
+    vis = next(d for d in diagnostics if d["diagnostic_key"] == "freestyle.visibility")
+    assert vis["confidence"] == pytest.approx(4 / 6)
+
+
+def test_duplicate_only_when_ambiguous_and_within_radius():
+    rows = sequence(3)
+    for i, row in enumerate(rows):
+        row["persons"].append(person(i, 36 if i == 2 else 31, 1))
+    rows[0]["persons"][0]["points"][9]["missing"] = True
+    rows[1]["persons"].append(person(1, 42, 2))
+    first, third_person, boundary = associate(rows, DESCRIPTION, 10)
+    assert first["selected"] == 0 and first["merged_person_indices"] == [1]
+    assert first["points"][9] is None
+    assert third_person["merged_person_indices"] == [1]
+    assert boundary["merged_person_indices"] == []
+    assert third_person["association_reason"] == boundary["association_reason"] == "ambiguous"
+
+
+def test_ambiguous_only_deduplication():
+    row = sequence(1)[0]
+    # 同一中心的竖直候选得分明显较低，不触发歧义处理。
+    row["persons"].append(person(0, 40, 1, vertical=True))
+    item = associate([row], DESCRIPTION, 10)[0]
+    assert item["selected"] == 0 and item["merged_person_indices"] == []
+
+
+def test_cycle_support_uses_real_times_and_requires_both_shoulders():
+    rows = alternating(35)
+    for i, row in enumerate(rows):
+        row["t_ms"] += (i % 5) * 9
+        points = row["persons"][0]["points"]
+        signal = 5 * np.sin(2 * np.pi * 35 * row["t_ms"] / 60000)
+        points[9]["y"], points[10]["y"] = 30 + signal, 30 - signal
+        if i % 4 == 1:
+            points[6]["missing"] = True
+    _, metrics, _, stats, _ = analyze(rows)
+    assert stats["cycle_support"]["samples"] == 180
+    assert metrics[4]["value"] == pytest.approx(35)
+    assert stats["cycle_support"]["confidence"] == pytest.approx(1)

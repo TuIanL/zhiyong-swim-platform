@@ -1,8 +1,7 @@
 """二维自由泳规则。所有阈值按版本随运行记录。"""
 
-from itertools import pairwise
 from math import atan2, degrees, dist
-from statistics import fmean, median
+from statistics import fmean
 from uuid import uuid4
 
 import numpy as np
@@ -10,7 +9,7 @@ import numpy as np
 from .pose import coco_points
 
 RULES = {
-    "association": "torso-v2",
+    "association": "torso-v3",
     "confidence": 0.3,
     "margin": 0.12,
     "jump": 1.2,
@@ -19,16 +18,28 @@ RULES = {
     "relative_length_weight": 0.15,
     "continuity_weight": 0.15,
     "horizontal_angle_limit_deg": 90,
-    "side": "near-valid-v1",
-    "peak": "wrist-v2",
-    "min_interval_ms": 300,
-    "min_intervals": 2,
     "max_gap_samples": 2.5,
-    "peak_prominence_ratio": 0.2,
-    "peak_window_ms": 700,
-    "peak_smooth_weights": [1, 2, 1],
-    "cycle_support_full_intervals": 4,
-    "cycle_support_iqr_ratio_limit": 0.5,
+    "duplicate_radius": 0.3,
+    "side": "direction-v1",
+    "direction_min_frames": 20,
+    "direction_min_fraction": 0.2,
+    "review_threshold": 0.8,
+    "peak": "wrist-v3",
+    "window_s": 8.0,
+    "step_s": 4.0,
+    "min_window_frames": 20,
+    "min_window_span": 0.6,
+    "min_samples": 40,
+    "min_rate": 15,
+    "max_rate": 75,
+    "coarse_step": 0.5,
+    "fine_step": 0.25,
+    "fine_fraction": 0.2,
+    "min_r2": 0.3,
+    "r2_sample_factor": 20,
+    "rival_ratio": 2.0,
+    "far_hz": 0.1,
+    "far_fraction": 0.15,
 }
 SIDES = ("left", "right")
 
@@ -112,6 +123,7 @@ def associate(rows, desc, fps):
             "frame_index": row["frame_index"],
             "t_ms": t,
             "candidates": candidate_log,
+            "merged_person_indices": [],
             "selected": None,
             "segment": None,
             "association_reason": "no_candidate",
@@ -119,10 +131,16 @@ def associate(rows, desc, fps):
         }
         if candidates:
             top = candidates[0]
-            ambiguous = len(candidates) > 1 and (
-                top["score"] - candidates[1]["score"] <= RULES["margin"]
-            )
-            if ambiguous:
+            if len(candidates) > 1 and top["score"] - candidates[1]["score"] <= RULES["margin"]:
+                radius = RULES["duplicate_radius"] * top["torso_length"]
+                distinct = [top]
+                for other in candidates[1:]:
+                    if dist(top["center"], other["center"]) < radius:
+                        item["merged_person_indices"].append(other["person_index"])
+                    else:
+                        distinct.append(other)
+                candidates = distinct
+            if len(candidates) > 1 and top["score"] - candidates[1]["score"] <= RULES["margin"]:
                 item["association_reason"] = "ambiguous"
             elif top["motion_ratio"] > RULES["jump"]:
                 item["association_reason"] = "jump"
@@ -149,88 +167,92 @@ def angle(a, b, c):
     return degrees(atan2(abs(u[0] * v[1] - u[1] * v[0]), u[0] * v[0] + u[1] * v[1]))
 
 
-def _runs(track, predicate):
-    runs = []
-    current = []
-    segment = None
-    for row in track:
-        valid = row["segment"] is not None and predicate(row)
-        if current and (not valid or row["segment"] != segment):
-            runs.append(current)
-            current = []
-        if valid:
-            current.append(row)
-        segment = row["segment"] if valid else None
-    if current:
-        runs.append(current)
-    return runs
+def _direction(points):
+    shoulders = _center(points, (5, 6))
+    hips = _center(points, (11, 12))
+    if not shoulders or not hips or shoulders[0] == hips[0]:
+        return None
+    return "left" if shoulders[0] < hips[0] else "right"
 
 
-def cycle_data(track, i):
-    runs = _runs(track, lambda row: row["points"][i] and row["points"][i + 4])
-    peaks = []
-    gaps = []
-    for run_number, run in enumerate(runs):
-        signal = [row["points"][i + 4][1] - row["points"][i][1] for row in run]
-        values = np.asarray(signal, dtype=float)
-        padded = np.pad(values, (1, 1), mode="edge")
-        left_weight, center_weight, right_weight = RULES["peak_smooth_weights"]
-        smooth = (
-            left_weight * padded[:-2]
-            + center_weight * padded[1:-1]
-            + right_weight * padded[2:]
-        ) / sum(RULES["peak_smooth_weights"])
-        accepted = []
-        for index in range(1, len(run) - 1):
-            t = run[index]["t_ms"]
-            if smooth[index - 1] >= smooth[index] or smooth[index] < smooth[index + 1]:
-                continue
-            left = [
-                j
-                for j in range(index)
-                if t - run[j]["t_ms"] <= RULES["peak_window_ms"]
-            ]
-            right = [
-                j
-                for j in range(index + 1, len(run))
-                if run[j]["t_ms"] - t <= RULES["peak_window_ms"]
-            ]
-            if not left or not right:
-                continue
-            # At a run edge only one side has a complete local trough. Use the
-            # deeper available return so a short, otherwise valid segment can
-            # contribute without joining it to another segment.
-            prominence = float(
-                smooth[index] - min(min(smooth[left]), min(smooth[right]))
-            )
-            torso_length = dist(
-                _center(run[index]["points"], (5, 6)),
-                _center(run[index]["points"], (11, 12)),
-            )
-            threshold = RULES["peak_prominence_ratio"] * torso_length
-            if prominence < threshold:
-                continue
-            peak = {
-                "segment": run[0]["segment"],
-                "run": run_number,
-                "frame_index": run[index]["frame_index"],
-                "t_ms": t,
-                "prominence": prominence,
-            }
-            if (
-                accepted
-                and t - accepted[-1]["t_ms"] < RULES["min_interval_ms"]
-            ):
-                if prominence > accepted[-1]["prominence"]:
-                    accepted[-1] = peak
-                continue
-            accepted.append(peak)
-        peaks.extend(accepted)
-        gaps.extend(
-            later["t_ms"] - earlier["t_ms"]
-            for earlier, later in pairwise(accepted)
-        )
-    return peaks, gaps
+def _wrist_difference(points):
+    if any(points[i] is None for i in (5, 6, 9, 10)):
+        return None
+    hips = _center(points, (11, 12))
+    length = dist(_center(points, (5, 6)), hips) if hips else 0
+    if not length:
+        return None
+    left = (points[9][1] - points[5][1]) / length
+    right = (points[10][1] - points[6][1]) / length
+    return left - right
+
+
+def _power(t, y, grid):
+    # 带常数项的单频最小二乘，用正交投影计算解释平方和。
+    centered = y - y.mean()
+    power = []
+    for frequency in grid:
+        phase = 2 * np.pi * frequency * t
+        basis, _ = np.linalg.qr(np.c_[np.ones_like(t), np.cos(phase), np.sin(phase)])
+        power.append(((basis.T @ centered) ** 2).sum())
+    return np.array(power), (centered**2).sum()
+
+
+def cycle_data(rows):
+    samples = [
+        (row["t_ms"], dy)
+        for row in rows
+        if (dy := _wrist_difference(row["points"])) is not None and np.isfinite(dy)
+    ]
+    n = len(samples)
+    info = {"samples": n, "r2": 0.0, "rival": 0.0, "windows": []}
+    if n < RULES["min_samples"]:
+        return None, info
+    ms, dy = zip(*samples, strict=True)
+    t = np.asarray(ms) / 1000
+    y = np.asarray(dy, dtype=float)
+    width, step = RULES["window_s"], RULES["step_s"]
+    span = t[-1] - t[0]
+    starts = [t[0]] if span <= width else np.arange(t[0], t[-1] - width + step, step)
+    coarse = np.arange(
+        RULES["min_rate"], RULES["max_rate"] + RULES["coarse_step"], RULES["coarse_step"]
+    ) / 60
+    total = np.zeros_like(coarse)
+    energy = 0.0
+    used = []
+    for start in starts:
+        indices = np.flatnonzero((t >= start) & (t < start + width))
+        if len(indices) < RULES["min_window_frames"]:
+            continue
+        if t[indices[-1]] - t[indices[0]] < RULES["min_window_span"] * min(width, span):
+            continue
+        power, variance = _power(t[indices], y[indices], coarse)
+        total += power
+        energy += variance
+        used.append(indices)
+    if not used or energy <= 0:
+        return None, info
+    scores = total / energy
+    i = scores.argmax()
+    peak = coarse[i]
+    far = abs(coarse - peak) > max(RULES["far_hz"], RULES["far_fraction"] * peak)
+    info.update(r2=float(scores[i]), rival=float(scores[far].max()))
+    if (
+        i in (0, len(coarse) - 1)
+        or scores[i] < max(RULES["min_r2"], RULES["r2_sample_factor"] / n)
+        or scores[i] < RULES["rival_ratio"] * info["rival"]
+    ):
+        return None, info
+    delta = RULES["fine_fraction"]
+    fine = np.arange((1 - delta) * peak, (1 + delta) * peak, RULES["fine_step"] / 60)
+    for indices in used:
+        power, _ = _power(t[indices], y[indices], fine)
+        info["windows"].append({
+            "start_ms": ms[indices[0]],
+            "end_ms": ms[indices[-1]],
+            "rate": float(fine[power.argmax()] * 60),
+        })
+    return float(np.median([window["rate"] for window in info["windows"]])), info
 
 
 def _contiguous_ranges(track, rows):
@@ -262,19 +284,36 @@ def measure(track, media_ref_id):
     diagnostics = []
     evidence = []
     ratios = []
-    cycles = []
     zeros = {}
     selected_rows = [row for row in track if row["segment"] is not None]
 
+    directions = {side: [] for side in SIDES}
+    for row in selected_rows:
+        direction = _direction(row["points"])
+        if direction:
+            directions[direction].append(row)
+    counts = {side: len(group) for side, group in directions.items()}
+    if min(counts.values()) >= max(
+        RULES["direction_min_frames"], RULES["direction_min_fraction"] * len(selected_rows)
+    ):
+        near = "both"
+    elif counts["left"] == counts["right"]:
+        near = None
+    else:
+        near = max(counts, key=counts.get)
+
     def add_range(rows):
+        return add_times(rows[0]["t_ms"], rows[-1]["t_ms"])
+
+    def add_times(start, end):
         ref = str(uuid4())
         evidence.append(
             {
                 "evidence_id": ref,
                 "kind": "time_range",
                 "media_ref_id": media_ref_id,
-                "start_ms": rows[0]["t_ms"],
-                "end_ms": rows[-1]["t_ms"],
+                "start_ms": start,
+                "end_ms": end,
             }
         )
         return ref
@@ -291,19 +330,18 @@ def measure(track, media_ref_id):
 
     for k, side in enumerate(SIDES):
         indices = range(5 + k, 17, 2)
+        rows = directions[side] if near == "both" else track
         ratios.append(
-            sum(row["points"][j] is not None for row in track for j in indices)
-            / max(1, 6 * len(track))
+            sum(row["points"][j] is not None for row in rows for j in indices)
+            / max(1, 6 * len(rows))
         )
-        peaks, gaps = cycle_data(track, 5 + k)
-        cycles.append({"peaks": peaks, "intervals": gaps})
         for joint, index in (("elbow", 5 + k), ("knee", 11 + k)):
             key = side + "_" + joint + "_mean"
             values = []
             contributing = []
             considered = []
             zeros[key] = 0
-            for row in track:
+            for row in rows:
                 trio = row["points"][index : index + 5 : 2]
                 if row["segment"] is not None and any(trio):
                     considered.append(row)
@@ -333,31 +371,11 @@ def measure(track, media_ref_id):
                 }
             )
 
-    near = None if ratios[0] == ratios[1] else int(ratios[1] > ratios[0])
-    chosen = max(
-        range(2),
-        key=lambda k: (len(cycles[k]["intervals"]), ratios[k]),
-    )
-    gaps = cycles[chosen]["intervals"]
-    cycle_refs = []
-    by_run = {}
-    for peak in cycles[chosen]["peaks"]:
-        by_run.setdefault((peak["segment"], peak["run"]), []).append(peak)
-    for group in by_run.values():
-        if len(group) >= 2:
-            cycle_refs.append(
-                add_range(
-                    [
-                        {"t_ms": group[0]["t_ms"], "segment": group[0]["segment"]},
-                        {"t_ms": group[-1]["t_ms"], "segment": group[-1]["segment"]},
-                    ]
-                )
-            )
-    if not cycle_refs:
-        cycle_refs = refs_for(selected_rows)
-    cycle_value = (
-        60000 / median(gaps) if len(gaps) >= RULES["min_intervals"] else None
-    )
+    cycle_value, cycle_support = cycle_data(selected_rows)
+    cycle_refs = [
+        add_times(window["start_ms"], window["end_ms"])
+        for window in cycle_support["windows"]
+    ] or refs_for(selected_rows)
     metrics.append(
         {
             "metric_key": "freestyle.cycle_rate",
@@ -373,26 +391,12 @@ def measure(track, media_ref_id):
             ),
         }
     )
-    cycle_median = median(gaps) if gaps else None
-    q1, q3 = np.percentile(gaps, [25, 75]) if len(gaps) > 1 else (0.0, 0.0)
-    iqr_ratio = float((q3 - q1) / cycle_median) if cycle_median else 1.0
-    support_confidence = min(
-        1.0, len(gaps) / RULES["cycle_support_full_intervals"]
-    ) * max(
-        0.0,
-        1.0 - iqr_ratio / RULES["cycle_support_iqr_ratio_limit"],
-    )
-    cycle_support = {
-        "interval_count": len(gaps),
-        "iqr_over_median": iqr_ratio,
-        "confidence": support_confidence,
-    }
-
-    core = (
-        [metrics[near * 2], metrics[near * 2 + 1], metrics[4]]
-        if near is not None
-        else [*metrics[:4], metrics[4]]
-    )
+    support_confidence = min(1.0, max(0.0, cycle_support["r2"]))
+    cycle_support["confidence"] = support_confidence
+    core = metrics[:5]
+    if near in SIDES:
+        offset = SIDES.index(near) * 2
+        core = [metrics[offset], metrics[offset + 1], metrics[4]]
     available = sum("value" in metric for metric in core)
     gate = (
         "blocked"
@@ -440,8 +444,20 @@ def measure(track, media_ref_id):
                 "evidence_refs": full_refs or cycle_refs,
             }
         )
-    visibility_ratio = ratios[near] if near is not None else min(ratios)
-    if visibility_ratio < 0.8:
+    elif near == "both":
+        diagnostics.append(
+            {
+                "diagnostic_key": "freestyle.direction_changed",
+                "rule_version": RULES["side"],
+                "severity": "minor",
+                "confidence": min(counts.values()) / len(selected_rows),
+                "review_state": "needs_review",
+                "metric_refs": diagnostic_core[:4],
+                "evidence_refs": [ref for group in directions.values() for ref in refs_for(group)],
+            }
+        )
+    visibility_ratio = ratios[SIDES.index(near)] if near in SIDES else min(ratios)
+    if visibility_ratio < RULES["review_threshold"]:
         diagnostics.append(
             {
                 "diagnostic_key": "freestyle.visibility",
@@ -453,7 +469,7 @@ def measure(track, media_ref_id):
                 "evidence_refs": full_refs or cycle_refs,
             }
         )
-    if support_confidence < 0.8:
+    if support_confidence < RULES["review_threshold"]:
         diagnostics.append(
             {
                 "diagnostic_key": "freestyle.cycle_support",
@@ -479,11 +495,10 @@ def measure(track, media_ref_id):
         metrics,
         diagnostics,
         {
-            "near": SIDES[near] if near is not None else None,
+            "near": near,
             "ratios": ratios,
             "zero_lengths": zeros,
-            "intervals_ms": [cycle["intervals"] for cycle in cycles],
-            "cycle_side": SIDES[chosen],
+            "direction_counts": counts,
             "cycle_support": cycle_support,
         },
         evidence,
