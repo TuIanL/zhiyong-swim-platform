@@ -119,3 +119,27 @@ Cloud SHALL 为同一 tenant/site/session、同一 `capture_id` 且同一来源 
 
 - **WHEN** 调用者只持请求引用、用途、投递回执或履约标识，且不具目标资产当前读取权限
 - **THEN** 媒体读取入口 MUST 拒绝签发播放或下载 URL。完成上传也不得变更现有 Session/Asset grant 或触发本地原件删除
+
+### Requirement: Edge lists pending media sync requests without claiming them
+
+Cloud SHALL 提供独立的 `GET /api/v1/edge/media-sync-requests`（`listEdgePendingMediaSyncRequests`），只接受节点 Bearer 凭据和可选的 `limit`（默认 50，1–100，越界返回 422）。结果按 `created_at`、`id` 升序，只有 `items` 和 `has_more`，每项仅含 `media_sync_request_id`、`session_id`、`capture_id`、`device_id`、`purpose`、`created_at`、`expires_at` 和可为 null 的 `upload_session_id`。云边同步 v1 白名单保持不变。
+
+#### Scenario: Only the target node can discover the request
+
+- **WHEN** Edge 查询待上传录像
+- **THEN** Cloud MUST 仅按凭据返回同机构同场馆且目标为本节点的请求，拒绝指定作用域。凭据缺失、无效、过期、撤销、代次过旧、节点停用或使用用户会话时返回 401 `edge_unauthorized`
+
+#### Scenario: Terminal or ineligible requests are omitted
+
+- **WHEN** 请求已履约、撤回、到期，或绑定的上传已失败、中止、完成或到期
+- **THEN** Cloud MUST 排除该请求。未绑定的请求仅在状态为 `requested`、未到期、训练课未取消且设备为 `active` 时返回，上传编号为 null
+
+#### Scenario: A restarted node resumes the original upload
+
+- **WHEN** 未到期的 `requested` 请求绑定了未到期的 `uploading` 或 `completing` 上传
+- **THEN** Cloud MUST 返回原上传编号，供 Edge 核对已传分片及完成状态
+
+#### Scenario: Polling has no side effects
+
+- **WHEN** 节点重复查询且数据和有效期条件不变
+- **THEN** Cloud MUST 返回相同结果及 `Cache-Control: private, no-store`，不加写锁、不认领、不写入过期状态，创建上传时仍须重新校验

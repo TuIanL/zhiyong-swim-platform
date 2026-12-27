@@ -410,6 +410,24 @@ class MediaSyncRequestRead(BaseModel):
     terminal_at: datetime | None
 
 
+class EdgePendingMediaSyncRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    media_sync_request_id: str
+    session_id: str
+    capture_id: str
+    device_id: str
+    purpose: Literal["coach_review", "analysis_rerun", "export"]
+    created_at: datetime
+    expires_at: datetime
+    upload_session_id: str | None
+
+
+class EdgePendingMediaSyncPage(BaseModel):
+    items: list[EdgePendingMediaSyncRequest]
+    has_more: bool
+
+
 class EdgeUploadIntentCreate(UploadIntentCreate):
     device_id: UUID
     media_sync_request_id: UUID
