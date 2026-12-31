@@ -65,3 +65,11 @@ cat "$example_dir/run/result.json"
 - 默认要求 role 为 stitched_side。若既有单路媒体标为 primary，受信调用方需在 grant 顶层额外声明 stitched_side 为 true。检查点 checkpoint.json 的 position 是已核验前缀字节数，附前缀摘要与绑定。progress.json 中 verify_media 的 fraction 只代表媒体读取进度。文件分别原子替换，以检查点为准。同运行异常中断可重传原参数，从头校验前缀再继续。重试更换运行 ID、递增 attempt 并使用新目录。
 - 调用方等待进程退出并比对 result.json 的 binding。0 表示 input_verified，仅完成摘要校验，不能上报分析成功。收到 SIGTERM 后在块边界停止，写入 stopped 和最后提交位置，退出码 20 且结果匹配才是停止证明。成功先提交则按完成处理。重复停止保留原证明。强杀或信号直接终止均无证明。
 - 退出码 2 表示失败。可写且归属匹配时提供 failed 和脱敏 error，绑定检查前失败的 binding 为 null。目录冲突、文件锁竞争或不可写时可能无新结果，禁止读取旧文件当作当前成功。测试入口不接收模型、回放路径或模块配置。
+
+### 自由泳输入与复核
+
+输入要求为俯卧自由泳、同一泳者的侧视视频，**拼接画面不得水平镜像**。direction-v1 以肩中点相对髋中点的水平位置投票。朝左近侧为左，朝右近侧为右。两方向各至少 20 帧且各占选中帧至少 20% 时，statistics.near 为 both。两侧各只取近侧时段计算肘膝均值，按较低的近侧可见比例检查 visibility，四角度和频率均为核心。freestyle.direction_changed 引用两个方向的时段，需复核。其余按多数方向，角度取全程有效均值，仅近侧肘膝与频率为核心。未满足往返条件且票数相同或无人选中时近侧为空，保守检查双侧。
+
+torso-v3 仅在原判歧义时剔除与首选中心距离小于首选躯干长 0.3 倍的重复候选，再判断歧义。trajectory 的 merged_person_indices 记录剔除项，关键点不合并。关联中断后须复核目标身份。
+
+wrist-v3 取左右腕相对各自肩的高度差，按躯干长归一。以真实时间每 4 秒开一个 8 秒窗，合并单频拟合的解释方差，验证主峰后取各窗细搜频率中位数，单位为完整周期/分。可使用同一泳者在缺口两侧的观测，不插值。双腕支持不足时返回 insufficient_cycles，不用单腕补值。清单 rules 保存参数，statistics.cycle_support 记录有效帧数 samples、主次峰 r2 和 rival、各窗首尾毫秒及频率。confidence 是截至 [0,1] 的主峰解释方差，低于 0.8 待复核。门禁 passed 只说明核心指标均可计算。阈值来自 13 条样例，尚无独立验证集。详见[规则及限制](../../openspec/changes/add-freestyle-analysis-engine/design.md)。
