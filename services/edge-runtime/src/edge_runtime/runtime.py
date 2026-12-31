@@ -590,8 +590,6 @@ class Runtime:
             a = self._assignment(conn, assignment_id)
             if not a or a["phase"] != "accepted" or not self._execution_allowed(conn, a):
                 return None
-            if conn.execute("SELECT 1 FROM analysis_task WHERE assignment_id=?", (assignment_id,)).fetchone():
-                return None
             run_id = str(uuid4())
             conn.execute("UPDATE assignment SET phase='running',run_id=?,checkpoint=0 WHERE assignment_id=?",
                          (run_id, assignment_id))
@@ -752,7 +750,7 @@ class Runtime:
         deadline = time.monotonic() + self.timing.operator_budget
         with self.db.read() as conn:
             row = conn.execute("SELECT * FROM recovery WHERE recovery_id=? AND resolved IS NULL", (recovery_id,)).fetchone()
-        if row is None:
+        if row is None or (row["scope"] == "node" and row["subject"].startswith("analysis:")):
             return False
 
         outcome = "unverified"
@@ -1073,9 +1071,7 @@ class Runtime:
         """Resume admitted runs and claim accepted work using persisted gates."""
         self._ready()
         with self.db.read() as conn:
-            work = list(conn.execute("""SELECT a.assignment_id,a.phase FROM assignment a
-                                        WHERE a.phase IN ('accepted','running') AND NOT EXISTS (
-                                          SELECT 1 FROM analysis_task t WHERE t.assignment_id=a.assignment_id)"""))
+            work = list(conn.execute("SELECT assignment_id,phase FROM assignment WHERE phase IN ('accepted','running')"))
         for ident, phase in work:
             if phase == "running" or self.claim(ident):
                 self.tick_worker(ident)

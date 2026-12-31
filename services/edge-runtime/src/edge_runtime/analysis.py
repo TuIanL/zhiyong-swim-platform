@@ -35,27 +35,31 @@ class LocalAnalysis:
         self.worker = worker
         self.gate = Lock()
 
-    def enqueue(self, *, analysis_task_id, assignment_id, input_id, input_revision):
-        """Register the immutable reference for a synthetic input on an accepted dispatch."""
+    def enqueue(self, *, analysis_task_id, capture_id, input_id, input_revision):
+        """Register the immutable capture and input references for local Mock analysis."""
         self.runtime._ready()
         task_id = uuid_value(analysis_task_id)
-        request = (uuid_value(assignment_id), uuid_value(input_id), integer(input_revision))
+        request = (uuid_value(capture_id), uuid_value(input_id), integer(input_revision))
 
         def apply(conn):
             task = _task(conn, task_id)
             if task is not None:
-                if request != (task["assignment_id"], task["input_id"], task["input_revision"]):
+                if request != (task["capture_id"], task["input_id"], task["input_revision"]):
                     raise ContractError("analysis_task_binding_conflict")
                 return task_id
-            assignment = self.runtime._assignment(conn, request[0])
-            if not self._eligible(conn, assignment):
-                raise ContractError("analysis_assignment_unavailable")
             conn.execute("""INSERT INTO analysis_task
-                            (analysis_task_id,assignment_id,input_id,input_revision,state)
+                            (analysis_task_id,capture_id,input_id,input_revision,state)
                             VALUES(?,?,?,?,'queued')""", (task_id, *request))
             return task_id
 
         return self.runtime.db.write(apply)
+
+    def cancel(self, analysis_task_id):
+        """Record the local cancellation gate. The scheduler settles its evidence."""
+        self.runtime._ready()
+        task_id = uuid_value(analysis_task_id)
+        return self.runtime.db.write(lambda conn: conn.execute("""UPDATE analysis_task SET cancel_requested=1
+            WHERE analysis_task_id=? AND state IN ('queued','running','held','cancelled')""", (task_id,)).rowcount == 1)
 
     def get(self, analysis_task_id):
         self.runtime._ready()
@@ -79,11 +83,11 @@ class LocalAnalysis:
             if (task is None or task["state"] != "failed" or run is None or run["state"] != "failed"
                     or run["analysis_run_id"] != failed_id):
                 return False
-            assignment = self.runtime._assignment(conn, task["assignment_id"])
-            if not self._eligible(conn, assignment):
+            if task["cancel_requested"] or self._paused(conn):
                 return False
             observation = parse(run["terminal"])
-            if _observation_status(observation, self._binding(task, run), run["position"]) != "failed":
+            binding = {**self._binding(task, run), "batch": run["batch"]}
+            if _observation_status(observation, binding, run["position"]) != "failed":
                 return False
             if not observation["record"]["error"]["retryable"]:
                 return False
@@ -92,22 +96,33 @@ class LocalAnalysis:
 
         return self.runtime.db.write(apply)
 
-    def _eligible(self, conn, assignment):
-        return bool(assignment and assignment["phase"] == "accepted"
-                    and self.runtime._execution_allowed(conn, assignment)
-                    and not self.runtime._blocked(conn, "node", ""))
+    def _paused(self, conn):
+        return (self.runtime._blocked(conn, "node", "")
+                or conn.execute("SELECT 1 FROM hold WHERE released IS NULL").fetchone() is not None)
 
     def _binding(self, task, run):
         return {
             "scope": list(self.runtime.scope),
-            **{name: task[name] for name in ("analysis_task_id", "assignment_id", "input_id", "input_revision")},
+            **{name: task[name] for name in ("analysis_task_id", "capture_id", "input_id", "input_revision")},
             **{name: run[name] for name in ("run_id", "analysis_run_id", "attempt")},
         }
 
-    @staticmethod
-    def _hold(conn, task_id, reason):
+    def _hold(self, conn, task_id, reason):
         conn.execute("""UPDATE analysis_task SET state='held',hold_reason=?
                         WHERE analysis_task_id=? AND state IN ('queued','running')""", (reason, task_id))
+        self.runtime._diagnose(conn, "node", f"analysis:{task_id}", reason)
+
+    @staticmethod
+    def _cancelled(conn, task_id, run, basis, observation=None):
+        if run is not None:
+            terminal = observation if observation is not None else {
+                "basis": basis, "binding": parse(run["binding"]),
+                "position": run["position"], "batch": run["batch"],
+            }
+            conn.execute("UPDATE analysis_run SET state='cancelled',terminal=?,in_flight=0 WHERE run_id=?",
+                         (canonical(terminal), run["run_id"]))
+        conn.execute("UPDATE analysis_task SET state='cancelled',cancel_basis=? WHERE analysis_task_id=?",
+                     (basis, task_id))
 
     def _plan(self, conn):
         tasks = conn.execute("""SELECT * FROM analysis_task WHERE state IN ('running','queued')
@@ -115,23 +130,23 @@ class LocalAnalysis:
         for task in tasks:
             task_id = task["analysis_task_id"]
             run = _latest_run(conn, task_id)
-            assignment = self.runtime._assignment(conn, task["assignment_id"])
             if task["state"] == "running":
                 if run is None or run["state"] != "running":
                     self._hold(conn, task_id, "analysis_run_unverified")
                     continue
-                if run["in_flight"] or self._eligible(conn, assignment):
+                if task["cancel_requested"] and not run["in_flight"]:
+                    self._cancelled(conn, task_id, run, "no_active_process")
+                    continue
+                if task["cancel_requested"] or not self._paused(conn):
                     return task, run
-                if assignment["cancelled"]:
-                    self._hold(conn, task_id, "analysis_stop_unproved")
-                continue
-            if assignment["cancelled"]:
-                self._hold(conn, task_id, "analysis_stop_unproved")
-                continue
-            if not self._eligible(conn, assignment):
                 continue
             if run is not None and run["state"] != "failed":
                 self._hold(conn, task_id, "analysis_run_unverified")
+                continue
+            if task["cancel_requested"]:
+                self._cancelled(conn, task_id, None, "not_started")
+                continue
+            if self._paused(conn):
                 continue
             identity = {"run_id": str(uuid4()), "analysis_run_id": str(uuid4()),
                         "attempt": 1 if run is None else run["attempt"] + 1}
@@ -144,38 +159,52 @@ class LocalAnalysis:
         return None
 
     def _reserve(self, conn, task, run):
-        assignment = self.runtime._assignment(conn, task["assignment_id"])
-        if not self._eligible(conn, assignment):
-            if assignment["cancelled"]:
-                self._hold(conn, task["analysis_task_id"], "analysis_stop_unproved")
+        task_id = task["analysis_task_id"]
+        if _task(conn, task_id)["cancel_requested"]:
+            self._cancelled(conn, task_id, run, "no_active_process")
+            return False
+        if self._paused(conn):
             return False
         return conn.execute("""UPDATE analysis_run SET in_flight=1
-                               WHERE run_id=? AND state='running' AND in_flight=0 AND position=?""",
-                            (run["run_id"], run["position"])).rowcount == 1
+                               WHERE run_id=? AND state='running' AND in_flight=0 AND batch=?""",
+                            (run["run_id"], run["batch"])).rowcount == 1
 
-    def _should_stop(self, task):
+    def _before_worker(self, conn, task_id, run):
+        if _task(conn, task_id)["cancel_requested"]:
+            self._cancelled(conn, task_id, run, "no_active_process")
+            return False
+        if self._paused(conn):
+            conn.execute("UPDATE analysis_run SET in_flight=0 WHERE run_id=?", (run["run_id"],))
+            return False
+        return True
+
+    def _should_stop(self, task_id):
         with self.runtime.db.read() as conn:
             conn.execute("BEGIN")
-            return not self._eligible(conn, self.runtime._assignment(conn, task["assignment_id"]))
+            return bool(_task(conn, task_id)["cancel_requested"] or self._paused(conn))
 
     def _settle(self, conn, task, run, observation, status):
         task_id = task["analysis_task_id"]
         current = _latest_run(conn, task_id)
-        if (_task(conn, task_id)["state"] != "running" or current["run_id"] != run["run_id"]
-                or current["position"] != run["position"] or not current["in_flight"]):
+        latest_task = _task(conn, task_id)
+        if (latest_task["state"] != "running" or current["run_id"] != run["run_id"]
+                or current["batch"] != run["batch"] or not current["in_flight"]):
             return None
-        assignment = self.runtime._assignment(conn, task["assignment_id"])
-        if assignment["cancelled"]:
+        if latest_task["cancel_requested"]:
             if status != "stopped":
                 self._hold(conn, task_id, "analysis_late_result" if status == "succeeded" else "analysis_stop_unproved")
                 return "held"
+            self._cancelled(conn, task_id, run, "worker_stopped", observation)
             status = "cancelled"
-        elif not self._eligible(conn, assignment) or status == "stopped":
-            self._hold(conn, task_id, "analysis_execution_blocked")
-            return "held"
-        if status == "checkpoint":
-            conn.execute("UPDATE analysis_run SET position=1,checkpoint_digest=?,in_flight=0 WHERE run_id=?",
-                         (digest(canonical(observation)), run["run_id"]))
+        elif status == "stopped":
+            conn.execute("UPDATE analysis_run SET batch=batch+1,in_flight=0 WHERE run_id=?", (run["run_id"],))
+            status = "paused"
+        elif self._paused(conn):
+            return "paused"
+        elif status == "checkpoint":
+            conn.execute("""UPDATE analysis_run SET position=?,checkpoint_digest=?,checkpoint_batch=batch,
+                            batch=batch+1,in_flight=0 WHERE run_id=?""",
+                         (observation["record"]["next_position"], digest(canonical(observation)), run["run_id"]))
         else:
             conn.execute("UPDATE analysis_run SET state=?,terminal=?,in_flight=0 WHERE run_id=?",
                          (status, canonical(observation), run["run_id"]))
@@ -198,30 +227,32 @@ class LocalAnalysis:
 
     def _advance(self, task, run):
         binding = self._binding(task, run)
-        run_id, position = run["run_id"], run["position"]
+        task_id = task["analysis_task_id"]
+        run_id, position, batch = run["run_id"], run["position"], run["batch"]
         layout = self.runtime.layout
         try:
             if canonical(binding) != run["binding"]:
                 raise ContractError("analysis_binding_unverified")
             if position:
-                checkpoint = read_observation(layout, run_id, 0)
-                if (_observation_status(checkpoint, binding, 0) != "checkpoint"
+                checkpoint_batch = run["checkpoint_batch"]
+                checkpoint = read_observation(layout, run_id, checkpoint_batch)
+                if (_observation_status(checkpoint, {**binding, "batch": checkpoint_batch}, 0) != "checkpoint"
                         or digest(canonical(checkpoint)) != run["checkpoint_digest"]):
                     raise ContractError("analysis_checkpoint_unverified")
+            batch_binding = {**binding, "batch": batch}
             if run["in_flight"]:
-                observation = read_observation(layout, run_id, position)
-                status = _observation_status(observation, binding, position)
+                observation = read_observation(layout, run_id, batch)
+                status = _observation_status(observation, batch_binding, position)
             else:
                 if not self.runtime.db.write(lambda conn: self._reserve(conn, task, run)):
                     return None
-                if self._should_stop(task):
-                    raise ContractError("analysis_stop_unproved")
-                observation = self.worker.run(parse(run["binding"]), position, lambda: self._should_stop(task))
-                status = _observation_status(observation, binding, position)
-                publish_observation(layout, run_id, position, observation)
+                if not self.runtime.db.write(lambda conn: self._before_worker(conn, task_id, run)):
+                    return None
+                observation = self.worker.run(parse(canonical(batch_binding)), position, lambda: self._should_stop(task_id))
+                status = _observation_status(observation, batch_binding, position)
+                publish_observation(layout, run_id, batch, observation)
         except (OSError, ValueError):
-            self.runtime.db.write(lambda conn: self._hold(conn, task["analysis_task_id"],
-                                                          "analysis_observation_unverified"))
+            self.runtime.db.write(lambda conn: self._hold(conn, task_id, "analysis_observation_unverified"))
             return "held"
         self.runtime.fault("analysis_after_evidence")
         return self.runtime.db.write(lambda conn: self._settle(conn, task, run, observation, status))

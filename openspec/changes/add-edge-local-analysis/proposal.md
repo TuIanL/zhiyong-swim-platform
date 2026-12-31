@@ -6,7 +6,7 @@ M4.2 已交付独立 SQLite 账本和 Cloud Assignment。ES-05 需要在该账�
 
 ## What Changes
 
-- 在 Edge 账本中登记独立 AnalysisTask 和运行记录。Runtime 同事务认领并裁决终态。
+- 在 Edge 账本中依 `capture_id` 登记独立 AnalysisTask 和运行记录。Runtime 同事务认领并裁决终态，录像使用原有认领和取消入口。
 - 通过 `MOCK(AG-M04)` Worker 和合成输入验证检查点恢复、显式重试、取消竞态以及结果和脱敏错误收取。
 - 使用现有 Debian 13.8 台架、已有 SQLite 升级入口和隔离测试目录验证。
 

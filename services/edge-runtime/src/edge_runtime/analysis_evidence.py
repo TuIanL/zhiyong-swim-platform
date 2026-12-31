@@ -30,10 +30,10 @@ def _run_directory(layout, run_id, *, create=False):
         yield parent
 
 
-def read_observation(layout, run_id, position):
+def read_observation(layout, run_id, batch):
     with _run_directory(layout, run_id) as folder:
         flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-        fd = os.open(f"step-{position}.json", flags, dir_fd=folder)
+        fd = os.open(f"step-{batch}.json", flags, dir_fd=folder)
         with os.fdopen(fd, "rb") as stream:
             layout._check_file(os.fstat(stream.fileno()))
             raw = stream.read(MAX_OBSERVATION_BYTES + 1)
@@ -42,10 +42,10 @@ def read_observation(layout, run_id, position):
         return parse(raw)
 
 
-def publish_observation(layout, run_id, position, observation):
+def publish_observation(layout, run_id, batch, observation):
     with _run_directory(layout, run_id, create=True) as folder:
         staging = f".step-{uuid4()}"
-        target = f"step-{position}.json"
+        target = f"step-{batch}.json"
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
         with os.fdopen(os.open(staging, flags, 0o600, dir_fd=folder), "wb") as stream:
             try:
