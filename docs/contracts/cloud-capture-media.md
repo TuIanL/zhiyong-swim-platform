@@ -1,6 +1,6 @@
 # 云端采集与媒体 API 契约
 
-> **当前实现基线：62 paths / 76 operations；M2 元数据、M3 单对象媒体传输与按需同步请求门槛已实施**
+> **当前实现基线：70 paths / 89 operations；M2 元数据、M3 单对象媒体传输与按需同步请求门槛已实施**
 >
 > M2 的 TrainingSession、VideoAsset、UploadSession 意图与资源读取授权，以及 M3 的分片传输、持久校验作业、ready 状态和短期播放/下载 URL 已按独立 Changes 实施。运行时契约以[OpenAPI 快照](openapi.json)和源码为准。RustFS 仅是隔离 CI profile；生产存储、保留/删除和隐私政策未冻结。MediaBlob、转码、HLS 与云边同步不在范围内。
 
@@ -10,7 +10,7 @@
 
 ## 1. 适用边界
 
-本文涉及初始身份六表、Cloud Edge Registry 四表、M2 五表、M3 四张媒体传输支持表及按需同步请求表 `media_sync_requests`，共20张业务表。Cloud API 共 62 paths / 76 operations。基础19项与Registry 12项保持兼容，M2 的16项媒体元数据操作、M3 的10项传输/访问操作及按需同步的4项请求操作均已实现并进入[OpenAPI 快照](openapi.json)。Edge 上传意图自 Change `define-on-demand-media-sync-boundary` 起必须引用有效同步请求（见 §3.1）。业务错误采用 `{"detail":{"code":"...","message":"..."}}` envelope；逐操作响应与错误以源码及快照为准。
+本文涉及初始身份六表、Cloud Edge Registry 四表、M2 五表、M3 四张媒体传输支持表及按需同步请求表 `media_sync_requests`，共20张业务表。Cloud API 共 70 paths / 89 operations。基础19项与Registry 12项保持兼容，M2 的16项媒体元数据操作、M3 的10项传输/访问操作及按需同步的4项请求操作均已实现并进入[OpenAPI 快照](openapi.json)。Edge 上传意图自 Change `define-on-demand-media-sync-boundary` 起必须引用有效同步请求（见 §3.1）。业务错误采用 `{"detail":{"code":"...","message":"..."}}` envelope；逐操作响应与错误以源码及快照为准。
 
 所有 P 路径以 `/api/v1/tenants/{tenant_id}/sites/{site_id}` 为前缀。Edge 路径以 `/api/v1/edge` 为前缀并使用节点凭据；Edge token 不能当用户 Bearer 使用。请求/响应模型、字段、状态码与错误已由 M2/M3 实施；此处概述便于阅读，精确契约以 OpenAPI 快照为准。
 
@@ -92,7 +92,7 @@ Cloud Edge Registry 的11个用户管理操作和1个Edge heartbeat已实施，�
 
 1. 建议 Edge 每 30 秒轮询一次，失败时退避。
 2. 按训练课、设备和采集编号核对本地录像。找不到采集时记录并提示，不删除任何文件。
-3. 本地有采集且尚未绑定时，携带返回的 `media_sync_request_id` 和 `capture_id` 创建上传。遇到 409 `sync_request_fulfilled` 视为云端已有录像。
+3. 本地有采集且尚未绑定时，携带返回的 `media_sync_request_id` 和 `capture_id` 创建上传。遇到 409 `sync_request_fulfilled` 视为云端已有录像。同一采集可能同时有多条请求，其中一条正在上传时，用另一条创建上传会返回 409 `capture_upload_in_progress`，Edge 应跳过该请求，待后续轮询再处理，不计为失败，也不重复上传。
 4. 已有 `upload_session_id` 时，通过 `GET /api/v1/edge/upload-sessions/{upload_session_id}/parts` 查询已传分片，续传缺失分片。正在完成时查询原上传状态，无需新建上传。
 
 首版不提供 Edge 全局结束 Session 的端点、不提供四实体 DELETE，也不提供 Edge 对其他节点上传的接管/完成/中止操作。Edge 只为自己发起的上传会话续传、查询和确认。
@@ -195,7 +195,7 @@ asset_id 标识一次独立的采集、导入或派生记录。只有被证明�
 
 ## 9. 兼容性与剩余边界
 
-- M2/M3 与按需同步不改变现有19个基础操作或12个Registry操作；OpenAPI 现在包含30个媒体操作，总计76个 operation。Edge 上传意图请求体新增必填字段，属对 Edge 客户端的破坏性变更；当前 Edge Runtime 尚未调用该接口，切换安排待与 Edge 负责人确认。
+- M2/M3 与按需同步不改变现有19个基础操作或12个Registry操作；OpenAPI 现在包含30个媒体操作，总计89个 operation。Edge 上传意图请求体新增必填字段，属对 Edge 客户端的破坏性变更；当前 Edge Runtime 尚未调用该接口，切换安排待与 Edge 负责人确认。
 - 存量 Edge 上传的当前实现（待 tasks 1.4 确认，尚非决定）：未绑定同步请求的 Edge 上传在补签、确认、列分片和 Complete 时返回 409 `sync_request_required`；worker 在准备、完成或最终提交任一步把它终结为 `failed/upload_failed`；读取与中止仍可用。也就是说，部署即令存量未终结的 Edge 意图失败。是否改为宽限期或其他收口方式，由负责人与 Edge 负责人在 1.4 中确认。2026-12-12 负责人说明：目前只有开发、测试环境，没有真实场馆在运行，因此没有需要收口的生产存量上传；开发、测试中的未终结 Edge 意图按上述方式失败即可。切换时间（即合并日期）待与 Edge 负责人确认。
 - M3 的开发/CI 使用固定 RustFS 隔离profile与 boto3 版本。该 profile 的集成证据不构成生产厂商/区域选型或生产就绪结论。
 - 生产存储区域、视频隐私与监护人同意、保留/备份/删除政策仍未冻结；不能启用生产媒体存储。MediaBlob、即时撤权代理、HLS、转码、分析/报告与 M4 云边同步仍为后续范围。
