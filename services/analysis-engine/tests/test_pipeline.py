@@ -892,3 +892,19 @@ def test_cycle_support_uses_real_times_and_requires_both_shoulders():
     assert stats["cycle_support"]["samples"] == 180
     assert metrics[4]["value"] == pytest.approx(35)
     assert stats["cycle_support"]["confidence"] == pytest.approx(1)
+
+
+@pytest.mark.parametrize("amplitude", [1.4, 2.0])
+def test_one_wrist_second_harmonic(amplitude):
+    rows = alternating(30)
+    for row in rows:
+        phase = 2 * np.pi * 30 * row["t_ms"] / 60000
+        # alternating 的单腕基波振幅为 6，仅左腕叠加二次谐波。
+        row["persons"][0]["points"][9]["y"] += float(6 * amplitude * np.sin(2 * phase))
+    cycle = analyze(rows)[1][4]
+    if amplitude == 1.4:
+        assert cycle["value"] == pytest.approx(30, rel=0.05)
+    else:
+        assert cycle["availability"] == "unavailable"
+        assert cycle["reason_code"] == "insufficient_cycles"
+        assert "value" not in cycle

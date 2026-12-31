@@ -26,6 +26,10 @@
 
 01、02 的主峰解释方差分别为 0.0954 和 0.2652，均低于 0.3，返回 insufficient_cycles。01 的远端次峰也未满足两倍分离要求。
 
+### sample-03 独立复核
+
+独立复跑原片得到相同的 49.575 次/分。六个拟合窗按时间顺序分别为 58.7、55.45、50.45、48.7、47.45、46.2 次/分，显示泳者全程减速。六窗中位数约为 49.6 次/分，算术平均约为 51.2 次/分。对照值 51.5 次/分按全程计数，口径更接近平均频率，因此 3.74% 的差异主要来自汇总方法不同。
+
 ## 离线方法与复核
 
 - 按[5.2 逐条运行统计](freestyle-analysis-engine-apply-pr2.md)的片长唯一匹配编号，并逐条核对采样帧数。macOS arm64、Python 3.13、PyAV 17.1.0、ONNX Runtime 1.32.0 CPUExecutionProvider，10 fps，逐条独立运行。耗时从启动引擎到退出，含媒体校验、推理、报告和引擎内验证。
@@ -37,4 +41,13 @@
 - 引擎目录运行 `python -m pytest -q`，输出 `142 passed in 26.01s`。Ruff 检查两个修改的 Python 文件通过。
 - 根目录运行 `python -m pytest services/cloud/tests/test_analysis*.py`，输出 `225 passed, 17 skipped, 1 warning in 61.88s (0:01:01)`。使用 Cloud 环境并从引擎依赖补充 jsonschema 等校验库。SQLite 模式跳过专用后端用例，警告来自 Starlette 的 AnyIO 弃用别名。
 - `OPENSPEC_TELEMETRY=0 openspec validate add-freestyle-analysis-engine --strict` 输出 `Change 'add-freestyle-analysis-engine' is valid`。主规格严格校验输出 `Totals: 10 passed, 0 failed (10 items)`。
+- `export GIT_CONFIG_COUNT=0; git diff --check` 无输出，退出码 0。
+
+### PR #34 同步 main 后的补充验证
+
+仅在左腕加入二次谐波，避免双腕相减时抵消。振幅为单腕基波的 1.4 倍时，频率在 30 次/分的 ±5% 内。振幅为 2 倍时无值，原因为 `insufficient_cycles`。本次未重新推理原片。
+
+- 引擎目录运行 `python -m pytest -q`，输出 `144 passed in 5.96s`。
+- 根目录运行 `python -m pytest services/cloud/tests/test_analysis*.py`，输出 `225 passed, 17 skipped, 1 warning in 9.32s`。警告来自 Starlette 对 AnyIO 弃用别名的引用。
+- `OPENSPEC_TELEMETRY=0 openspec validate add-freestyle-analysis-engine --strict` 输出 `Change 'add-freestyle-analysis-engine' is valid`。
 - `export GIT_CONFIG_COUNT=0; git diff --check` 无输出，退出码 0。
