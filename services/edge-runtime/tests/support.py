@@ -60,9 +60,9 @@ def rows(rt, table, order="rowid"):
         return [dict(r) for r in conn.execute(f"SELECT * FROM {table} ORDER BY {order}")]
 
 
-def run(root, *, cloud=None, clock=None, fault=no_fault, scope=SCOPE, worker=None):
+def run(root, *, cloud=None, clock=None, fault=no_fault, scope=SCOPE, worker=None, analysis_worker=None):
     return Runtime(root, scope, cloud or MockCloudAdapter(scope), clock=clock or FakeClock(),
-                   rng=random.Random(42), fault=fault, worker=worker)
+                   rng=random.Random(42), fault=fault, worker=worker, analysis_worker=analysis_worker)
 
 
 def initialize_runtime(root, **kwargs):

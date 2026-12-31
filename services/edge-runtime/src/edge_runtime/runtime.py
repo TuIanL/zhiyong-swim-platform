@@ -11,6 +11,7 @@ from threading import Lock, RLock
 from uuid import uuid4
 
 from .adapters import DeterministicWorker, IsolatedTiming, Request, SystemClock, stamp
+from .analysis import LocalAnalysis
 from .db import HEAD, LedgerError, Repository, canonical, check_sidecars, digest, ledger_issues, no_fault, open_manifest, validate
 from .files import FileStore, stored_file_capture
 from .paths import Layout
@@ -47,7 +48,8 @@ raise SystemExit(0 if evidence == record and reference.strip() else 1)
 
 
 class Runtime:
-    def __init__(self, root, scope, cloud, *, clock=None, worker=None, rng=None, fault=no_fault, recover_files=True):
+    def __init__(self, root, scope, cloud, *, clock=None, worker=None, analysis_worker=None, rng=None, fault=no_fault,
+                 recover_files=True):
         self.root = root
         self.scope = tuple(uuid_value(value) for value in scope)
         if len(self.scope) != 3:
@@ -55,6 +57,7 @@ class Runtime:
         self.cloud = cloud
         self.clock = clock if clock is not None else SystemClock()
         self.worker = worker if worker is not None else DeterministicWorker()
+        self.analysis = LocalAnalysis(self, analysis_worker) if analysis_worker is not None else None
         self.rng = rng if rng is not None else random.Random()
         self.fault = fault
         self.timing = IsolatedTiming()
@@ -747,7 +750,7 @@ class Runtime:
         deadline = time.monotonic() + self.timing.operator_budget
         with self.db.read() as conn:
             row = conn.execute("SELECT * FROM recovery WHERE recovery_id=? AND resolved IS NULL", (recovery_id,)).fetchone()
-        if row is None:
+        if row is None or (row["scope"] == "node" and row["subject"].startswith("analysis:")):
             return False
 
         outcome = "unverified"
@@ -1072,6 +1075,8 @@ class Runtime:
         for ident, phase in work:
             if phase == "running" or self.claim(ident):
                 self.tick_worker(ident)
+        if self.analysis is not None:
+            self.analysis.work_once()
 
     def _ack_due(self):
         with self.db.read() as conn:
