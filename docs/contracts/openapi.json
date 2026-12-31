@@ -4093,6 +4093,64 @@
         }
       }
     },
+    "/api/v1/edge/media-sync-requests": {
+      "get": {
+        "summary": "List Edge Pending Media Sync Requests",
+        "operationId": "listEdgePendingMediaSyncRequests",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EdgePendingMediaSyncPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/edge/sessions/{session_id}/upload-sessions": {
       "post": {
         "summary": "Create Edge Upload Intent",
@@ -8847,6 +8905,90 @@
           "updated_at"
         ],
         "title": "EdgeNodeRead"
+      },
+      "EdgePendingMediaSyncPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EdgePendingMediaSyncRequest"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "title": "EdgePendingMediaSyncPage"
+      },
+      "EdgePendingMediaSyncRequest": {
+        "properties": {
+          "media_sync_request_id": {
+            "type": "string",
+            "title": "Media Sync Request Id"
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "capture_id": {
+            "type": "string",
+            "title": "Capture Id"
+          },
+          "device_id": {
+            "type": "string",
+            "title": "Device Id"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "coach_review",
+              "analysis_rerun",
+              "export"
+            ],
+            "title": "Purpose"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "upload_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upload Session Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "media_sync_request_id",
+          "session_id",
+          "capture_id",
+          "device_id",
+          "purpose",
+          "created_at",
+          "expires_at",
+          "upload_session_id"
+        ],
+        "title": "EdgePendingMediaSyncRequest"
       },
       "EdgeUploadIntentCreate": {
         "properties": {

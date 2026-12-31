@@ -538,3 +538,211 @@ def test_distinct_keys_concurrently_pin_one_pair(client, app, seeded_account, mi
             else:
                 assert result.json()["detail"]["code"] == "sync_request_mismatch"
                 assert row.asset_id not in result.text and row.upload_session_id not in result.text
+
+
+PENDING = "/api/v1/edge/media-sync-requests"
+
+
+@pytest.fixture
+def pending_scope(client, seeded_account):
+    org, node, token, device, session = scope(
+        client, lambda name: seeded_account(name, domain="example.com")
+    )
+    sync = sync_request(client, org["oh"], org["base"], session["id"], node["id"], device["id"])
+    return org, node, token, device, session, sync
+
+
+def pending(client, token, **params):
+    result = client.get(PENDING, headers={"Authorization": f"Bearer {token}"}, params=params)
+    assert result.status_code == 200, result.text
+    assert result.headers["cache-control"] == "private, no-store"
+    return result.json()
+
+
+def test_pending_edge_upload_lifecycle(client, app, pending_scope):
+    import hashlib
+    from dataclasses import replace
+    from io import BytesIO
+    from subprocess import CompletedProcess
+    from unittest.mock import Mock, patch
+
+    from swimplatform.media_transfer import process_media_job
+    from swimplatform.storage import StorageProvider
+
+    _, _, token, device, session, sync = pending_scope
+    page = pending(client, token)
+    item = {
+        "media_sync_request_id": sync["id"], "session_id": session["id"],
+        "capture_id": sync["capture_id"], "device_id": device["id"], "purpose": sync["purpose"],
+        "created_at": sync["created_at"], "expires_at": sync["expires_at"], "upload_session_id": None,
+    }
+    assert page == {"items": [item], "has_more": False}
+    found = page["items"][0]
+    data = b"synthetic media"
+    created = edge_intent(
+        client, token, found["session_id"], found["device_id"],
+        sync={"id": found["media_sync_request_id"], "capture_id": found["capture_id"]},
+        expected_size_bytes=len(data), expected_sha256=hashlib.sha256(data).hexdigest(),
+    )
+    assert created.status_code == 201, created.text
+    upload_id = created.json()["upload_session"]["id"]
+    item["upload_session_id"] = upload_id
+    assert pending(client, token) == {"items": [item], "has_more": False}
+
+    # 模拟对象存储和 ffprobe，走真实的分片确认、完成作业和履约事务。
+    provider = Mock(spec=StorageProvider, profile="s3", bucket="test-media")
+    provider.list_multipart_uploads.return_value = {"uploads": [], "truncated": False}
+    provider.create_multipart.return_value = "test-upload"
+    provider.list_parts.return_value = {
+        "parts": [{"PartNumber": 1, "ETag": "part-one", "Size": len(data)}], "truncated": False,
+    }
+    app.state.storage_provider = provider
+    app.state.settings = replace(app.state.settings, media_enabled=True)
+    headers = {"Authorization": f"Bearer {token}"}
+    url = f"/api/v1/edge/upload-sessions/{upload_id}"
+    assert client.post(url + "/part-urls", headers=headers, json={"part_numbers": [1]}).status_code == 202
+    assert process_media_job(app.state.sessions, provider, app.state.settings)
+    provider.sign_part.return_value = "https://example.com/part"
+    signed = client.post(url + "/part-urls", headers=headers, json={"part_numbers": [1]})
+    assert signed.status_code == 200, signed.text
+    confirmed = client.put(url + "/parts/1", headers=headers, json={"etag": "part-one", "size_bytes": len(data)})
+    assert confirmed.status_code == 200, confirmed.text
+    complete = client.post(url + "/complete", headers={**headers, "Idempotency-Key": "pending-complete"},
+                           json={"parts": [{"part_number": 1, "etag": "part-one"}]})
+    assert complete.status_code == 202, complete.text
+    assert pending(client, token)["items"] == [item]
+    provider.complete_multipart.return_value = {"version_id": "v1"}
+    provider.head_object.side_effect = [
+        None, {"version_id": "v1", "size": len(data), "metadata": provider.create_multipart.call_args.args[1]},
+        {"version_id": "v1", "size": len(data)},
+    ]
+    provider.open_object.return_value = BytesIO(data)
+    with patch("swimplatform.media_transfer.subprocess.run", side_effect=[
+        CompletedProcess([], 0, b"ffprobe version 6.1.1"),
+        CompletedProcess([], 0, b'{"format":{"format_name":"mp4"}}'),
+    ]):
+        assert process_media_job(app.state.sessions, provider, app.state.settings)
+    with app.state.sessions() as db:
+        assert db.get(UploadSession, upload_id).status == "completed"
+        assert db.get(MediaSyncRequest, sync["id"]).status == "fulfilled"
+    assert pending(client, token) == {"items": [], "has_more": False}
+
+
+def test_pending_node_scope(client, pending_scope):
+    org, node, token, _, _, _ = pending_scope
+    headers = org["oh"]
+    tenants = "/api/v1/tenants"
+    other = client.post(tenants, headers=headers, json={"name": "B", "slug": "team-b"}).json()
+    bases = [org["base"]]
+    for tenant in (org["tenant"], other):
+        sites = f"{tenants}/{tenant['id']}/sites"
+        site = client.post(sites, headers=headers, json={"name": "S2"}).json()
+        bases.append(f"{sites}/{site['id']}")
+    for i, base in enumerate(bases):
+        _, foreign = activate_node(client, headers, base, name="N2", key=f"foreign-node-{i}")
+        assert pending(client, foreign) == {"items": [], "has_more": False}
+    for key, value in (("tenant_id", org["tenant"]["id"]), ("site_id", org["site"]["id"]),
+                       ("edge_node_id", node["id"])):
+        assert client.get(PENDING, headers={"Authorization": f"Bearer {token}"}, params={key: value}).status_code == 422
+
+
+def test_pending_credentials(client, app, pending_scope):
+    from swimplatform.models import EdgeCredential, EdgeNode
+
+    org, node, token, _, _, _ = pending_scope
+
+    def denied(headers):
+        result = client.get(PENDING, headers=headers)
+        assert result.status_code == 401
+        assert result.json()["detail"]["code"] == "edge_unauthorized"
+
+    denied({})
+    denied(org["oh"])
+    denied({"Authorization": "Bearer invalid"})
+    headers = {"Authorization": f"Bearer {token}"}
+    with app.state.sessions() as db:
+        credential = db.scalar(select(EdgeCredential).where(EdgeCredential.edge_node_id == node["id"]))
+        current = db.get(EdgeNode, node["id"])
+        current.status = "disabled"
+        db.commit()
+        denied(headers)
+        current.status = "active"
+        current.credential_generation += 1
+        db.commit()
+        denied(headers)
+        current.credential_generation -= 1
+        credential.revoked_at = credential.issued_at
+        credential.revoked_by_user_id = org["owner"]["id"]
+        db.commit()
+        denied(headers)
+        credential.revoked_at = credential.revoked_by_user_id = None
+        deadline = credential.expires_at
+        db.commit()
+    assert pending(client, token)["items"]
+    freeze(app, deadline.replace(tzinfo=UTC))
+    denied(headers)
+
+
+@pytest.mark.parametrize("state", ["revoked", "cancelled", "disabled", "failed", "aborted", "expired", "deadline"])
+def test_pending_excludes_ineligible(client, app, pending_scope, state):
+    org, _, token, device, session, sync = pending_scope
+    if state == "revoked":
+        url = requests_url(org, session) + f"/{sync['id']}/revoke"
+        assert client.post(url, headers=org["oh"]).status_code == 200
+    elif state in ("cancelled", "disabled"):
+        path = f"/training-sessions/{session['id']}" if state == "cancelled" else f"/devices/{device['id']}"
+        assert client.patch(org["base"] + path, headers=org["oh"], json={"status": state}).status_code == 200
+    else:
+        opened = edge_intent(client, token, session["id"], device["id"], sync=sync)
+        assert opened.status_code == 201
+        with app.state.sessions() as db:
+            upload = db.get(UploadSession, opened.json()["upload_session"]["id"])
+            if state == "deadline":
+                upload.expires_at = upload.created_at + timedelta(minutes=1)
+                freeze(app, upload.expires_at.replace(tzinfo=UTC))
+            else:
+                upload.status, upload.failure_reason = state, "upload_" + state
+            db.commit()
+    assert pending(client, token) == {"items": [], "has_more": False}
+
+
+def test_pending_expiry_is_read_only(client, app, pending_scope):
+    from swimplatform.models import Base
+
+    _, _, token, _, _, sync = pending_scope
+
+    def counts():
+        with app.state.sessions() as db:
+            return {t.name: db.scalar(select(func.count()).select_from(t)) for t in Base.metadata.tables.values()}
+
+    before = counts()
+    assert pending(client, token) == pending(client, token)
+    freeze(app, datetime.fromisoformat(sync["expires_at"]))
+    assert pending(client, token) == {"items": [], "has_more": False}
+    assert counts() == before
+    with app.state.sessions() as db:
+        stored = db.get(MediaSyncRequest, sync["id"])
+        assert stored.status == "requested" and stored.terminal_at is None
+
+
+def test_pending_order_and_limit(client, app, pending_scope):
+    org, node, token, device, session, sync = pending_scope
+    # 同一时间的请求按 ID 升序，较早的一条优先于所有并列项。
+    ids = [str(uuid4()) for _ in range(99)]
+    created = datetime.fromisoformat(sync["created_at"]) + timedelta(seconds=1)
+    with app.state.sessions() as db:
+        for request_id in sorted(ids, reverse=True):
+            db.add(MediaSyncRequest(
+                id=request_id, tenant_id=org["tenant"]["id"], site_id=org["site"]["id"],
+                session_id=session["id"], target_edge_node_id=node["id"], target_device_id=device["id"],
+                requested_by_user_id=org["owner"]["id"], capture_id=str(uuid4()), purpose="export",
+                status="requested", created_at=created, expires_at=created + timedelta(hours=24),
+            ))
+        db.commit()
+    expected = [sync["id"], *sorted(ids)]
+    for params, size in (({}, 50), ({"limit": 1}, 1), ({"limit": 100}, 100)):
+        page = pending(client, token, **params)
+        assert [row["media_sync_request_id"] for row in page["items"]] == expected[:size]
+        assert page["has_more"] is (size < 100)
+    for limit in (0, 101):
+        assert client.get(PENDING, headers={"Authorization": f"Bearer {token}"}, params={"limit": limit}).status_code == 422
