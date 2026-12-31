@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.zhiyong.invalid/analysis-gateway/v1/profiles.schema.json",
+  "title": "AnalysisGateway v1 Profile 与枚举登记表",
+  "type": "object",
+  "properties": {
+    "contract": {
+      "const": "analysis-gateway"
+    },
+    "contract_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "profiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "profile_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$"
+          },
+          "profile_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "parameters_schema": {
+            "type": "object"
+          },
+          "metric_keys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$"
+            },
+            "uniqueItems": true
+          },
+          "provenance_kind": {
+            "enum": [
+              "mock",
+              "engine"
+            ]
+          },
+          "diagnostic_review_threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "engine_build_prefix": {
+            "$ref": "common.schema.json#/$defs/token"
+          }
+        },
+        "required": [
+          "profile_id",
+          "profile_version",
+          "parameters_schema",
+          "metric_keys",
+          "provenance_kind",
+          "diagnostic_review_threshold"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "profile_id": {
+                  "pattern": "^mock\\."
+                }
+              },
+              "required": [
+                "profile_id"
+              ]
+            },
+            "then": {
+              "properties": {
+                "provenance_kind": {
+                  "const": "mock"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "provenance_kind": {
+                  "const": "mock"
+                }
+              },
+              "required": [
+                "provenance_kind"
+              ]
+            },
+            "then": {
+              "required": [
+                "engine_build_prefix"
+              ]
+            }
+          }
+        ]
+      },
+      "minItems": 1
+    },
+    "error_codes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "source_kinds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "media_ref_kinds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "extensions": {
+      "$ref": "common.schema.json#/$defs/extensions"
+    }
+  },
+  "required": [
+    "contract",
+    "contract_version",
+    "profiles",
+    "error_codes",
+    "source_kinds",
+    "media_ref_kinds"
+  ],
+  "additionalProperties": false
+}

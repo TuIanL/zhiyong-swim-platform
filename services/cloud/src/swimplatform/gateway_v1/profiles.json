@@ -1,0 +1,90 @@
+{
+  "contract": "analysis-gateway",
+  "contract_version": 1,
+  "profiles": [
+    {
+      "profile_id": "mock.synthetic",
+      "profile_version": 1,
+      "parameters_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "metric_keys": [
+        "mock.frames_analyzed",
+        "mock.signal_quality",
+        "mock.sync_offset"
+      ],
+      "provenance_kind": "mock",
+      "diagnostic_review_threshold": 0.75,
+      "engine_build_prefix": "mock-"
+    },
+    {
+      "profile_id": "freestyle.basic",
+      "profile_version": 1,
+      "parameters_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "stroke": {
+            "const": "freestyle"
+          },
+          "view": {
+            "const": "side"
+          }
+        },
+        "required": [
+          "stroke",
+          "view"
+        ],
+        "additionalProperties": false
+      },
+      "metric_keys": [
+        "freestyle.cycle_rate",
+        "freestyle.left_elbow_mean",
+        "freestyle.right_elbow_mean",
+        "freestyle.left_knee_mean",
+        "freestyle.right_knee_mean",
+        "freestyle.speed",
+        "freestyle.stroke_length"
+      ],
+      "provenance_kind": "engine",
+      "diagnostic_review_threshold": 0.8,
+      "engine_build_prefix": "freestyle-"
+    }
+  ],
+  "error_codes": [
+    "validation_failed",
+    "unsupported_contract_version",
+    "unknown_source_kind",
+    "unknown_profile",
+    "input_not_found",
+    "input_unavailable",
+    "idempotency_conflict",
+    "invalid_state_transition",
+    "result_not_available",
+    "quality_gate_blocked",
+    "engine_error",
+    "timeout",
+    "cancelled",
+    "edge_unauthorized",
+    "executor_mismatch",
+    "stale_run",
+    "input_revision_mismatch",
+    "profile_mismatch",
+    "result_conflict",
+    "mock_result_rejected",
+    "source_not_ingestible"
+  ],
+  "source_kinds": [
+    "venue_capture",
+    "personal_upload"
+  ],
+  "media_ref_kinds": [
+    "cloud_video_asset",
+    "edge_local_file",
+    "personal_upload_file"
+  ]
+}

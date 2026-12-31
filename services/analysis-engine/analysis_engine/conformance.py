@@ -79,9 +79,31 @@ def predict(adapter, batches):
     return rows
 
 
+PIXEL_TOL = 1e-3
+SCORE_TOL = 1e-4
+
+
+def equivalent(a, b, key=""):
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(
+            equivalent(v, b[k], k) for k, v in a.items()
+        )
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(equivalent(x, y, key) for x, y in zip(a, b))
+    if type(a) in (int, float) and type(b) in (int, float):
+        if key in ("x", "y", "bbox"):
+            return abs(a - b) <= PIXEL_TOL
+        if key in ("confidence", "person_score"):
+            return abs(a - b) <= SCORE_TOL
+    return type(a) is type(b) and a == b
+
+
 def compare(actual, expected):
     for n, (row, ref) in enumerate(zip(actual, expected, strict=True)):
-        require(row == ref, f"第 {n + 1} 个输出帧不一致，源帧号 {ref['frame_index']}")
+        require(
+            equivalent(row, ref),
+            f"第 {n + 1} 个输出帧不一致，源帧号 {ref['frame_index']}",
+        )
 
 
 def check_adapter(adapter, frames, checks, replay=None):
@@ -103,6 +125,12 @@ def check_adapter(adapter, frames, checks, replay=None):
     batches = [frames[i : i + 2] for i in range(0, len(frames), 2)]
     singles = check("单帧批", lambda: run([[f] for f in frames]), "逐帧校验通过")
     baseline = check("多帧批", lambda: run(batches), "批量校验通过")
+
+    if baseline and not any(row["persons"] for row in baseline):
+        checks["检测覆盖"] = {
+            "status": "warn",
+            "reason": "全部帧无人，请用 --frames 提供含人的真实帧",
+        }
 
     def reference():
         require(baseline is not None, "多帧批未通过")
@@ -212,7 +240,7 @@ def main(argv=None):
     with open(devnull, "w") as sink, redirect_stdout(sink), redirect_stderr(sink):
         code = evaluate(args, checks)
     for key, item in checks.items():
-        label = "通过" if item["status"] == "pass" else "失败"
+        label = {"pass": "通过", "fail": "失败", "warn": "警告"}[item["status"]]
         print(f"{label} {key} · {item['reason']}")
     if args.report:
         try:

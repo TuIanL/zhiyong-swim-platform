@@ -23,6 +23,14 @@ Venue Capture 与 Personal Upload 经各自的来源适配器提交同一种分�
 - 媒体按引用 ID、SHA-256、类型与媒体元数据交付。单媒体用 `single_media`；多段媒体用 `unaligned`、`declared` 或 `verified`。后两者需要每段的 `role`、非空 `view_label` 与快照的 `alignment_evidence_ref`。多视频本身无同步保证；`unaligned` 只能按单路分析，依赖跨媒体同步的指标标为 `blocked`。
 - `subject_refs` 为可选的不透明对象引用。 `MOCK(AG-M09)`
 
+快照中每项媒体的 `media.width`、`media.height` 是应用显示矩阵（rotation 元数据）后的显示宽高。无旋转时等于编码宽高，旋转 ±90° 时宽高互换。本段补充 v1 原先未定义的口径，JSON Schema 和样例不变。Mike 已于评审中认可，Edge 侧实现与兼容待 ES-05 / 1.4b 确认。快照与显示尺寸不一致时，即使恰好宽高对调，引擎也在推理前返回 `validation_failed`，不报 `engine_error`，不猜测或自动纠正。若需过渡期兼容，由 Mike 决定后另开任务。
+
+Edge 可用以下命令探测首路视频。不同 FFmpeg 版本的旋转信息位置可能不同，优先读 `side_data_list[].rotation`，再查 `tags.rotate`，均缺省时按 0° 处理。旋转 ±90° 或 ±270° 时交换流的 width 和 height，0° 或 180° 时保持原值。
+
+```sh
+ffprobe -v error -select_streams v:0 -show_entries stream=width,height:stream_side_data=rotation:stream_tags=rotate -of json "$VIDEO"
+```
+
 提交引用 [Profile 登记表](analysis-gateway/v1/profiles.json) 的 `(profile_id, profile_version)`，由登记项决定 Pipeline 选择、`parameters_schema`、指标键、来源及诊断复核阈值。结构校验后须查登记表，未知 Profile 返回 `unknown_profile`，参数不符返回 `validation_failed`。v1 登记合成测试 Profile `mock.synthetic@1`，参数对象为空，只允许登记的 `mock.*` 指标键及 `mock` 来源。 `MOCK(AG-M01)`
 
 ## 任务、运行与事件
@@ -38,6 +46,8 @@ accepted ──> queued ──> running ──> succeeded
 `accepted` 或 `queued` 的 `latest_run` 缺省或为 `null`。`succeeded` 必须带 `latest_run` 对象，且其状态为 `succeeded`。`failed` 仅在任何运行开始前失败时可省略 `latest_run` 或设为 `null`，例如任务因输入未就绪而被拒。开始运行后失败须返回状态为 `failed` 的最近运行。取消任务携带最近运行对象时，其状态须为 `cancelled`。
 
 `state_changed` 的 `state` 记录任务状态，`progress` 记录阶段和 0–1 进度。每任务的 `sequence` 连续递增，重放同序号的内容一致。消费者发现缺口须重新拉取，等待缺失事件后才推进本地状态。
+
+Q6 恢复约定待 Mike 确认（1.4b）。已有通过复验的成功结果时，取消请求不会覆盖它，进程退出码为 0，Edge 恢复时应先校验并导入该成功结果。
 
 ### 重试与运行关联
 
@@ -55,7 +65,7 @@ accepted ──> queued ──> running ──> succeeded
 | `metrics` | `metric_key` 由 Profile 登记，使用命名空间。 `available` 必须带 `value`。 `unavailable` 或 `blocked` 必须带 `reason_code`，禁止带值。 `unit` 采用下述 UCUM 风格写法 |
 | `diagnostics` | 分开记录 `severity`、`confidence`、规则版本和 `review_state`。低于 Profile 阈值的诊断须以 `needs_review` 保留 |
 | `evidence` | 使用媒体 ID、帧时间、时间范围或带 SHA-256 的产物 ID。时间范围使用毫秒；结束时间不得早于开始时间 |
-| `report_data_ref` | 可选，含产物 ID、SHA-256 和报告 Schema 版本。报告内容结构、渲染与发布规则待后续定义。 `MOCK(AG-M08)` |
+| `report_data_ref` | 可选，含产物 ID、SHA-256 和报告 Schema 版本。自由泳正文见下文。渲染与发布由 Web 承接。 `MOCK(AG-M08)` |
 
 ### 指标单位
 
@@ -139,7 +149,7 @@ AG-M05 负责 HTTP 绑定、Cloud 持久化与授权实现，并以鉴权矩阵�
 
 DTO 仅传可授权的资源引用与必要元数据，禁止本地路径、URL、对象键、凭据、姓名、人脸图像、原始帧和其他个人信息。这一限制同样适用于错误消息、扩展和 Profile 参数。Schema 对指标字符串值、错误消息及任意深度的扩展对象键名与字符串值应用同一文本规则，拒绝含 `://` 的文本及常见的本地绝对路径，包括嵌在文本中的 POSIX 路径、Windows 盘符路径和 UNC 路径。提供者仍须校验授权与脱敏。鉴权由传输层身份决定。
 
-Cloud 持有分析任务分派和结果接纳、发布版本与读权限的权威，执行方持有运行事实。任务下发及结果上行待后续同步协议版本，沿用 M4 v1 事件白名单。结果接纳服务身份遵循[结果接纳规格](../../openspec/specs/analysis-result-ingest/spec.md)。HTTP 绑定、持久化及路由由 Cloud 实施 Change 定义。 `MOCK(AG-M05)` `MOCK(AG-M06)` [云边同步 v1 权威表](../architecture/cloud-edge-sync-v1.md#authority)
+Cloud 持有分析任务分派和结果接纳、发布版本与读权限的权威，执行方持有运行事实。任务下发及结果上行使用独立 Edge HTTP 绑定，M4 v1 事件白名单保持不变。结果接纳服务身份遵循[结果接纳规格](../../openspec/specs/analysis-result-ingest/spec.md)。HTTP 绑定、持久化及路由由 Cloud 实施 Change 定义。 `MOCK(AG-M05)` `MOCK(AG-M06)` [云边同步 v1 权威表](../architecture/cloud-edge-sync-v1.md#authority)
 
 | 消费者 | 契约接入点 |
 | --- | --- |
@@ -162,11 +172,133 @@ Cloud 持有分析任务分派和结果接纳、发布版本与读权限的权�
 
 | 指标键 | 单位 | 口径 |
 | --- | --- | --- |
-| freestyle.cycle_rate | {cycle}.min-1 | 同侧腕相对肩纵向峰，60000 除以周期间隔毫秒中位数 |
-| freestyle.left_elbow_mean、freestyle.right_elbow_mean | deg | 肩肘腕二维内角全程有效帧均值 |
-| freestyle.left_knee_mean、freestyle.right_knee_mean | deg | 髋膝踝二维内角全程有效帧均值 |
+| freestyle.cycle_rate | {cycle}.min-1 | 双腕相对肩的高度差拟合所得完整周期频率，取各窗中位数 |
+| freestyle.left_elbow_mean、freestyle.right_elbow_mean | deg | 肩肘腕二维内角有效帧均值，往返时仅取对应侧为近侧的帧 |
+| freestyle.left_knee_mean、freestyle.right_knee_mean | deg | 髋膝踝二维内角有效帧均值，往返时仅取对应侧为近侧的帧 |
 | freestyle.speed、freestyle.stroke_length | m.s-1、m | 免标定 unavailable，原因 uncalibrated，不带值 |
 
-七个键各出现一次。near-valid-v1 取有效点比例较高一侧为近侧，持平待复核。远侧角度可选，无法计算时保留键、单位及 unavailable 原因，不单独触发 degraded。Edge 提交单路拼接侧视视频，single_media，role 可为 stitched_side。
+七个键各出现一次。按 direction-v1 确定近侧及核心指标，详见下文。无法计算时保留键、单位及 unavailable 原因。Edge 提交单路拼接侧视视频，single_media，role 可为 stitched_side。
 
 MOCK(AG-M12) examples 中带 freestyle 的文件均为结构测试数据，engine 用于校验正式来源约束，禁止提交或发布。不代表真实报告已生成。
+
+## Edge HTTP 绑定与媒体描述
+
+分析使用独立 HTTP 接口，认证为 `Authorization: Bearer <EdgeCredential>`，不扩展 `/api/v1/edge/sync` 的 v1 白名单。登记操作为 `registerEdgeCaptureMediaDescriptor`，请求和响应见 [OpenAPI](openapi.json)。
+
+`PUT /api/v1/edge/analysis/captures/{capture_id}/media-descriptor` 在 Cloud 正常接纳采集后调用。Edge 从实际交给引擎的同一不可变文件取得属性。宽高按旋转后的显示尺寸填写，帧率为分数。下例仅说明字段形状。
+
+```json
+{
+  "session_id": "11111111-1111-4111-8111-111111111111",
+  "device_id": "22222222-2222-4222-8222-222222222222",
+  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "size_bytes": 123456,
+  "container": "mp4",
+  "video_codec": "h264",
+  "duration_ms": 1000,
+  "frame_rate": {"num": 30, "den": 1},
+  "width": 1920,
+  "height": 1080
+}
+```
+
+仅接受上述字段。两个 ID 仅用于核对已接纳事实，八项文件属性沿用 [输入快照](analysis-gateway/v1/input-snapshot.schema.json) 中的 media 约束。首次登记返回 201，同内容重放返回 200。响应为原登记字段加同层 `capture_id`。同一机构、场馆、节点、会话及采集下的异内容重放返回 409 `idempotency_conflict`，保留原登记。采集未接纳、仅有冲突收据、归属不符或超出凭据范围均返回 404 `not_found`。
+
+### 传输错误
+
+先验证凭据，再读取请求体。匿名、User 会话或无效节点凭据返回 401 `edge_unauthorized`。按实际流入字节计数，包含空白，结果提交上限为 1 MiB，其余分析请求为 64 KiB。超限、非法 JSON 和字段校验失败均返回 422，例如
+
+```json
+{"detail":{"code":"validation_failed","message":"分析请求不符合契约","retryable":false}}
+```
+
+`detail.code` 是稳定机器码，`message` 供人阅读，禁止回显原始请求、凭据、路径或个人信息。`retryable` 必填，false 表示不能原样自动重试，true 表示待临时条件消除后可重试。网络故障和明确可重试的 5xx 使用原幂等键退避重试。4xx 先修正请求、身份或前置条件。未知码按失败处理。可选 `detail.details.extensions` 只提供补充信息，忽略未知扩展不影响核心语义。
+
+### 结果摘要字节
+
+只对完整 AnalysisResult 按 RFC 8785 JCS 生成 UTF-8 字节并计算 SHA-256，输出小写十六进制。外层提交信封不参与计算。规范化字节只用于计算摘要，请求体须提交原 JSON，因为较大浮点数（如 1e20）规范化后成为越界整数，会被严格解析拒绝。拒绝重复键、孤立 surrogate、NaN、Infinity、溢出到无穷的浮点数及超出 ±(2^53−1) 的整数。浮点使用 binary64 最短往返格式，遵循 ECMAScript 指数阈值，负零输出 0。对象键按 UTF-16 码元排序，数组保持顺序，字符串不做 NFC 归一化。摘要不符返回 422 `validation_failed`。
+
+[跨端测试向量](analysis-gateway/v1/jcs-vectors.json) 的 valid 逐项给出原文 raw、规范化字节 utf8_hex 与 sha256，reject 中的每个原文均应被拒绝。[Tr-Div 已核对参考向量](https://github.com/TuIanL/zhiyong-swim-platform/pull/28#issuecomment-8040345940)。AG-M05 保持 open，待 Edge Runtime 实际摘要生成路径接入后复验。
+
+### HTTP 操作与重试
+
+媒体登记的 SHA-256 归一为小写，整数值（包括帧率分子分母）归一为整数后再比较、保存和返回。容器与编码名禁止尾换行。所有分析接口在数据库连接池耗尽时返回 429，响应头 `Retry-After: 1`，正文 `{"detail":{"code":"rate_limited","message":"请稍后重试","retryable":true}}`。等待至少一秒后按原键重试。锁超时和死锁不按限流处理。
+
+User 使用登录凭据。以下路径以 `/api/v1/tenants/{tenant_id}/sites/{site_id}` 为前缀。没有 S-read 返回 404，只有 S-read 返回 403。成功均返回 200，响应包含封闭的 `task` 和同层 `session_id`、`capture_id`、可空的 `cancel_requested_at`。
+
+- POST `/training-sessions/{session_id}/analysis-tasks` 要求 Idempotency-Key，必填 capture_id，可传 rerun_of_task_id、analysis_profile、parameters。默认为 freestyle.basic@1 和 `{"stroke":"freestyle","view":"side"}`。只引用单条已接纳的拼接成品，复用未变化的快照。媒体描述尚未登记时返回 422 input_unavailable，待登记后原键重试。
+- POST `/analysis-tasks/{analysis_task_id}/cancel` 可传脱敏 reason。记录请求后等待节点停止确认，终态保持不变。
+
+下列 Edge 接口以 `/api/v1/edge/analysis` 为前缀。任务越域返回 404，同域错节点返回 403 executor_mismatch。成功均返回 200。
+
+| 方法与路径 | 内容 |
+| --- | --- |
+| GET /assignments | 无认领副作用。limit 默认 50，范围 1–100。assignments 返回待执行任务及 snapshot、analysis_profile、parameters，cancellations 返回待停止任务。两组分别限量 |
+| POST /tasks/{analysis_task_id}/events | Idempotency-Key 必填。传 type、analysis_run_id、attempt。run_started 加 version_manifest，progress 加 progress，run_finished 加 state，failed 还须传 error。响应在任务包裹外层增加 event |
+| POST /tasks/{analysis_task_id}/cancel-ack | 空对象，确认未启动的待取消任务。返回任务包裹和 event |
+| POST /tasks/{analysis_task_id}/failures | 未启动时传 error，code 仅允许 input_unavailable。返回任务包裹和 event |
+| POST /tasks/{analysis_task_id}/result | 运行中提交完整 AnalysisResultSubmission，返回 AnalysisResultReceipt。相同绑定与摘要重放返回原收据。report_data_ref 随结果原样保存 |
+
+每任务仅允许 `attempt=1`。仅当 `run_started` 返回 409 `invalid_state_transition` 时，Cloud 才在 `detail.details.extensions["zhiyong.transition_reason"]` 给出原因。在任务锁内按下表从上到下判断，只返回首个命中项。被拒绝的启动不占用幂等键，原键重发按当时的任务状态重新判断。
+
+| 原因 | 条件 | Edge 处置 |
+| --- | --- | --- |
+| `failed` | 任务已失败，包括启动前失败和运行后失败 | 停止本地执行，移出重试队列，保留本地证据。再次分析需用户新建任务 |
+| `cancelled` | 任务已取消 | 停止本地执行，移出重试队列，保留本地证据，无需再确认取消 |
+| `cancel_pending` | 任务为 `queued` 且已有取消请求 | 停止本地执行后发 `cancel-ack` |
+| `attempt_not_allowed` | 未命中以上条件且 `attempt` 不为 1 | 不重试，不发 `cancel-ack`，挂起并报警 |
+
+收到此类 409 但原因缺失或无法识别时，Edge 应停止本地执行，发一次 `cancel-ack`。200 表示已取消。409 表示没有可由它确认的取消，应移出启动重试队列并挂起核实。若待取消时 Cloud 已先接纳 `failures`，则按失败处理。
+
+`cancellations` 有数量上限，未列出某任务不代表没有取消请求。`run_started` 返回 200 时，即使返回的是原事件，也必须检查当前 `task.state` 和外层 `cancel_requested_at`。若为 `running` 且已有取消请求，停止本地执行后发 `run_finished(cancelled)`，不发 `cancel-ack`。若为 `cancelled` 或 `succeeded`，停止本地执行并移出重试队列。成功由结果接纳事务写入，单独上报 `succeeded` 仅可重放已接纳结束事件。
+
+输入和运行绑定错误按 input_id、input_revision、Profile、analysis_run_id、attempt、version_manifest 顺序核对。输入错误返回 409 input_revision_mismatch，运行错误返回 409 stale_run，`detail.details.extensions["zhiyong.binding_mismatch"]` 仅含首个不符字段名。Profile 单独返回 409 profile_mismatch。已接纳运行重放前校验绑定，未接纳运行先判断任务终态再判断运行是否过期。
+
+## 自由泳报告数据 v1
+
+[报告正文](analysis-gateway/v1/report-data.schema.json) 为封闭的独立文档。freestyle.basic@1 成功时先将正文写为 UTF-8 JSON，再按文件字节计算 SHA-256，最后向结果添加 report_data_ref。正文不反向引用结果摘要。
+
+| 字段 | 校验约定 |
+| --- | --- |
+| contract、contract_version、report_schema_version | analysis-gateway、整数 1、字符串 1，报告版本与清单和引用相同 |
+| analysis_task_id、analysis_run_id、attempt、input、analysis_profile、version_manifest | 与分派、运行和结果对应，保留模型摘要和版本 |
+| annotation_ref、model_notice | 原始预标注的 artifact_id 和 sha256，临时基线模型（AG-M11）须明确展示 |
+| quality_gate、metrics、diagnostics、evidence | 与结果同值。证据按媒体 ID 和毫秒区间定位，引用闭合，指标值仅允许数值 |
+| confirmation_state、review_state、publication_state | 初始只允许 pending_confirmation、pending_review、unpublished |
+
+先人工确认预标注，再由教练独立复核和授权发布。更正影响指标的点须新建输入修订和任务。报告不含媒体路径、URL、凭据、原帧或身份数据。MOCK(AG-M12) 合成报告仅验证结构，mock 来源禁止作为正式 Profile 结果上行。
+
+### 目标关联（torso-v3）
+
+只使用未缺失、在画内且置信度至少 0.3 的点。肩、髋分别取左右有效点的均值，任一中心缺失或两中心间距为零时排除该候选。两中心间距为躯干长，连线中点为候选中心。总分为 `0.35 × 肩髋有效比例 + 0.35 × 躯干方向分 + 0.15 × 相对长度分 + 0.15 × 连续性分`。
+
+- 肩髋有效比例按四个点计算。方向分为 `max(0, 1 − 躯干与水平线的夹角（0°–90°） / 90°)`。相对长度分为本帧候选躯干长除以本帧最长躯干长。
+- 相对位移为中心相对前一选中帧的移动距离除以前一躯干长。连续性分为 `max(0, 1 − 相对位移 / 1.2)`，无前一选中帧时为 1。时间缺口超过采样步长的 2.5 倍时切段。
+- 按总分降序排列，同分时优先较小的 `person_index`。仅当前两名分差不超过 0.12 时合并重复候选。剔除中心到第一名中心的距离严格小于第一名躯干长 0.3 倍的其他候选，再检查分差。只保留第一名的关键点，不平均、不拼接。`trajectory` 保留原候选、各分项、总分与选择原因，`merged_person_indices` 记录被剔除的 `person_index`。
+- 若剩余前两名分差仍不超过 0.12，记为 `ambiguous`。否则若第一名相对位移大于 1.2，记为 `jump`。两种情况及无候选帧均不选目标并切段。关联不依赖 bbox、person_score 或 track_id，原始坐标不平滑。
+
+### 近侧、角度与门禁（direction-v1）
+
+俯卧自由泳的拼接侧视画面不得水平镜像。每个选中帧按肩中点相对髋中点的水平位置投票，偏左为朝左，偏右为朝右，横坐标相同不投票。肘用肩肘腕、膝用髋膝踝计算二维内角，剔除缺点和零向量，记录零向量计数。
+
+| 判定 | `statistics.near` | 角度均值取帧 | 核心指标 |
+| --- | --- | --- | --- |
+| 两方向各至少 20 帧且各占全部选中帧至少 20% | `both` | 左肘膝只取朝左帧，右肘膝只取朝右帧 | 两侧肘膝和频率 |
+| 未达往返条件且有多数方向 | 朝左为 `left`，朝右为 `right` | 两侧各取全程有效帧，少数反向帧不改变近侧 | 近侧肘膝和频率 |
+| 无选中帧或未达往返条件且票数相同 | `null`，触发 `freestyle.side_uncertain` | 两侧各取全程有效帧 | 两侧肘膝和频率 |
+
+核心指标全部可用为 `passed`，部分可用为 `degraded`，全部不可用为 `blocked`。单方向的远侧角度缺失不单独降级。
+
+`freestyle.visibility` 在有效比例低于 0.80 时触发。每侧以肩肘腕髋膝踝有效点数除以对应帧数的六倍。单方向按全程采样帧计算近侧比例，近侧不确定时取全程左右两侧比例的较小值。往返时分别计算朝左帧的左侧比例和朝右帧的右侧比例，取较小值。
+
+往返时生成 `freestyle.direction_changed`，严重度为 `minor`，复核状态为 `needs_review`。置信度为较少方向的帧数除以选中帧数。诊断关联四个角度指标，证据分别引用两个方向的连续时段。
+
+### 完整划水周期频率（wrist-v3）
+
+1. 对选中帧计算 `dy = (左腕 y − 左肩 y) / 躯干长 − (右腕 y − 右肩 y) / 躯干长`。任一腕、肩缺失或躯干长无效时跳过。使用实际 `t_ms`，可用缺口两侧的有效帧，不在缺口内插值。引擎不能确认缺口两侧是同一人，画面中先后出现不同泳者时需人工复核。
+2. 从首个有效点起开 8 秒左闭右开窗，步长 4 秒。总跨度不超过 8 秒时只开一窗。每窗至少 20 个有效帧，首尾观测跨度至少达到 `0.6 × min(8 秒, 总有效时间跨度)`。
+3. 每窗以常数、正弦和余弦项做最小二乘单频拟合。按 0.5 次/分步长搜索 15–75 次/分。每个频率的合并解释方差为各窗解释平方和之和除以各窗离均差平方和之和，取最大者为主峰。
+4. 仅当总有效帧数 N 至少 40、有合格窗且总离均差平方和大于零时才可采用。主峰不得在搜索边界，解释方差须至少为 `max(0.3, 20/N)`，且至少为最强远端次峰的两倍。远端指与主峰频差严格大于 `max(0.1 Hz, 主峰频率 × 15%)`。
+5. 通过后在主峰频率的 `[80%, 120%)` 范围内按 0.25 次/分逐窗细搜。频率取各窗的中位数，泳者明显减速或加速时，会与全程平均频率（总周期数除以总时间）有差别。条件不足时返回 `unavailable` 和 `insufficient_cycles`，不做单腕兜底。
+
+`freestyle.cycle_support` 的置信度为限制在 [0, 1] 内的主峰解释方差，无法估计时为 0。低于 0.80 时生成诊断并标记 `needs_review`。置信度只用于复核分流。角度证据引用参与计算的连续段，节奏证据逐窗引用实际首尾有效观测的毫秒时间。节奏无值时回退到选中段，无选中段时引用完整采样范围。可附一条 JSON 派生产物证据，其 artifact_id 与 SHA-256 必须能在运行目录校验。证据 ID 唯一且所有引用闭合。

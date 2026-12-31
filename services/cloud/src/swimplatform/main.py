@@ -6,6 +6,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .api import router
+from .athletes import router as athletes_router
+from .participation import router as participation_router
+from .analysis_contract import bind_openapi
+from .analysis_tasks import router as analysis_router, users
 from .config import Settings
 from .database import database
 from .edge_registry import router as edge_registry_router
@@ -45,10 +49,14 @@ def create_app(settings: Settings | None = None):
     app.state.clock = lambda: datetime.now(UTC)
     app.state.storage_provider = storage_provider
     app.include_router(router)
+    app.include_router(athletes_router)
+    app.include_router(participation_router)
     app.include_router(edge_registry_router)
     app.include_router(media_router)
     app.include_router(task_control_router)
     app.include_router(sync_inbox_router)
+    app.include_router(analysis_router)
+    app.include_router(users)
     app.include_router(media_transfer_router)
 
     @app.get("/health")
@@ -65,4 +73,5 @@ def create_app(settings: Settings | None = None):
             return JSONResponse(status_code=503, content={"status": "not_ready"})
         return {"status": "ready"}
 
+    bind_openapi(app)
     return app

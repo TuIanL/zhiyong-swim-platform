@@ -8,7 +8,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -30,11 +30,12 @@ from .media_access import (
     _encode,
 )
 from .media_sync import (
-    REQUEST_TTL, capture_open_uploads, expire_request, locked_sync_request, request_read,
+    OPEN_UPLOAD_STATUSES, REQUEST_TTL, capture_open_uploads, expire_request, locked_sync_request, request_read,
     reuse_ready_asset, target_device, transfer_binding_error,
 )
 from .models import (
     AssetReadGrant,
+    Device,
     MediaSyncRequest,
     IdempotencyRecord,
     MediaObject,
@@ -51,6 +52,8 @@ from .models import (
 )
 from .schemas import (
     AssetRead,
+    EdgePendingMediaSyncPage,
+    EdgePendingMediaSyncRequest,
     EdgeUploadIntentCreate,
     GrantPut,
     MediaSyncRequestCreate,
@@ -901,6 +904,51 @@ def revoke_media_sync_request(
 
 
 # ---- Edge 上传意图 -------------------------------------------------------
+
+
+@router.get("/edge/media-sync-requests", response_model=EdgePendingMediaSyncPage,
+            operation_id="listEdgePendingMediaSyncRequests")
+def list_edge_pending_media_sync_requests(
+    request: Request, response: Response, db: DB,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+):
+    now = server_now(request)
+    node, _ = get_edge_identity_unlocked(db, authorization, now)
+    if set(request.query_params) - {"limit"}:
+        fail(422, "validation_error", "仅支持 limit 参数")
+
+    # 复合外键限定每个关联的归属。只观察当前状态，不锁定、认领或物化过期。
+    sync = MediaSyncRequest
+    rows = db.scalars(
+        select(sync)
+        .join(TrainingSession, TrainingSession.id == sync.session_id)
+        .join(Device, Device.id == sync.target_device_id)
+        .outerjoin(UploadSession, UploadSession.id == sync.upload_session_id)
+        .where(
+            sync.tenant_id == node.tenant_id, sync.site_id == node.site_id,
+            sync.target_edge_node_id == node.id, sync.status == "requested", sync.expires_at > now,
+            or_(
+                and_(sync.upload_session_id.is_(None), TrainingSession.status != "cancelled",
+                     Device.status == "active"),
+                and_(UploadSession.status.in_(OPEN_UPLOAD_STATUSES), UploadSession.expires_at > now),
+            ),
+        )
+        .order_by(sync.created_at, sync.id)
+        .limit(limit + 1)
+    ).all()
+    response.headers["Cache-Control"] = "private, no-store"
+    return EdgePendingMediaSyncPage(
+        items=[
+            EdgePendingMediaSyncRequest(
+                media_sync_request_id=row.id, session_id=row.session_id, capture_id=row.capture_id,
+                device_id=row.target_device_id, purpose=row.purpose, created_at=as_utc(row.created_at),
+                expires_at=as_utc(row.expires_at), upload_session_id=row.upload_session_id,
+            )
+            for row in rows[:limit]
+        ],
+        has_more=len(rows) > limit,
+    )
 
 
 @router.post("/edge/sessions/{session_id}/upload-sessions", response_model=UploadIntentRead, status_code=201)

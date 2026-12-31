@@ -263,12 +263,12 @@ def seeded_account(request):
     注册与登录作为独立 operation 在矩阵中单独验证，这里只构造合法身份。
     """
 
-    def create(name, *, application=None):
+    def create(name, *, application=None, domain="example.test"):
         target_app = application or request.getfixturevalue("app")
         token = secrets.token_urlsafe(32)
         with target_app.state.sessions() as db:
             user = User(
-                email=f"{name}@example.test",
+                email=f"{name}@{domain}",
                 display_name=name,
                 password_hash=SEEDED_PASSWORD_HASH,
             )

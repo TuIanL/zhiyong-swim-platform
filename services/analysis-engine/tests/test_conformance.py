@@ -220,3 +220,33 @@ def test_report_cannot_replace_input(args):
     args[-1] = args[3]
     assert main(args) == 2
     assert Path(args[3]).read_bytes() == b"abc"
+
+
+def test_tolerance():
+    from analysis_engine.conformance import equivalent
+
+    for key, limit in zip(
+        ["x", "y", "confidence", "person_score"], [0.001, 0.001, 0.0001, 0.0001]
+    ):
+        assert equivalent({key: 0}, {key: 1e-6})
+        assert not equivalent({key: 0}, {key: limit * 2})
+    assert not equivalent({"missing": True}, {"missing": False})
+    assert not equivalent({"bbox": None}, {"bbox": [0, 0, 1, 1]})
+
+
+def test_empty_warning(args, tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        Compliant,
+        "infer",
+        lambda self, frames: [
+            {
+                "frame_index": f["frame_index"],
+                "t_ms": f["t_ms"],
+                "persons": [],
+                "keypoint_schema": "COCO-17",
+            }
+            for f in frames
+        ],
+    )
+    assert main(args) == 0
+    assert report(tmp_path)["checks"]["检测覆盖"]["status"] == "warn"
