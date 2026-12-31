@@ -287,6 +287,7 @@ FAILURE_REASONS = (
 
 
 class TrainingSession(Base):
+    roster_version: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     __tablename__ = "training_sessions"
     __table_args__ = (
         UniqueConstraint("tenant_id", "site_id", "id", name="uq_training_sessions_scope_id"),
@@ -1059,6 +1060,7 @@ class SyncInbox(Base):
         ),
         ForeignKeyConstraint(["tenant_id", "site_id", "edge_node_id", "device_id"],
                              ["devices.tenant_id", "devices.site_id", "devices.edge_node_id", "devices.id"]),
+        Index("uq_inbox_ownership_source", "tenant_id", "site_id", "session_id", "capture_id", "event_id", unique=True),
         UniqueConstraint("assignment_id", "sequence", name="uq_inbox_position"),
         UniqueConstraint("assignment_id", "capture_id", name="uq_inbox_capture"),
         Index("uq_inbox_once", "assignment_id", "kind", unique=True,
@@ -1109,3 +1111,110 @@ class AnalysisMediaDescriptor(Base):
     session_id: Mapped[str] = mapped_column(String(36))
     capture_id: Mapped[str] = mapped_column(String(36))
     descriptor: Mapped[dict] = mapped_column(JSON)
+
+
+class AthleteProfile(Base):
+    __tablename__ = "athlete_profiles"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "athlete_id", name="uq_athlete_scope"),
+        Index("uq_athlete_account", "tenant_id", "user_id", unique=True,
+              sqlite_where=text("user_id IS NOT NULL"), postgresql_where=text("user_id IS NOT NULL")),
+    )
+    athlete_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"))
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    active: Mapped[bool] = mapped_column(default=True)
+    display_name: Mapped[str] = mapped_column(String(100))
+    gender: Mapped[str | None] = mapped_column(String(6))
+    birth_year: Mapped[int | None]
+    level: Mapped[str | None] = mapped_column(String(50))
+    note: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+def _athlete_fk(column="athlete_id"):
+    return ForeignKeyConstraint(["tenant_id", column], ["athlete_profiles.tenant_id", "athlete_profiles.athlete_id"])
+
+
+class AthleteBindingHistory(Base):
+    __tablename__ = "athlete_binding_history"
+    __table_args__ = (_athlete_fk(),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    tenant_id: Mapped[str] = mapped_column(String(36))
+    athlete_id: Mapped[str] = mapped_column(String(36))
+    old_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    new_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class CoachAthleteRelation(Base):
+    __tablename__ = "coach_athlete_relations"
+    __table_args__ = (
+        _athlete_fk(),
+        Index("uq_current_coach_athlete", "tenant_id", "coach_user_id", "athlete_id", unique=True,
+              sqlite_where=text("ended_at IS NULL"), postgresql_where=text("ended_at IS NULL")),
+        CheckConstraint("(ended_at IS NULL) = (ended_by IS NULL)"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    tenant_id: Mapped[str] = mapped_column(String(36))
+    athlete_id: Mapped[str] = mapped_column(String(36))
+    coach_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    started_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+
+
+_SESSION_SCOPE = ("tenant_id", "site_id", "session_id")
+_CAPTURE_SCOPE = (*_SESSION_SCOPE, "capture_id", "event_id")
+
+
+class SessionParticipant(Base):
+    __tablename__ = "session_participants"
+    __table_args__ = (
+        ForeignKeyConstraint(_SESSION_SCOPE, ["training_sessions.tenant_id", "training_sessions.site_id", "training_sessions.id"]),
+        _athlete_fk(),
+        CheckConstraint("lane BETWEEN 1 AND 99"),
+    )
+    tenant_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    site_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    athlete_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    lane: Mapped[int | None]
+
+
+def _capture_fk():
+    return ForeignKeyConstraint(_CAPTURE_SCOPE, ["sync_inbox." + c for c in _CAPTURE_SCOPE])
+
+
+class CaptureOwnership(Base):
+    __tablename__ = "capture_ownerships"
+    __table_args__ = (
+        _capture_fk(),
+        ForeignKeyConstraint([*_SESSION_SCOPE, "athlete_id"],
+                             ["session_participants." + c for c in (*_SESSION_SCOPE, "athlete_id")],
+                             ondelete="RESTRICT"),
+    )
+    tenant_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    site_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    capture_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(36))
+    athlete_id: Mapped[str] = mapped_column(String(36))
+
+
+class CaptureOwnershipHistory(Base):
+    __tablename__ = "capture_ownership_history"
+    __table_args__ = (_capture_fk(), _athlete_fk("old_athlete_id"), _athlete_fk("new_athlete_id"))
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    tenant_id: Mapped[str] = mapped_column(String(36))
+    site_id: Mapped[str] = mapped_column(String(36))
+    session_id: Mapped[str] = mapped_column(String(36))
+    capture_id: Mapped[str] = mapped_column(String(36))
+    event_id: Mapped[str] = mapped_column(String(36))
+    old_athlete_id: Mapped[str | None] = mapped_column(String(36))
+    new_athlete_id: Mapped[str | None] = mapped_column(String(36))
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    roster_version: Mapped[int] = mapped_column(BigInteger)

@@ -13,7 +13,7 @@ from swimplatform.config import ROOT
 VERSIONS = ROOT / "services/cloud/src/swimplatform/migrations/versions"
 BASE_REVISION = "20261106_0001"
 REGISTRY_REVISION = "20261110_0002"
-HEAD_REVISION = "20261223_0008"
+HEAD_REVISION = "20261226_0009"
 
 # 已发布的 0001–0007 不允许被改写。
 PUBLISHED_DIGESTS = {
