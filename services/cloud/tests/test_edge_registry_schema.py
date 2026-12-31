@@ -13,6 +13,8 @@ TABLES = {
     "media_objects", "upload_parts", "media_jobs", "media_cleanup_candidates", "media_sync_requests",
     "training_tasks", "command_streams", "task_commands", "control_receipts", "assignment_streams", "sync_inbox", "analysis_media_descriptors",
     'analysis_inputs', 'analysis_tasks', 'analysis_runs', 'analysis_events', 'analysis_keys', 'analysis_results', 'analysis_receipts', 'analysis_audit',
+    'athlete_profiles', 'athlete_binding_history', 'coach_athlete_relations',
+    'session_participants', 'capture_ownerships', 'capture_ownership_history',
 }
 
 

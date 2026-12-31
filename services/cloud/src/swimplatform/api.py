@@ -9,6 +9,7 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .athlete_lifecycle import lock_members, detach_member
 from .models import AuthSession, Site, SiteMembership, Tenant, TenantMembership, User
 from .schemas import Credentials, MemberCreate, MemberRead, MemberRole, Registration, SessionRead, SiteCreate, SiteGrant, SiteRead, TenantCreate, TenantRead, UserRead
 from .security import DUMMY_PASSWORD, password_hash, token_hash, verify_password
@@ -49,6 +50,7 @@ def identity(request: Request, db: DB, credentials: Annotated[HTTPAuthorizationC
     user = db.get(User, session.user_id) if session else None
     if not user or not user.is_active:
         fail(401, "unauthorized", "登录已失效")
+    request.state.credentials = credentials
     request.state.session_hash = key
     return user
 
@@ -179,11 +181,15 @@ def add_member(tenant_id: UUID, payload: MemberCreate, user: Current, db: DB):
 
 
 @router.patch("/tenants/{tenant_id}/members/{user_id}", response_model=MemberRead)
-def change_member(tenant_id: UUID, user_id: UUID, payload: MemberRole, user: Current, db: DB):
+def change_member(request: Request, tenant_id: UUID, user_id: UUID, payload: MemberRole, user: Current, db: DB):
+    lock_members(db, str(tenant_id), [user.id, str(user_id)])
+    user = identity(request, db, request.state.credentials)
     manager(db, tenant_id, user.id, owner=True)
     target = membership(db, tenant_id, str(user_id))
     if target.role == "owner":
         fail(409, "owner_transfer_required", "首版不支持修改机构所有者")
+    if target.role != payload.role:
+        detach_member(db, target, user.id, request)
     target.role = payload.role
     db.commit()
     account = db.get(User, str(user_id))
@@ -191,11 +197,14 @@ def change_member(tenant_id: UUID, user_id: UUID, payload: MemberRole, user: Cur
 
 
 @router.delete("/tenants/{tenant_id}/members/{user_id}", status_code=204)
-def remove_member(tenant_id: UUID, user_id: UUID, user: Current, db: DB):
+def remove_member(request: Request, tenant_id: UUID, user_id: UUID, user: Current, db: DB):
+    lock_members(db, str(tenant_id), [user.id, str(user_id)])
+    user = identity(request, db, request.state.credentials)
     manager(db, tenant_id, user.id, owner=True)
     target = membership(db, tenant_id, str(user_id))
     if target.role == "owner":
         fail(409, "owner_transfer_required", "不能移除机构所有者")
+    detach_member(db, target, user.id, request)
     db.delete(target)
     db.commit()
     return Response(status_code=204)
