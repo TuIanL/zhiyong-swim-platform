@@ -1,23 +1,28 @@
 import argparse
 import json
 import os
+import random
 import re
 import signal
 import sqlite3
 import sys
 import time
+from concurrent.futures import Future
 from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler
 from threading import BoundedSemaphore, Event, Lock, Thread
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from .adapters import FakeNetwork, MockCloudAdapter, SystemClock, stamp
+from .adapters import FakeNetwork, IsolatedTiming, MockCloudAdapter, SystemClock, stamp
 from .binding import IsolatedBindingRegistry
+from .cloud_http import LoopbackCloudAdapter
 from .db import LedgerError, initialize, upgrade
 from .files import FileIntegrityError
 from .local_http import BoundedHTTPServer, send_stream_chunk
 from .media import RecordingProbeTimeout, RecordingQueryError, checked_recording, list_recordings, verify_recording
+from .media_upload import POLL_SECONDS, UploadRetry, storage_port, sync_one
+from .mp4_import import import_mp4
 from .protocol import ContractError, uuid_value
 from .recording import (DEFAULT_MAX_PENDING_SEGMENTS, DEFAULT_MAX_SCRATCH_BYTES, RecordingError, record_assignment,
                         record_segments, replay_assignment_segment)
@@ -71,15 +76,15 @@ def _byte_range(value, size):
     return (start, end) if start <= end else None
 
 
-def serve(root, binding, port, *, local_media_token=None):
+def serve(root, binding, port, *, local_media_token=None, cloud=None):
     if local_media_token is not None and (
         len(local_media_token) < 32 or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", local_media_token)
     ):
         raise LedgerError("invalid_local_media_token")
     media_token = local_media_token.encode("ascii") if local_media_token is not None else None
-    network = FakeNetwork(online=False)
-    runtime = Runtime(root, binding, MockCloudAdapter(binding, network))
+    runtime = Runtime(root, binding, cloud if cloud is not None else MockCloudAdapter(binding, FakeNetwork(False)))
     stop = Event()
+    sync_stop = Event()
     media_slots = BoundedSemaphore(MAX_MEDIA_HANDLERS)
     snapshot_lock = Lock()
     snapshot = {"state": "recovering", "ready": False, "sync": "paused"}
@@ -115,14 +120,31 @@ def serve(root, binding, port, *, local_media_token=None):
     def coordinator():
         try:
             with runtime:
+                fault = Future()
+                sync_thread = None
+
+                def sync():
+                    try:
+                        run_cloud_sync(runtime, cloud, sync_stop)
+                    except Exception as exc:
+                        fault.set_exception(exc)
+
                 try:
+                    if cloud is not None and runtime.state == "ready":
+                        sync_thread = Thread(target=sync, name="edge-runtime-cloud-sync")
+                        sync_thread.start()
                     while not stop.is_set():
+                        if fault.done():
+                            fault.result()
                         view = runtime.diagnostics()
                         publish_snapshot(view)
                         if view["ready"]:
                             runtime.work_once()
                         stop.wait(0.2)
                 except Exception as exc:
+                    sync_stop.set()
+                    if cloud is not None:
+                        cloud.close()
                     try:
                         publish_failure(exc)
                         if runtime.db.invalid:
@@ -132,6 +154,14 @@ def serve(root, binding, port, *, local_media_token=None):
                         stop.wait()
                     # Unwind Runtime as a failure so the next startup verifies file digests.
                     raise
+                finally:
+                    sync_stop.set()
+                    if cloud is not None:
+                        cloud.close()
+                    if sync_thread is not None and sync_thread.ident is not None:
+                        sync_thread.join()
+                if fault.done():
+                    fault.result()
         except Exception as exc:
             publish_failure(exc)
 
@@ -317,13 +347,97 @@ def serve(root, binding, port, *, local_media_token=None):
                 signal.signal(sig, shutdown)
             server.timeout = 0.2
             thread.start()
-            while not shutting_down:
-                server.handle_request()
+            try:
+                while not shutting_down:
+                    server.handle_request()
+            finally:
+                sync_stop.set()
+                if cloud is not None:
+                    cloud.close()
     finally:
         # The server has already closed active sockets and joined all request threads.
         stop.set()
         if thread.ident is not None:
             thread.join()
+
+
+def configured_cloud(scope):
+    generation = os.environ["EDGE_CLOUD_CREDENTIAL_GENERATION"]
+    if not re.fullmatch(r"[0-9]{1,16}", generation):
+        raise LedgerError("invalid_cloud_credential_generation")
+    return LoopbackCloudAdapter(
+        os.environ["EDGE_CLOUD_ORIGIN"], scope, int(generation),
+        os.environ["EDGE_CLOUD_TOKEN"], os.environ["EDGE_CLOUD_CA_FILE"],
+    )
+
+
+def run_cloud_sync(runtime, cloud, stop):
+    failures = 0
+    while not stop.is_set():
+        if cloud.binding() is None:
+            # Persist detachment and invalidate the in-memory catch-up gate
+            # before trying to reauthenticate after a transport interruption.
+            runtime.sync_once()
+            try:
+                verified = cloud.verify_node(runtime.timing)
+            except TimeoutError:
+                failures += 1
+                stop.wait(runtime.timing.delay(failures, runtime.rng))
+                continue
+            if not verified:
+                sys.stderr.write("Edge Runtime: cloud_node_verification_failed\n")
+                return
+            failures = 0
+        if not stop.is_set():
+            runtime.sync_once()
+        stop.wait(0.2)
+
+
+def sync_local_cloud(root, scope):
+    cloud = configured_cloud(scope)
+    # Open the bound ledger first. A missing or mismatched volume must not make
+    # requests on behalf of the supplied credential.
+    with Runtime(root, scope, cloud) as runtime:
+        if not cloud.verify_node(runtime.timing):
+            raise LedgerError("cloud_node_verification_failed")
+        runtime.sync_once()
+        view = runtime.diagnostics()
+        print(json.dumps({
+            "command_applied": runtime.position()["applied"],
+            "caught_up": runtime.caught_up_binding == cloud.binding(),
+            "pending": view["pending"],
+        }))
+
+
+def upload_local_cloud(root, binding, *, watch):
+    cloud = configured_cloud(binding)
+    port = storage_port(os.environ["EDGE_STORAGE_ORIGIN"])
+    timing, rng = IsolatedTiming(), random.Random()
+    failures = 0
+    while True:
+        try:
+            with Runtime(root, binding, cloud, recover_files=False) as runtime:
+                if not runtime._binding_allowed((binding, cloud.generation)):
+                    raise LedgerError("cloud_binding_paused")
+                try:
+                    verified = cloud.verify_node(runtime.timing)
+                except TimeoutError:
+                    raise UploadRetry("media_upload_cloud_unavailable") from None
+                if not verified:
+                    raise LedgerError("cloud_node_verification_failed")
+                result = sync_one(runtime, cloud, port)
+            print(json.dumps(result), flush=True)
+            if not watch:
+                return
+            failures = 0
+            delay = max(POLL_SECONDS, result.get("retry_after", 0))
+        except UploadRetry as exc:
+            if not watch:
+                raise
+            failures += 1
+            print(json.dumps({"status": "retrying", "reason": str(exc)}), flush=True)
+            delay = max(exc.delay, POLL_SECONDS + timing.delay(failures, rng))
+        time.sleep(delay)
 
 
 def main():
@@ -335,7 +449,18 @@ def main():
     start = commands.add_parser("serve")
     start.add_argument("--port", type=int, default=8765)
     start.add_argument("--local-media", action="store_true", help="enable authenticated loopback media endpoints")
+    start.add_argument("--local-cloud-sync", action="store_true", help="enable background sync over isolated loopback HTTPS")
     commands.add_parser("verify-files")
+    commands.add_parser("sync-local-cloud", help="run one Cloud sync pass against an isolated loopback HTTPS service")
+    upload = commands.add_parser("upload-local-cloud", help="advance one authorized upload against isolated local services")
+    upload.add_argument("--watch", action="store_true", help="poll every 30 seconds, backing off on transient errors")
+    import_command = commands.add_parser("import-mp4", help="import an already-composed MP4 into an isolated ledger")
+    import_command.add_argument("--file", required=True)
+    import_command.add_argument("--assignment-id", required=True)
+    import_command.add_argument("--run-id", required=True)
+    import_command.add_argument("--device-id", required=True)
+    import_command.add_argument("--capture-id", required=True, help="stable capture UUID for this import and its retries")
+    import_command.add_argument("--max-bytes", type=int, required=True, help="explicit local trial byte limit")
     record = commands.add_parser("record", help="record an isolated RTSP or SRT source from EDGE_RECORD_SOURCE")
     record.add_argument("--scratch-dir", required=True)
     record.add_argument("--seconds", type=int, help="stop after this many seconds of input video")
@@ -376,7 +501,12 @@ def main():
                 record_segments(source, args.scratch_dir, args.seconds, report, **options)
             return 0
         root, binding = config()
-        if args.command == "retry-segment":
+        if args.command == "import-mp4":
+            with Runtime(root, binding, MockCloudAdapter(binding, FakeNetwork(False))) as runtime:
+                evidence = import_mp4(runtime, args.file, assignment_id=args.assignment_id, run_id=args.run_id,
+                                      device_id=args.device_id, capture_id=args.capture_id, max_bytes=args.max_bytes)
+                print(json.dumps(evidence))
+        elif args.command == "retry-segment":
             with Runtime(root, binding, MockCloudAdapter(binding, FakeNetwork(False))) as runtime:
                 print(json.dumps(replay_assignment_segment(runtime, args.assignment_id, args.segment_id, args.file)))
         elif args.command == "init":
@@ -387,7 +517,15 @@ def main():
             upgrade(root, binding, retry_prepared=args.retry_prepared)
         elif args.command == "serve":
             token = os.environ.get("EDGE_LOCAL_MEDIA_TOKEN", "") if args.local_media else None
-            serve(root, binding, args.port, local_media_token=token)
+            cloud = configured_cloud(binding) if args.local_cloud_sync else None
+            serve(root, binding, args.port, local_media_token=token, cloud=cloud)
+        elif args.command == "sync-local-cloud":
+            sync_local_cloud(root, binding)
+        elif args.command == "upload-local-cloud":
+            try:
+                upload_local_cloud(root, binding, watch=args.watch)
+            except KeyboardInterrupt:
+                return 130
         else:
             with Runtime(root, binding, MockCloudAdapter(binding, FakeNetwork(False)),
                          recover_files=False) as runtime:

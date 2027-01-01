@@ -98,8 +98,42 @@ class FileStore:
         payload = capture_payload(payload)
         if not isinstance(content, bytes):
             raise TypeError("content_must_be_bytes")
+        def write(handle):
+            pivot = len(content) // 2
+            handle.write(content[:pivot])
+            handle.flush()
+            self.fault("file_during_write")
+            handle.write(content[pivot:])
+
+        return self._stage(
+            assignment_id, payload, len(content), hashlib.sha256(content).hexdigest(), write,
+            recording_run_id=recording_run_id, recording_segment_id=recording_segment_id,
+        )
+
+    def stage_stream(self, assignment_id, payload, source, *, size, sha256, run_id):
+        """Stage a verified local source using the same publication ledger as recording."""
+        self.runtime._ready()
+        payload = capture_payload(payload)
+        def write(handle):
+            remaining = size
+            while remaining:
+                chunk = source.read(min(remaining, 1024 * 1024))
+                if not chunk:
+                    raise FileIntegrityError("import_source_changed")
+                handle.write(chunk)
+                if remaining == size:
+                    handle.flush()
+                    self.fault("file_during_write")
+                remaining -= len(chunk)
+            if source.read(1):
+                raise FileIntegrityError("import_source_changed")
+
+        return self._stage(assignment_id, payload, size, sha256, write,
+                           recording_run_id=run_id, strict_conflict=True)
+
+    def _stage(self, assignment_id, payload, size, expected, write, *,
+               recording_run_id=None, recording_segment_id=None, strict_conflict=False):
         file_id = str(uuid4())
-        expected = hashlib.sha256(content).hexdigest()
         intent_payload = payload
         if recording_run_id is not None:
             recording_run_id = uuid_value(recording_run_id)
@@ -116,14 +150,18 @@ class FileStore:
             if previous:
                 previous_payload, previous_run, denied, previous_segment = stored_file_capture(previous["payload"])
                 if ((previous_payload, previous_run, previous_segment) != (payload, recording_run_id, recording_segment_id)
-                        or previous["expected_hash"] != expected):
+                        or previous["expected_hash"] != expected or previous["expected_size"] != size):
                     if recording_segment_id is not None:
                         raise LedgerError("recording_segment_conflict")
+                    if strict_conflict:
+                        raise LedgerError("import_capture_conflict")
                     self.runtime._diagnose(conn, "assignment", assignment_id, "capture_conflict")
                     return None
                 return None if denied else (previous["file_id"], False)
             if conn.execute("SELECT 1 FROM capture WHERE assignment_id=? AND capture_id=?",
                             (assignment_id, payload["capture_id"])).fetchone():
+                if strict_conflict:
+                    raise LedgerError("import_capture_conflict")
                 self.runtime._diagnose(conn, "assignment", assignment_id, "capture_conflict")
                 return None
             a = self.runtime._assignment(conn, assignment_id)
@@ -135,7 +173,7 @@ class FileStore:
             conn.execute("""INSERT INTO file_record(file_id,assignment_id,capture_id,payload,occurred_at,
                          task_version,expected_size,expected_hash,state) VALUES(?,?,?,?,?,?,?,?,'staging_intent')""",
                          (file_id, assignment_id, payload["capture_id"], serialized, stamp(self.runtime.clock),
-                          a["cloud_task_version"], len(content), expected))
+                          a["cloud_task_version"], size, expected))
             return file_id, True
         try:
             result = self.db.write(intent)
@@ -151,11 +189,7 @@ class FileStore:
         try:
             fd = self.layout.open_file("staging", name, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
             with os.fdopen(fd, "wb") as handle:
-                pivot = len(content) // 2
-                handle.write(content[:pivot])
-                handle.flush()
-                self.fault("file_during_write")
-                handle.write(content[pivot:])
+                write(handle)
                 handle.flush()
                 self.fault("stage_fsync")
                 os.fsync(handle.fileno())
