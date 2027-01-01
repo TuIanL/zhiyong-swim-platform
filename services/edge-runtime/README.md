@@ -39,6 +39,30 @@ python -m pytest -q -o junit_family=xunit1 --junitxml=/tmp/m42-junit.xml
 
 测试在临时目录初始化独立账本。HTTP 和进程锁用例需要本机回环权限。测试函数名中的 T 编号对应 [验收矩阵](../../openspec/changes/archive/2026-12-08-add-edge-runtime-persistence/tasks.md#隔离测试编号)。额外用例覆盖隔离时序和媒体边界。
 
+## M4.4 本机 Cloud 控制同步
+
+`edge-runtime sync-local-cloud` 在隔离台架执行一轮控制同步。先通过 Cloud 的正式管理入口签发专用测试节点凭据，并为这个新节点初始化独立 Edge 账本。配置 `EDGE_PROFILE=isolated`、`EDGE_DATA_DIR` 和与账本一致的 `EDGE_TENANT_ID`、`EDGE_SITE_ID`、`EDGE_NODE_ID`。
+
+从进程环境提供 `EDGE_CLOUD_ORIGIN`（形如 `https://127.0.0.1:<port>`）、`EDGE_CLOUD_CA_FILE`（测试 CA 文件）、`EDGE_CLOUD_TOKEN` 和该凭据的 `EDGE_CLOUD_CREDENTIAL_GENERATION`。测试 Cloud 的证书须包含 `127.0.0.1` 的 IP SAN。凭据留在环境中。Edge 先用现有 heartbeat 核对节点 ID，再调用 v1 的命令、ACK、事件和对账接口。退出前报告本地已应用的命令水位、是否追平和待发事件数。事件确认仍以精确回执写入账本为准。
+
+台架需要让单轮命令独占测试账本。使用同一组环境变量运行 `edge-runtime serve --local-cloud-sync --port 0`，可在本机服务中启用常驻同步。未传 `--local-cloud-sync` 时仍用离线 Mock。
+
+常驻同步在独立线程处理，沿用账本里的重试和对账规则。传输中断后先把当前绑定标为已断开，重新核对节点，再从已持久游标拉取命令。关闭时先停止新增同步请求，等待同步线程及 HTTP 请求退出后才释放账本。测试凭据由受控重启更换。已触发 `401` 的凭据按现有代次门槛保持暂停，等待认证恢复流程确认。
+
+本入口只处理控制同步。MP4 导入、媒体上传及远端部署分别验收。 [云边同步契约](../../docs/contracts/cloud-edge-sync-v1.md)
+
+### 三步试点串行流程
+
+在同一隔离账本用常驻同步取得 Cloud 分配，进入已有接单和运行流程。停止占用账本的进程后，用下文的 `import-mp4` 导入已拼接成品并保留 `capture_id`。重新运行常驻同步，由 Cloud 接纳同一条采集。Cloud 侧有权用户发出媒体同步请求后，停止占用账本的进程，再执行 `upload-local-cloud`。三个入口沿用现有进程锁。每次按该顺序切换时使用同一节点和数据目录。
+
+## #33 本机按需上传续传
+
+`edge-runtime upload-local-cloud` 处理本机隔离台架中最早的一条待上传请求。先在 Cloud 接纳对应节点的采集，再由有权用户为同一训练课、节点、设备和采集发起媒体同步请求。Edge 用已绑定的隔离账本及短期节点凭据按件匹配，并在上传前核对原件大小和 SHA-256。
+
+操作者配置 `EDGE_PROFILE=isolated`、账本目录和绑定三元组，再从进程环境提供 `EDGE_CLOUD_ORIGIN`（`https://127.0.0.1:<port>`）、`EDGE_CLOUD_CA_FILE`、`EDGE_CLOUD_TOKEN`、`EDGE_CLOUD_CREDENTIAL_GENERATION` 和 `EDGE_STORAGE_ORIGIN`（`http://127.0.0.1:<port>`）。Cloud 须配置隔离存储及媒体 worker。节点凭据只发给 Cloud，分片 PUT 只访问显式配置的对象存储回环地址。
+
+命令默认运行一轮，返回准备中或完成中时可在 worker 处理后重跑。显式使用 `--watch` 时每 30 秒轮询，瞬态失败退避并遵守 `Retry-After`。每轮期间需要独占账本，轮询间隔不持有账本。重启沿用 Cloud 的上传会话、已确认分片和固定幂等键。分片为 16 MiB，对象受 Cloud 当前 2 GiB 协议上限约束，原件继续留在本地。 [按需上传契约](../../docs/contracts/cloud-capture-media.md)
+
 ## ES-04 本机录像目录
 
 录像目录默认关闭。先结束使用同一数据目录的录制进程，再以原有隔离配置、原数据目录和原 Tenant/Site/Node 启用目录。在同一个 Shell 中生成台架凭据、启动服务和发起查询。
@@ -285,6 +309,21 @@ bash services/edge-runtime/tests/es02_bench/bench.sh record-acceptance rtsp
 验收核对了各录制子进程的回收与台架端口释放。同一干净检出及安装包的录制测试 29 项通过，执行后 Git 工作区仍干净。本地 `var/es02-bench/task41-rtsp.log` 记录提交、环境及执行时间，`var/es02-bench/task41-rtsp-evidence/` 保留 JSONL、账本导出、异常输出及台架日志。
 
 4.2 的验收覆盖 SRT 与 RTSP 的正常录制、断流恢复和 16 MiB 上限，并实际结束、重启 RTSP 推流进程。恢复后逐段核对已发布 MP4 的时长、帧率、摘要及账本关联。[双协议验收、账本证据与回归结论](../../openspec/changes/add-edge-camera-recording/verification.md)
+
+## 试点合成成品 MP4 导入
+
+先在 Edge 外手工对齐并拼接水上、水下视频。给已接单且正在执行的 Assignment 使用独立的成品 Camera Device。导入时由操作员提供一次生成并在重试时沿用的 `capture_id`。执行命令前确保当前进程能独占现有隔离账本。
+
+```bash
+edge-runtime import-mp4 --file "$composite_file" \
+  --assignment-id "$assignment_id" --run-id "$run_id" \
+  --device-id "$composite_device_id" --capture-id "$capture_id" \
+  --max-bytes 33554432
+```
+
+`--max-bytes` 是每次导入显式设定的试点上限。上例为 32 MiB，代码的试验护栏为 2 GiB，没有本地长期配额或回放容量含义。入口检查常见 MP4 品牌、视频包和有效时长，以有界缓冲校验并落盘。一份成品登记一条采集及其对应 Outbox。相同采集身份与相同文件内容可重试，换内容会拒绝。通过 FileStore 校验的暂存文件可按既有恢复流程发布，尚未验证的中断写入保留诊断并等待核对。
+
+源文件保留在原处。ES-02 的 16 MiB 录制分段上限及 ES-04／控制台的回放限制仍适用。Cloud 的 16 MiB 分片属于后续按需上传流程。
 
 ## 账本与恢复
 
