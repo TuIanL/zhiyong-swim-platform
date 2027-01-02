@@ -81,3 +81,35 @@ audit = sa.Table(
     key("run_id", "analysis_receipts.run_id", primary=True),
     document(),
 )
+
+reports = sa.Table(
+    "analysis_reports",
+    metadata,
+    key("run_id", "analysis_results.run_id", primary=True),
+    document(),
+    sa.Column("state", sa.String(16), nullable=False, server_default="pending_review"),
+    sa.Column("reviewed_by", sa.String(36), sa.ForeignKey("users.id")),
+    sa.Column("reviewed_at", sa.String(40)),
+    sa.Column("withdrawn_by", sa.String(36), sa.ForeignKey("users.id")),
+    sa.Column("withdrawn_at", sa.String(40)),
+    sa.CheckConstraint(
+        "(state='pending_review' AND reviewed_by IS NULL AND reviewed_at IS NULL AND withdrawn_by IS NULL AND withdrawn_at IS NULL) OR "
+        "(state='published' AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL AND withdrawn_by IS NULL AND withdrawn_at IS NULL) OR "
+        "(state='withdrawn' AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL AND withdrawn_by IS NOT NULL AND withdrawn_at IS NOT NULL)",
+        name="ck_report_review",
+    ),
+)
+actions = sa.Table(
+    "analysis_report_actions",
+    metadata,
+    key("run_id", "analysis_reports.run_id", primary=True),
+    sa.Column("sequence", sa.Integer, primary_key=True),
+    sa.Column("action", sa.String(10), nullable=False),
+    key("actor_id", "users.id"),
+    sa.Column("acted_at", sa.String(40), nullable=False),
+    sa.Column("roster_version", sa.BigInteger, nullable=False),
+    sa.CheckConstraint(
+        "action IN ('publish','withdraw') AND sequence>0 AND roster_version>=0",
+        name="ck_report_action",
+    ),
+)

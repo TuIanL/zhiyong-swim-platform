@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from .analysis import router, EdgeAnalysisRoute, ERRORS, invalid
+from .report_body import derive
 from .analysis_contract import validate, PROFILES, SCHEMAS, REGISTRY
 from .analysis_tables import (
     snapshots,
@@ -19,6 +20,7 @@ from .analysis_tables import (
     results,
     receipts,
     audit,
+    reports,
 )
 from .api import DB, Current, identity, site_access, membership, as_utc
 from .edge_registry import lock_edge_identity, server_now
@@ -764,6 +766,8 @@ def submit(analysis_task_id: UUID, request: Request, db: DB):
         ),
     ]:
         db.execute(table.insert().values(run_id=rid, data=value))
+    body = derive(result, receipt, snapshot, t)
+    db.execute(reports.insert().values(run_id=rid, data=body))
     finish(db, t, run, now, "succeeded")
     save(db, t)
     return receipt
