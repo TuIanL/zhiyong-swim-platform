@@ -22,6 +22,8 @@ INVALID_EVENT_HISTORIES = sorted((CONTRACT / "examples/invalid-semantic").glob("
 
 # 文件名的后缀声明失败原因。校验位置、规则及被拒绝的字段，避免接受无关失败。
 EXPECTED_SCHEMA_ERRORS = {
+    "bad-binding": (("binding", "capture_id"), "pattern", ""),
+    "bad-report-version": (("report_schema_version",), "const", ""),
     "freestyle-published": (("publication_state",), "const", ""),
     "freestyle-sensitive": ((), "additionalProperties", "raw_frame"),
     "unknown-field": ((), "additionalProperties", "invented_field"),
@@ -775,3 +777,14 @@ def test_freestyle_report_closed(validators, key):
         assert not validators["report-data"].is_valid({**report, field: "approved"})
     report["annotation_ref"][key] = "forbidden"
     assert not validators["report-data"].is_valid(report)
+
+
+def test_cloud_model_notice():
+    from swimplatform.report_body import BASELINE, derive
+
+    assert BASELINE == read_json(ROOT / "configs/public_pose_baseline.json")["official_reference"]["onnx_file_sha256"]
+    result = read_json(CONTRACT / "examples/valid/result--freestyle.json")
+    receipt = read_json(CONTRACT / "examples/valid/result-receipt--mock.json")
+    source = read_json(CONTRACT / "examples/valid/input-snapshot--venue-single-media.json")["source"]
+    result["version_manifest"]["models"][0]["sha256"] = BASELINE
+    assert derive(result, receipt, result["input"], source)["model_notice"] == "临时基线模型（AG-M11）"

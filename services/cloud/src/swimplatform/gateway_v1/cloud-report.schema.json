@@ -1,0 +1,479 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.zhiyong.invalid/analysis-gateway/v1/cloud-report.schema.json",
+  "$defs": {
+    "body": {
+      "type": "object",
+      "properties": {
+        "report_schema_id": {
+          "const": "cloud-report"
+        },
+        "report_schema_version": {
+          "const": "1"
+        },
+        "display_rules_version": {
+          "const": "1"
+        },
+        "generated_at": {
+          "$ref": "common.schema.json#/$defs/utc_timestamp"
+        },
+        "binding": {
+          "type": "object",
+          "properties": {
+            "analysis_task_id": {
+              "$ref": "result-receipt.schema.json#/properties/analysis_task_id"
+            },
+            "analysis_run_id": {
+              "$ref": "result-receipt.schema.json#/properties/analysis_run_id"
+            },
+            "attempt": {
+              "$ref": "result-receipt.schema.json#/properties/attempt"
+            },
+            "result_digest": {
+              "$ref": "result-receipt.schema.json#/properties/result_digest"
+            },
+            "input_id": {
+              "$ref": "common.schema.json#/$defs/input_ref/properties/input_id"
+            },
+            "input_revision": {
+              "$ref": "common.schema.json#/$defs/input_ref/properties/input_revision"
+            },
+            "profile_id": {
+              "$ref": "common.schema.json#/$defs/profile_ref/properties/profile_id"
+            },
+            "profile_version": {
+              "$ref": "common.schema.json#/$defs/profile_ref/properties/profile_version"
+            },
+            "session_id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "capture_id": {
+              "$ref": "common.schema.json#/$defs/id"
+            }
+          },
+          "required": [
+            "analysis_task_id",
+            "analysis_run_id",
+            "attempt",
+            "result_digest",
+            "input_id",
+            "input_revision",
+            "profile_id",
+            "profile_version",
+            "session_id",
+            "capture_id"
+          ],
+          "additionalProperties": false
+        },
+        "provenance": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "engine"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "mock"
+                },
+                "placeholder_id": {
+                  "const": "AG-M01"
+                },
+                "label": {
+                  "const": "Mock / 非真实分析"
+                }
+              },
+              "required": [
+                "kind",
+                "placeholder_id",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "model_notice": {
+          "enum": [
+            "Mock / 非真实分析（AG-M01）",
+            "临时基线模型（AG-M11）",
+            "正式模型"
+          ]
+        },
+        "confirmation_state": {
+          "const": "pending_confirmation"
+        },
+        "confirmation_text": {
+          "const": "关键点由模型自动识别，未经人工逐帧确认"
+        },
+        "quality_gate": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "$ref": "result.schema.json#/properties/quality_gate/properties/status"
+            },
+            "summary_text": {
+              "type": "string"
+            },
+            "checks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "check_key": {
+                    "$ref": "result.schema.json#/properties/quality_gate/properties/checks/items/properties/check_key"
+                  },
+                  "status": {
+                    "$ref": "result.schema.json#/properties/quality_gate/properties/checks/items/properties/status"
+                  },
+                  "detail_code": {
+                    "$ref": "result.schema.json#/properties/quality_gate/properties/checks/items/properties/detail_code"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "check_key",
+                  "status",
+                  "detail_code",
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "status",
+            "summary_text",
+            "checks"
+          ],
+          "additionalProperties": false
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "metric_key": {
+                "$ref": "result.schema.json#/properties/metrics/items/properties/metric_key"
+              },
+              "availability": {
+                "$ref": "result.schema.json#/properties/metrics/items/properties/availability"
+              },
+              "value": {
+                "$ref": "result.schema.json#/properties/metrics/items/properties/value"
+              },
+              "unit": {
+                "$ref": "result.schema.json#/properties/metrics/items/properties/unit"
+              },
+              "confidence": {
+                "$ref": "result.schema.json#/properties/metrics/items/properties/confidence"
+              },
+              "reason_code": {
+                "$ref": "result.schema.json#/properties/metrics/items/properties/reason_code"
+              },
+              "evidence_refs": {
+                "$ref": "result.schema.json#/properties/metrics/items/properties/evidence_refs"
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "unit_display": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason_text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "metric_key",
+              "availability",
+              "evidence_refs",
+              "display_name",
+              "unit_display"
+            ],
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "$ref": "result.schema.json#/properties/metrics/items/allOf/0"
+              },
+              {
+                "if": {
+                  "properties": {
+                    "availability": {
+                      "const": "available"
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "required": [
+                      "reason_text"
+                    ]
+                  }
+                },
+                "else": {
+                  "required": [
+                    "reason_text"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "unit"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "unit_display": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "unit_display": {
+                      "const": null
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "diagnostic_key": {
+                "$ref": "result.schema.json#/properties/diagnostics/items/properties/diagnostic_key"
+              },
+              "rule_version": {
+                "$ref": "result.schema.json#/properties/diagnostics/items/properties/rule_version"
+              },
+              "severity": {
+                "$ref": "result.schema.json#/properties/diagnostics/items/properties/severity"
+              },
+              "confidence": {
+                "$ref": "result.schema.json#/properties/diagnostics/items/properties/confidence"
+              },
+              "review_state": {
+                "$ref": "result.schema.json#/properties/diagnostics/items/properties/review_state"
+              },
+              "metric_refs": {
+                "$ref": "result.schema.json#/properties/diagnostics/items/properties/metric_refs"
+              },
+              "evidence_refs": {
+                "$ref": "result.schema.json#/properties/diagnostics/items/properties/evidence_refs"
+              },
+              "title": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "diagnostic_key",
+              "rule_version",
+              "severity",
+              "confidence",
+              "review_state",
+              "metric_refs",
+              "evidence_refs",
+              "title",
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "evidence": {
+          "$ref": "result.schema.json#/properties/evidence"
+        },
+        "version_manifest": {
+          "$ref": "result.schema.json#/properties/version_manifest"
+        },
+        "version_summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "report_schema_id",
+        "report_schema_version",
+        "display_rules_version",
+        "generated_at",
+        "binding",
+        "provenance",
+        "model_notice",
+        "confirmation_state",
+        "confirmation_text",
+        "quality_gate",
+        "metrics",
+        "diagnostics",
+        "evidence",
+        "version_manifest",
+        "version_summary"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "type": "object",
+  "properties": {
+    "report_schema_id": {
+      "$ref": "#/$defs/body/properties/report_schema_id"
+    },
+    "report_schema_version": {
+      "$ref": "#/$defs/body/properties/report_schema_version"
+    },
+    "display_rules_version": {
+      "$ref": "#/$defs/body/properties/display_rules_version"
+    },
+    "generated_at": {
+      "$ref": "#/$defs/body/properties/generated_at"
+    },
+    "binding": {
+      "$ref": "#/$defs/body/properties/binding"
+    },
+    "provenance": {
+      "$ref": "#/$defs/body/properties/provenance"
+    },
+    "model_notice": {
+      "$ref": "#/$defs/body/properties/model_notice"
+    },
+    "confirmation_state": {
+      "$ref": "#/$defs/body/properties/confirmation_state"
+    },
+    "confirmation_text": {
+      "$ref": "#/$defs/body/properties/confirmation_text"
+    },
+    "quality_gate": {
+      "$ref": "#/$defs/body/properties/quality_gate"
+    },
+    "metrics": {
+      "$ref": "#/$defs/body/properties/metrics"
+    },
+    "diagnostics": {
+      "$ref": "#/$defs/body/properties/diagnostics"
+    },
+    "evidence": {
+      "$ref": "#/$defs/body/properties/evidence"
+    },
+    "version_manifest": {
+      "$ref": "#/$defs/body/properties/version_manifest"
+    },
+    "version_summary": {
+      "$ref": "#/$defs/body/properties/version_summary"
+    },
+    "session_display": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "site_name": {
+          "type": "string"
+        },
+        "site_timezone": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "site_name",
+        "site_timezone",
+        "started_at"
+      ],
+      "additionalProperties": false
+    },
+    "publication": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "pending_review",
+            "published",
+            "withdrawn"
+          ]
+        },
+        "reviewed_by_display_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reviewed_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "withdrawn_by_display_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "withdrawn_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "state",
+        "reviewed_by_display_name",
+        "reviewed_at",
+        "withdrawn_by_display_name",
+        "withdrawn_at"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "report_schema_id",
+    "report_schema_version",
+    "display_rules_version",
+    "generated_at",
+    "binding",
+    "provenance",
+    "model_notice",
+    "confirmation_state",
+    "confirmation_text",
+    "quality_gate",
+    "metrics",
+    "diagnostics",
+    "evidence",
+    "version_manifest",
+    "version_summary",
+    "session_display",
+    "publication"
+  ],
+  "additionalProperties": false
+}

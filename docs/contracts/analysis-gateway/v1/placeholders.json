@@ -277,7 +277,13 @@
         "docs/contracts/analysis-gateway/v1/examples/valid/report-data--freestyle.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/report-data--freestyle-published.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/report-data--freestyle-sensitive.json",
-        "docs/contracts/analysis-gateway/v1/report-data.schema.json"
+        "docs/contracts/analysis-gateway/v1/report-data.schema.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/cloud-report--mock.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/cloud-report--freestyle.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/cloud-report--unknown-field.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/cloud-report--missing-manifest.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/cloud-report--bad-binding.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/cloud-report--bad-report-version.json"
       ]
     },
     {
