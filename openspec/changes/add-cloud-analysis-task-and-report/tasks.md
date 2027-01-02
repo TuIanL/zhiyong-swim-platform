@@ -18,16 +18,16 @@
 
 ## 3. PR 2：ReportData、发布、查询和 OpenAPI（AG-M08）
 
-- [ ] 3.1 登记 ReportData v1 Schema 与正反样例。（PR 2；规格：`analysis-report` 的 Schema 和可打印字段要求；依赖已决定 Q4/D4；验收：在 `docs/contracts/analysis-gateway/v1/` 登记封闭 Schema、一个有效样例及覆盖缺字段/未知字段/错绑定/错误版本的无效样例；有效样例覆盖指标显示名、单位、可用性与原因、质量门禁说明、诊断文本与复核状态、证据时间范围、版本清单摘要、报告生成时间和发布状态快照；样例均被一致性校验器按预期接受或拒绝。）
-- [ ] 3.2 从已接纳 AnalysisResult 确定性派生并持久化 ReportData。（PR 2；规格：`analysis-report` 确定性派生要求；验收：相同结果摘要、输入快照和 Schema 版本派生的内容字节一致；报告包含指标 availability/reason、质量门禁、诊断及原 review_state、证据范围、完整 VersionManifest、来源与任务/run/input 绑定、生成时间与发布状态快照；Cloud 不信任或拉取 Edge 本地 `report_data_ref` 正文，生命周期更新不改写分析内容。）
-- [ ] 3.3 实现 Mock 报告标识与永久禁发。（PR 2；规格：`analysis-report` Mock 要求及 `analysis-result-ingest` Mock 规则；验收：测试配置下接纳的 Mock 结果生成报告仍含 `provenance.kind=mock`、显示“Mock / 非真实分析”和登记 ID；报告发布/撤回均拒绝且不存在 published 状态/时间或额外权限；后续 Web 打印每页保留 Mock 与登记 ID。）
-- [ ] 3.4 实现整份报告发布与撤回。（PR 2；规格：`analysis-report` 发布要求；依赖已决定 Q3a/Q5；验收：当前具 S-manage 的真实报告操作人可发布/撤回，服务端记录复核人和时间；报告内容不可改写；无权操作、Mock、无成功结果或不适用状态均拒绝且不改变状态。）
-- [ ] 3.5 实现 Session/采集/任务/事件/结果/报告只读查询和 OpenAPI Schema。（PR 2；规格：`cloud-analysis-task` 与 `analysis-report` 读取要求；验收：每条 route 在 `docs/contracts/openapi.json` 有唯一稳定 operationId、完整请求/响应/错误 Schema 与安全声明；任务、事件、结果、报告、取消、发布和撤回详情路径统一置于 `/api/v1/tenants/{tenant_id}/sites/{site_id}/analysis-tasks/{analysis_task_id}/...`，越域返回 404；Session 列表支持 capture_id 过滤和现有 cursor；事件按 `after_sequence` 严格续取；读取每次校验当前 S-read，仅快照媒体引用 `cloud_video_asset` 时再叠加 A-read；Athlete 本人读取扩展点保留在现有 Session read predicate 构造器，关系 Change 接入前不开放。）
-- [ ] 3.6 满足 AG-M08 退出条件后移除其活动标记并登记为 replaced。（PR 2；规格：`analysis-report`，AG-M08 退出条件；验收：3.1 Schema 已登记且正反样例均按预期通过，3.2–3.5 真实数据链、权限、报告生命周期和 Mock 永久禁发断言全部完成并通过后，才移除活动 AG-M08 引用并在 `placeholders.json` 标为 `replaced`；未满足任一退出条件不得关闭。）
-- [ ] 3.7 验证 AG-M06 与 AG-M09 仍保持 open。（PR 2；规格：`cloud-analysis-task`、`analysis-report`；验收：AG-M06 因采用独立 Edge HTTP 且未扩展同步 v1 而保持 open；AG-M09 因 Athlete/Coach 关系及本人读取不在本 Change 而保持 open；两项均无错误关闭或改写退出条件。）
-- [ ] 3.8 在设计交付记录 PDF 的 Web 承接边界。（PR 2；规格：`analysis-report` 的可打印渲染要求，D4；验收：文档明确 PDF 由后续教练/学员 Web Change 在约 0.5 天内用 ReportData 和已授权 Session 信息经浏览器打印/另存生成；PDF 不由 Cloud 保存、不构成独立存档且不扩权；Mock 每页显示 Mock 标签和登记 ID，未发布报告显示“未发布 / 待复核”；若浏览器打印效果不足，另行评估不落存储的 Cloud 按需渲染小 Change（约 1–2 天，需中文字体与渲染依赖），本 Change 不实现。）
+- [x] 3.1 登记 ReportData v1 Schema 与正反样例。（PR 2；规格：`analysis-report` 的 Schema 和可打印字段要求；依赖已决定 Q4/D4；验收：在 `docs/contracts/analysis-gateway/v1/` 登记封闭 Schema、一个有效样例及覆盖缺字段/未知字段/错绑定/错误版本的无效样例；有效样例覆盖指标显示名、单位、可用性与原因、质量门禁说明、诊断文本与复核状态、证据时间范围、版本清单摘要、报告生成时间和发布状态快照；样例均被一致性校验器按预期接受或拒绝。）
+- [x] 3.2 从已接纳 AnalysisResult 确定性派生并持久化 ReportData。（PR 2；规格：`analysis-report` 确定性派生要求；验收：相同结果摘要、输入快照和 Schema 版本派生的内容字节一致；报告包含指标 availability/reason、质量门禁、诊断及原 review_state、证据范围、完整 VersionManifest、来源与任务/run/input 绑定、生成时间与发布状态快照；Cloud 不信任或拉取 Edge 本地 `report_data_ref` 正文，生命周期更新不改写分析内容。）
+- [x] 3.3 实现 Mock 报告标识与永久禁发。（PR 2；规格：`analysis-report` Mock 要求及 `analysis-result-ingest` Mock 规则；验收：测试配置下接纳的 Mock 结果生成报告仍含 `provenance.kind=mock`、显示“Mock / 非真实分析”和登记 ID；报告发布/撤回均拒绝且不存在 published 状态/时间或额外权限；后续 Web 打印每页保留 Mock 与登记 ID。）
+- [x] 3.4 实现整份报告发布与撤回。（PR 2；规格：`analysis-report` 发布要求；依赖已决定 Q3a/Q5；验收：当前具 S-manage 的真实报告操作人可发布/撤回，服务端记录复核人和时间；报告内容不可改写；无权操作、Mock、无成功结果或不适用状态均拒绝且不改变状态。）
+- [x] 3.5 实现 Session/采集/任务/事件/结果/报告只读查询和 OpenAPI Schema。（PR 2；规格：`cloud-analysis-task` 与 `analysis-report` 读取要求；验收：每条 route 在 `docs/contracts/openapi.json` 有唯一稳定 operationId、完整请求/响应/错误 Schema 与安全声明；任务、事件、结果、报告、取消、发布和撤回详情路径统一置于 `/api/v1/tenants/{tenant_id}/sites/{site_id}/analysis-tasks/{analysis_task_id}/...`，越域返回 404；Session 列表支持 capture_id 过滤和现有 cursor；事件按 `after_sequence` 严格续取；读取每次校验当前 S-read，仅快照媒体引用 `cloud_video_asset` 时再叠加 A-read；学员在这些路由一律拒绝，本人读取另走独立入口，教练关系不授予课权。）
+- [x] 3.6 满足 AG-M08 退出条件后移除其活动标记并登记为 replaced。（PR 2；规格：`analysis-report`，AG-M08 退出条件；验收：3.1 Schema 已登记且正反样例均按预期通过，3.2–3.5 真实数据链、权限、报告生命周期和 Mock 永久禁发断言全部完成并通过后，才移除活动 AG-M08 引用并在 `placeholders.json` 标为 `replaced`；未满足任一退出条件不得关闭。）
+- [x] 3.7 验证 AG-M06 与 AG-M09 仍保持 open。（PR 2；规格：`cloud-analysis-task`、`analysis-report`；验收：AG-M06 因采用独立 Edge HTTP 且未扩展同步 v1 而保持 open；AG-M09 因 Athlete/Coach 关系及本人读取不在本 Change 而保持 open；两项均无错误关闭或改写退出条件。）
+- [x] 3.8 在设计交付记录 PDF 的 Web 承接边界。（PR 2；规格：`analysis-report` 的可打印渲染要求，D4；验收：文档明确 PDF 由后续教练/学员 Web Change 在约 0.5 天内用 ReportData 和已授权 Session 信息经浏览器打印/另存生成；PDF 不由 Cloud 保存、不构成独立存档且不扩权；Mock 每页显示 Mock 标签和登记 ID，未发布报告显示“未发布 / 待复核”；若浏览器打印效果不足，另行评估不落存储的 Cloud 按需渲染小 Change（约 1–2 天，需中文字体与渲染依赖），本 Change 不实现。）
 
 ## 4. 集成验收
 
-- [ ] 4.1 在 PR 2 集成分支运行 OpenSpec strict 与差异空白检查。（PR 2；规格：本 Change 全部 Delta；验收：`OPENSPEC_TELEMETRY=0 openspec validate add-cloud-analysis-task-and-report --strict`、`OPENSPEC_TELEMETRY=0 openspec validate --specs --strict` 和 `git diff --check` 全部成功，并记录实际输出。）
-- [ ] 4.2 完成端到端联调断言。（PR 2；规格：`cloud-analysis-task`、`analysis-result-ingest`、`analysis-report`；验收：从已接纳 capture 登记媒体描述、创建任务、Edge 拉取、run/event 续取、运行前失败、结果原子接纳、ReportData 查询、发布/撤回全链路通过；不同 Node、权限撤销、断网同键重试、Mock 禁发和结果重放负向场景均有断言。）
+- [x] 4.1 在 PR 2 集成分支运行 OpenSpec strict 与差异空白检查。（PR 2；规格：本 Change 全部 Delta；验收：`OPENSPEC_TELEMETRY=0 openspec validate add-cloud-analysis-task-and-report --strict`、`OPENSPEC_TELEMETRY=0 openspec validate --specs --strict` 和 `git diff --check` 全部成功，并记录实际输出。）
+- [x] 4.2 完成端到端联调断言。（PR 2；规格：`cloud-analysis-task`、`analysis-result-ingest`、`analysis-report`；验收：从已接纳 capture 登记媒体描述、创建任务、Edge 拉取、run/event 续取、运行前失败、结果原子接纳、ReportData 查询、发布/撤回全链路通过；不同 Node、权限撤销、断网同键重试、Mock 禁发和结果重放负向场景均有断言。）
