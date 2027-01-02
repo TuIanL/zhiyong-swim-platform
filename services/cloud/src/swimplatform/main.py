@@ -9,7 +9,7 @@ from .api import router
 from .athletes import router as athletes_router
 from .participation import router as participation_router
 from .analysis_contract import bind_openapi
-from .report_reads import router as reports_router
+from .report_publication import router as reports_router
 from .analysis_tasks import router as analysis_router, users
 from .config import Settings
 from .database import database

@@ -31,6 +31,8 @@ def test_analysis_writes():
         "confirmEdgeAnalysisCancellation",
         "reportEdgeAnalysisTaskFailure",
         "submitEdgeAnalysisResult",
+        "publishAnalysisReport",
+        "withdrawAnalysisReport",
     }
     writes = [
         doc["paths"][path][method.lower()]

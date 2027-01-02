@@ -10,6 +10,7 @@ from .api import DB, Current, commit, fail, membership, site_access
 from .athlete_lifecycle import lock_profiles
 from .athletes import Closed, S, SafeRoute, conflict, errors, missing, recheck, visible
 from .edge_registry import server_now
+from .report_publication import locked_reports
 from .media import get_session, lock_session
 from .media_access import can_manage_session, can_read_session
 from .models import (
@@ -222,6 +223,18 @@ def assign(
     old = owner.athlete_id if owner else None
     if old == aid:
         return finish(db, session, False)
+    history = db.scalar(
+        select(CaptureOwnershipHistory.id)
+        .filter_by(**source)
+        .limit(1)
+        .with_for_update()
+    )
+    if owner or history:
+        if any(
+            r.state == "published"
+            for r in locked_reports(db, session.id, str(capture_id))
+        ):
+            fail(409, "report_published", "请先撤回该录像的全部已发布报告")
     if owner is None:
         db.add(CaptureOwnership(**source, event_id=event, athlete_id=aid))
     elif aid is None:

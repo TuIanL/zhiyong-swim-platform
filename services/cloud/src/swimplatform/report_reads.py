@@ -155,11 +155,10 @@ def listing(
             dt, tid = decode_cursor(cursor, **scope)
             if dt.tzinfo is None or str(UUID(tid)) != tid:
                 raise ValueError()
+            boundary = as_utc(dt).replace(tzinfo=None).isoformat()
         except (AttributeError, TypeError, ValueError, OverflowError):
             reject(422, "invalid_cursor")
-        q = q.where(
-            tuple_(created, tasks.c.id) < (as_utc(dt).isoformat().split("+")[0], tid)
-        )
+        q = q.where(tuple_(created, tasks.c.id) < (boundary, tid))
     rows = []
     for row in db.execute(
         q.order_by(created.desc(), tasks.c.id.desc()).execution_options(
@@ -211,7 +210,7 @@ def history(
                 select(events.c.data)
                 .where(
                     events.c.task_id == row["id"],
-                    events.c.sequence > min(after_sequence, row["sequence"]),
+                    events.c.sequence > after_sequence,
                 )
                 .order_by(events.c.sequence)
                 .limit(limit)
