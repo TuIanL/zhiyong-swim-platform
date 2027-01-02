@@ -209,3 +209,19 @@ Complete worker 在 ready 提交前再次核验接受时身份仍有效：User A
 - 两个写操作均须 S-manage，先锁课再锁成员及档案，重查当前授权。整组替换与单次归属共用 expected_version，过期 409，实际变化才递增。保留原样的历史参与者无须重新授权。新增和指派要求有效档案，教练还须当前有效关系。泳道可空或 1–99，重复 ID 或非法字段 422。
 - 仅接受同机构、场馆、课和采集 ID 的 applied capture.recorded。无须云端视频。同次采集最多归一人，一人可有多次采集。将 athlete_id 置空清除归属，已有归属的参与者不能移出（409）。
 - PR 1 不开放学员读取及播放。athlete 有场馆权时原训练课列表仍返回 200 空页，无场馆权 404，详情及子资源均 404。本人入口和发布互锁的上线条件见[设计](../../openspec/changes/add-athlete-profile-and-coach-relation/design.md)。
+
+## 分析任务与云端报告
+
+每次查询重新核对机构、场馆和训练课。Owner/Admin 具读写权。教练须有场馆权，创建者可读写，有效 Session grant 仅可读。下表的媒体检查仅对快照中的 cloud_video_asset 逐项执行，按课内资产 ID 唯一匹配并复用当前 A-read。edge_local_file 不增加资产要求。单独的 Asset grant 不授予课权。
+
+|operationId|课权限|媒体检查|范围|
+|---|---|---|---|
+|listSessionAnalysisTasks|S-read|A-read|先过滤，再分页|
+|getAnalysisTask|S-read|A-read|任务详情|
+|listAnalysisTaskEvents|S-read|A-read|任务事件|
+|getAnalysisResult|S-read|A-read|接纳结果|
+|getAnalysisReport|S-read|A-read|报告与当前归属，档案另查可见性|
+|publishAnalysisReport|S-manage|A-read|锁课重新鉴权，核对名单版本|
+|withdrawAnalysisReport|S-manage|A-read|锁课重新鉴权|
+
+学员通过上述路由一律拒绝。本人读取另走独立入口。撤权、越域或不可见时返回 404，可读但无管理权的写入返回 403。发布不新增任何权限。归属写入与发布共用课锁，有已发布报告时仅可首次指定或保持原值。

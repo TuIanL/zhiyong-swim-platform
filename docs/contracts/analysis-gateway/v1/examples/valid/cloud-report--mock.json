@@ -1,0 +1,125 @@
+{
+  "report_schema_id": "cloud-report",
+  "report_schema_version": "1",
+  "display_rules_version": "1",
+  "generated_at": "2026-12-08T10:00:00Z",
+  "binding": {
+    "analysis_task_id": "00000000-0000-0000-0000-000000000033",
+    "analysis_run_id": "00000000-0000-0000-0000-00000000003f",
+    "attempt": 2,
+    "result_digest": "f4bcff7485cfbd32c860de1f2f888a11a3b52b361014b6a9bc7b05fd5b8695f0",
+    "input_id": "00000000-0000-0000-0000-000000000001",
+    "input_revision": 1,
+    "profile_id": "mock.synthetic",
+    "profile_version": 1,
+    "session_id": "00000000-0000-0000-0000-000000000016",
+    "capture_id": "00000000-0000-0000-0000-000000000019"
+  },
+  "provenance": {
+    "kind": "mock",
+    "placeholder_id": "AG-M01",
+    "label": "Mock / 非真实分析"
+  },
+  "model_notice": "Mock / 非真实分析（AG-M01）",
+  "confirmation_state": "pending_confirmation",
+  "confirmation_text": "关键点由模型自动识别，未经人工逐帧确认",
+  "quality_gate": {
+    "status": "degraded",
+    "checks": [
+      {
+        "check_key": "mock.media_quality",
+        "status": "degraded",
+        "detail_code": "partial_signal",
+        "text": "未登记检查项（partial_signal）暂无说明，请对照原片复核。"
+      }
+    ],
+    "summary_text": "部分核心指标缺失，只能部分参考。"
+  },
+  "metrics": [
+    {
+      "metric_key": "mock.frames_analyzed",
+      "availability": "available",
+      "value": 300,
+      "unit": "{frame}",
+      "confidence": 0.9,
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "display_name": "mock.frames_analyzed",
+      "unit_display": "{frame}"
+    },
+    {
+      "metric_key": "mock.signal_quality",
+      "availability": "unavailable",
+      "reason_code": "insufficient_signal",
+      "evidence_refs": [],
+      "display_name": "mock.signal_quality",
+      "unit_display": null,
+      "reason_text": "暂不可用（代码 insufficient_signal）"
+    },
+    {
+      "metric_key": "mock.sync_offset",
+      "availability": "blocked",
+      "reason_code": "alignment_required",
+      "evidence_refs": [],
+      "display_name": "mock.sync_offset",
+      "unit_display": null,
+      "reason_text": "暂不可用（代码 alignment_required）"
+    }
+  ],
+  "diagnostics": [
+    {
+      "diagnostic_key": "mock.signal_review",
+      "rule_version": "mock-1",
+      "severity": "minor",
+      "confidence": 0.4,
+      "review_state": "needs_review",
+      "metric_refs": [
+        "mock.frames_analyzed"
+      ],
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "title": "未登记诊断（mock.signal_review）",
+      "text": "暂无说明，请对照原片复核。"
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "00000000-0000-0000-0000-000000000046",
+      "kind": "time_range",
+      "media_ref_id": "00000000-0000-0000-0000-00000000000a",
+      "start_ms": 1100,
+      "end_ms": 1300
+    }
+  ],
+  "version_manifest": {
+    "pipeline": {
+      "id": "mock.synthetic",
+      "version": "1.0.0"
+    },
+    "models": [],
+    "pose_schema": null,
+    "metrics_schema_version": "mock-1",
+    "diagnostics_rule_version": "mock-1",
+    "report_schema_version": "mock-1",
+    "engine_build": "mock-gateway/0.1.1",
+    "provenance": {
+      "kind": "mock"
+    }
+  },
+  "version_summary": "1.0.0 · mock-gateway/0.1.1",
+  "session_display": {
+    "title": "合成样例 AG-M12",
+    "site_name": "示例场馆",
+    "site_timezone": "Asia/Shanghai",
+    "started_at": null
+  },
+  "publication": {
+    "state": "pending_review",
+    "reviewed_by_display_name": null,
+    "reviewed_at": null,
+    "withdrawn_by_display_name": null,
+    "withdrawn_at": null
+  }
+}

@@ -74,5 +74,5 @@ ReportData 与发布状态 SHALL 通过 User 会话按当前 S-read（Session �
 - **THEN** Cloud MUST 在当前 S-read 之外校验当前 A-read
 
 #### Scenario: 撤权与 Athlete 隔离
-- **WHEN** Coach 已失去当前 Session 读取权，或 Cloud Asset 所需的 A-read 已撤销，或 Athlete 尚无教练—学员关系授权
-- **THEN** Cloud MUST 拒绝读取报告且不得泄露报告是否存在
+- **WHEN** Coach 已失去当前 Session 读取权，或 Cloud Asset 所需的 A-read 已撤销，或 Athlete 通过本路由请求读取（无论是否有教练关系）
+- **THEN** Cloud MUST 拒绝读取报告且不得泄露报告是否存在；学员本人读取另走独立入口

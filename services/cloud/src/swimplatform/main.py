@@ -9,6 +9,7 @@ from .api import router
 from .athletes import router as athletes_router
 from .participation import router as participation_router
 from .analysis_contract import bind_openapi
+from .report_publication import router as reports_router
 from .analysis_tasks import router as analysis_router, users
 from .config import Settings
 from .database import database
@@ -57,6 +58,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(sync_inbox_router)
     app.include_router(analysis_router)
     app.include_router(users)
+    app.include_router(reports_router)
     app.include_router(media_transfer_router)
 
     @app.get("/health")

@@ -171,7 +171,7 @@
     },
     {
       "id": "AG-M08",
-      "summary": "报告正文已登记，旧 ADR 和结果 Schema 中仍有活动标记，待协调清理",
+      "summary": "Cloud 报告 v1 已登记，可从接纳结果派生、整份复核发布及撤回。",
       "reason": "报告结构依赖首版指标",
       "replacement": "ReportData Schema 与发布流程",
       "exit_criteria": "报告 Schema 登记并有样例",
@@ -180,23 +180,8 @@
         "task": "登记 ReportData Schema 与发布流程",
         "notion_url": "https://app.notion.com/p/430f602574aa81879d3bdd92af2f5cde"
       },
-      "status": "open",
-      "example_files": [
-        "docs/contracts/analysis-gateway/v1/examples/invalid/result--available-without-value.json",
-        "docs/contracts/analysis-gateway/v1/examples/invalid/result--blocked-without-reason.json",
-        "docs/contracts/analysis-gateway/v1/examples/invalid/result--extension-key-path.json",
-        "docs/contracts/analysis-gateway/v1/examples/invalid/result--extension-key-url.json",
-        "docs/contracts/analysis-gateway/v1/examples/invalid/result--extension-path.json",
-        "docs/contracts/analysis-gateway/v1/examples/invalid/result--missing-manifest.json",
-        "docs/contracts/analysis-gateway/v1/examples/invalid/result--unavailable-with-value.json",
-        "docs/contracts/analysis-gateway/v1/examples/invalid/result--unit-url.json",
-        "docs/contracts/analysis-gateway/v1/examples/invalid/result--value-path.json",
-        "docs/contracts/analysis-gateway/v1/examples/invalid/result--value-url.json",
-        "docs/contracts/analysis-gateway/v1/examples/invalid/result--value-windows-path.json",
-        "docs/contracts/analysis-gateway/v1/examples/invalid/result--with-path.json",
-        "docs/contracts/analysis-gateway/v1/examples/invalid/result--with-url.json",
-        "docs/contracts/analysis-gateway/v1/examples/valid/result--mock-success.json"
-      ]
+      "status": "replaced",
+      "example_files": []
     },
     {
       "id": "AG-M09",
@@ -277,7 +262,13 @@
         "docs/contracts/analysis-gateway/v1/examples/valid/report-data--freestyle.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/report-data--freestyle-published.json",
         "docs/contracts/analysis-gateway/v1/examples/invalid/report-data--freestyle-sensitive.json",
-        "docs/contracts/analysis-gateway/v1/report-data.schema.json"
+        "docs/contracts/analysis-gateway/v1/report-data.schema.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/cloud-report--mock.json",
+        "docs/contracts/analysis-gateway/v1/examples/valid/cloud-report--freestyle.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/cloud-report--unknown-field.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/cloud-report--missing-manifest.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/cloud-report--bad-binding.json",
+        "docs/contracts/analysis-gateway/v1/examples/invalid/cloud-report--bad-report-version.json"
       ]
     },
     {

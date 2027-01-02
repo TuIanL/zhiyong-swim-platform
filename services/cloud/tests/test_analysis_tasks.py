@@ -626,6 +626,27 @@ def test_explicit_mock(client, raw, app, monkeypatch):
         )
     )
     assert ok(raw.post(client, "result", b))["provenance_kind"] == "mock"
+    from swimplatform.analysis_tables import actions
+
+    path = raw.org["base"] + "/analysis-tasks/" + task["analysis_task_id"] + "/report"
+    h = raw.org["oh"]
+    doc = ok(client.get(path, headers=h))
+    assert doc["report"]["provenance"] == dict(
+        kind="mock", placeholder_id="AG-M01", label="Mock / 非真实分析"
+    )
+    for suffix in ("/publish", "/withdraw"):
+        denied(
+            client.post(
+                path + suffix,
+                headers=h,
+                json={"expected_version": 0} if suffix == "/publish" else None,
+            ),
+            422,
+            "mock_result_rejected",
+        )
+    assert ok(client.get(path, headers=h)) == doc
+    with app.state.sessions() as db:
+        assert not db.execute(select(actions)).first()
 
 
 def task_snapshot(app, case):

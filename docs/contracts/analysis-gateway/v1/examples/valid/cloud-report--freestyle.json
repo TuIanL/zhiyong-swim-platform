@@ -1,0 +1,180 @@
+{
+  "report_schema_id": "cloud-report",
+  "report_schema_version": "1",
+  "display_rules_version": "1",
+  "generated_at": "2026-12-08T10:00:00Z",
+  "binding": {
+    "analysis_task_id": "10000000-0000-4000-8000-000000000002",
+    "analysis_run_id": "00000000-0000-0000-0000-00000000003f",
+    "attempt": 2,
+    "result_digest": "ad0121153d689dcde6c55acbf5e38184041bcc5292ffa09c61da08c91072ec51",
+    "input_id": "00000000-0000-0000-0000-000000000001",
+    "input_revision": 1,
+    "profile_id": "freestyle.basic",
+    "profile_version": 1,
+    "session_id": "00000000-0000-0000-0000-000000000016",
+    "capture_id": "00000000-0000-0000-0000-000000000019"
+  },
+  "provenance": {
+    "kind": "engine"
+  },
+  "model_notice": "正式模型",
+  "confirmation_state": "pending_confirmation",
+  "confirmation_text": "关键点由模型自动识别，未经人工逐帧确认",
+  "quality_gate": {
+    "status": "passed",
+    "checks": [
+      {
+        "check_key": "freestyle.core",
+        "status": "passed",
+        "detail_code": "sufficient",
+        "text": "未登记检查项（sufficient）暂无说明，请对照原片复核。"
+      }
+    ],
+    "summary_text": "核心指标齐全。通过不代表数值准确，请对照原片复核。"
+  },
+  "metrics": [
+    {
+      "metric_key": "freestyle.cycle_rate",
+      "unit": "{cycle}.min-1",
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "availability": "available",
+      "value": 30,
+      "display_name": "划频",
+      "unit_display": "次/分"
+    },
+    {
+      "metric_key": "freestyle.left_elbow_mean",
+      "unit": "deg",
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "availability": "available",
+      "value": 115,
+      "display_name": "左肘平均角度",
+      "unit_display": "°"
+    },
+    {
+      "metric_key": "freestyle.right_elbow_mean",
+      "unit": "deg",
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "availability": "unavailable",
+      "reason_code": "occluded",
+      "display_name": "右肘平均角度",
+      "unit_display": "°",
+      "reason_text": "关节被遮挡"
+    },
+    {
+      "metric_key": "freestyle.left_knee_mean",
+      "unit": "deg",
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "availability": "available",
+      "value": 155,
+      "display_name": "左膝平均角度",
+      "unit_display": "°"
+    },
+    {
+      "metric_key": "freestyle.right_knee_mean",
+      "unit": "deg",
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "availability": "unavailable",
+      "reason_code": "occluded",
+      "display_name": "右膝平均角度",
+      "unit_display": "°",
+      "reason_text": "关节被遮挡"
+    },
+    {
+      "metric_key": "freestyle.speed",
+      "unit": "m.s-1",
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "availability": "unavailable",
+      "reason_code": "uncalibrated",
+      "display_name": "游速",
+      "unit_display": "m/s",
+      "reason_text": "未做距离标定"
+    },
+    {
+      "metric_key": "freestyle.stroke_length",
+      "unit": "m",
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "availability": "unavailable",
+      "reason_code": "uncalibrated",
+      "display_name": "划幅",
+      "unit_display": "m",
+      "reason_text": "未做距离标定"
+    }
+  ],
+  "diagnostics": [
+    {
+      "diagnostic_key": "freestyle.visibility",
+      "rule_version": "1",
+      "severity": "minor",
+      "confidence": 0.4,
+      "review_state": "needs_review",
+      "metric_refs": [
+        "freestyle.right_elbow_mean"
+      ],
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000046"
+      ],
+      "title": "部分关节看不清",
+      "text": "近镜头一侧的有效关键点不足，角度和划频请对照原片复核。"
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "00000000-0000-0000-0000-000000000046",
+      "kind": "time_range",
+      "media_ref_id": "00000000-0000-0000-0000-00000000000a",
+      "start_ms": 0,
+      "end_ms": 10000
+    }
+  ],
+  "version_manifest": {
+    "pipeline": {
+      "id": "freestyle.basic",
+      "version": "1"
+    },
+    "models": [
+      {
+        "name": "fixture",
+        "version": "1",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    ],
+    "pose_schema": "COCO-17",
+    "metrics_schema_version": "1",
+    "diagnostics_rule_version": "1",
+    "report_schema_version": "1",
+    "engine_build": "freestyle-example",
+    "provenance": {
+      "kind": "engine"
+    }
+  },
+  "version_summary": "1 · fixture 1 · freestyle-example",
+  "session_display": {
+    "title": "合成样例 AG-M12",
+    "site_name": "示例场馆",
+    "site_timezone": "Asia/Shanghai",
+    "started_at": null
+  },
+  "publication": {
+    "state": "pending_review",
+    "reviewed_by_display_name": null,
+    "reviewed_at": null,
+    "withdrawn_by_display_name": null,
+    "withdrawn_at": null
+  }
+}

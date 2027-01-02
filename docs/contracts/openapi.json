@@ -6201,6 +6201,214 @@
             }
           }
         }
+      },
+      "get": {
+        "summary": "Listing",
+        "operationId": "listSessionAnalysisTasks",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Site Id"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "capture_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Capture Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "task": {
+                            "$ref": "#/components/schemas/Gateway_task"
+                          },
+                          "session_id": {
+                            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                          },
+                          "capture_id": {
+                            "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                          },
+                          "cancel_requested_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "task",
+                          "session_id",
+                          "capture_id",
+                          "cancel_requested_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        }
       }
     },
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/analysis-tasks/{analysis_task_id}/cancel": {
@@ -6358,6 +6566,958 @@
                     "$ref": "#/components/schemas/Gateway_common/$defs/dto_text"
                   }
                 },
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/analysis-tasks/{analysis_task_id}": {
+      "get": {
+        "summary": "Detail",
+        "operationId": "getAnalysisTask",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Site Id"
+            }
+          },
+          {
+            "name": "analysis_task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Analysis Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "task": {
+                      "$ref": "#/components/schemas/Gateway_task"
+                    },
+                    "session_id": {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                    },
+                    "capture_id": {
+                      "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                    },
+                    "cancel_requested_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "task",
+                    "session_id",
+                    "capture_id",
+                    "cancel_requested_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/analysis-tasks/{analysis_task_id}/events": {
+      "get": {
+        "summary": "History",
+        "operationId": "listAnalysisTaskEvents",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Site Id"
+            }
+          },
+          {
+            "name": "analysis_task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Analysis Task Id"
+            }
+          },
+          {
+            "name": "after_sequence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "After Sequence"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Gateway_event"
+                      }
+                    },
+                    "next_after_sequence": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_after_sequence"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/analysis-tasks/{analysis_task_id}/result": {
+      "get": {
+        "summary": "Result",
+        "operationId": "getAnalysisResult",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Site Id"
+            }
+          },
+          {
+            "name": "analysis_task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Analysis Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Gateway_result"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/analysis-tasks/{analysis_task_id}/report": {
+      "get": {
+        "summary": "Report",
+        "operationId": "getAnalysisReport",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Site Id"
+            }
+          },
+          {
+            "name": "analysis_task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Analysis Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "roster_version": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "subject": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "athlete_id": {
+                              "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                            },
+                            "display_name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "athlete_id",
+                            "display_name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "report": {
+                      "$ref": "#/components/schemas/Gateway_cloud-report"
+                    }
+                  },
+                  "required": [
+                    "roster_version",
+                    "subject",
+                    "report"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/analysis-tasks/{analysis_task_id}/report/publish": {
+      "post": {
+        "summary": "Publish",
+        "operationId": "publishAnalysisReport",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Site Id"
+            }
+          },
+          {
+            "name": "analysis_task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Analysis Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "roster_version": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "subject": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "athlete_id": {
+                              "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                            },
+                            "display_name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "athlete_id",
+                            "display_name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "report": {
+                      "$ref": "#/components/schemas/Gateway_cloud-report"
+                    }
+                  },
+                  "required": [
+                    "roster_version",
+                    "subject",
+                    "report"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "expected_version"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/analysis-tasks/{analysis_task_id}/report/withdraw": {
+      "post": {
+        "summary": "Withdraw",
+        "operationId": "withdrawAnalysisReport",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Site Id"
+            }
+          },
+          {
+            "name": "analysis_task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Analysis Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "roster_version": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "subject": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "athlete_id": {
+                              "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                            },
+                            "display_name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "athlete_id",
+                            "display_name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "report": {
+                      "$ref": "#/components/schemas/Gateway_cloud-report"
+                    }
+                  },
+                  "required": [
+                    "roster_version",
+                    "subject",
+                    "report"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
                 "required": [],
                 "additionalProperties": false
               }
@@ -10973,6 +12133,483 @@
           }
         ]
       },
+      "Gateway_cloud-report": {
+        "$defs": {
+          "body": {
+            "type": "object",
+            "properties": {
+              "report_schema_id": {
+                "const": "cloud-report"
+              },
+              "report_schema_version": {
+                "const": "1"
+              },
+              "display_rules_version": {
+                "const": "1"
+              },
+              "generated_at": {
+                "$ref": "#/components/schemas/Gateway_common/$defs/utc_timestamp"
+              },
+              "binding": {
+                "type": "object",
+                "properties": {
+                  "analysis_task_id": {
+                    "$ref": "#/components/schemas/Gateway_result-receipt/properties/analysis_task_id"
+                  },
+                  "analysis_run_id": {
+                    "$ref": "#/components/schemas/Gateway_result-receipt/properties/analysis_run_id"
+                  },
+                  "attempt": {
+                    "$ref": "#/components/schemas/Gateway_result-receipt/properties/attempt"
+                  },
+                  "result_digest": {
+                    "$ref": "#/components/schemas/Gateway_result-receipt/properties/result_digest"
+                  },
+                  "input_id": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/input_ref/properties/input_id"
+                  },
+                  "input_revision": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/input_ref/properties/input_revision"
+                  },
+                  "profile_id": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/profile_ref/properties/profile_id"
+                  },
+                  "profile_version": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/profile_ref/properties/profile_version"
+                  },
+                  "session_id": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                  },
+                  "capture_id": {
+                    "$ref": "#/components/schemas/Gateway_common/$defs/id"
+                  }
+                },
+                "required": [
+                  "analysis_task_id",
+                  "analysis_run_id",
+                  "attempt",
+                  "result_digest",
+                  "input_id",
+                  "input_revision",
+                  "profile_id",
+                  "profile_version",
+                  "session_id",
+                  "capture_id"
+                ],
+                "additionalProperties": false
+              },
+              "provenance": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "engine"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "mock"
+                      },
+                      "placeholder_id": {
+                        "const": "AG-M01"
+                      },
+                      "label": {
+                        "const": "Mock / 非真实分析"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "placeholder_id",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "model_notice": {
+                "enum": [
+                  "Mock / 非真实分析（AG-M01）",
+                  "临时基线模型（AG-M11）",
+                  "正式模型"
+                ]
+              },
+              "confirmation_state": {
+                "const": "pending_confirmation"
+              },
+              "confirmation_text": {
+                "const": "关键点由模型自动识别，未经人工逐帧确认"
+              },
+              "quality_gate": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "$ref": "#/components/schemas/Gateway_result/properties/quality_gate/properties/status"
+                  },
+                  "summary_text": {
+                    "type": "string"
+                  },
+                  "checks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "check_key": {
+                          "$ref": "#/components/schemas/Gateway_result/properties/quality_gate/properties/checks/items/properties/check_key"
+                        },
+                        "status": {
+                          "$ref": "#/components/schemas/Gateway_result/properties/quality_gate/properties/checks/items/properties/status"
+                        },
+                        "detail_code": {
+                          "$ref": "#/components/schemas/Gateway_result/properties/quality_gate/properties/checks/items/properties/detail_code"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "check_key",
+                        "status",
+                        "detail_code",
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "status",
+                  "summary_text",
+                  "checks"
+                ],
+                "additionalProperties": false
+              },
+              "metrics": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "metric_key": {
+                      "$ref": "#/components/schemas/Gateway_result/properties/metrics/items/properties/metric_key"
+                    },
+                    "availability": {
+                      "$ref": "#/components/schemas/Gateway_result/properties/metrics/items/properties/availability"
+                    },
+                    "value": {
+                      "$ref": "#/components/schemas/Gateway_result/properties/metrics/items/properties/value"
+                    },
+                    "unit": {
+                      "$ref": "#/components/schemas/Gateway_result/properties/metrics/items/properties/unit"
+                    },
+                    "confidence": {
+                      "$ref": "#/components/schemas/Gateway_result/properties/metrics/items/properties/confidence"
+                    },
+                    "reason_code": {
+                      "$ref": "#/components/schemas/Gateway_result/properties/metrics/items/properties/reason_code"
+                    },
+                    "evidence_refs": {
+                      "$ref": "#/components/schemas/Gateway_result/properties/metrics/items/properties/evidence_refs"
+                    },
+                    "display_name": {
+                      "type": "string"
+                    },
+                    "unit_display": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "reason_text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "metric_key",
+                    "availability",
+                    "evidence_refs",
+                    "display_name",
+                    "unit_display"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Gateway_result/properties/metrics/items/allOf/0"
+                    },
+                    {
+                      "if": {
+                        "properties": {
+                          "availability": {
+                            "const": "available"
+                          }
+                        }
+                      },
+                      "then": {
+                        "not": {
+                          "required": [
+                            "reason_text"
+                          ]
+                        }
+                      },
+                      "else": {
+                        "required": [
+                          "reason_text"
+                        ]
+                      }
+                    },
+                    {
+                      "if": {
+                        "required": [
+                          "unit"
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "unit_display": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "unit_display": {
+                            "const": null
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "diagnostics": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "diagnostic_key": {
+                      "$ref": "#/components/schemas/Gateway_result/properties/diagnostics/items/properties/diagnostic_key"
+                    },
+                    "rule_version": {
+                      "$ref": "#/components/schemas/Gateway_result/properties/diagnostics/items/properties/rule_version"
+                    },
+                    "severity": {
+                      "$ref": "#/components/schemas/Gateway_result/properties/diagnostics/items/properties/severity"
+                    },
+                    "confidence": {
+                      "$ref": "#/components/schemas/Gateway_result/properties/diagnostics/items/properties/confidence"
+                    },
+                    "review_state": {
+                      "$ref": "#/components/schemas/Gateway_result/properties/diagnostics/items/properties/review_state"
+                    },
+                    "metric_refs": {
+                      "$ref": "#/components/schemas/Gateway_result/properties/diagnostics/items/properties/metric_refs"
+                    },
+                    "evidence_refs": {
+                      "$ref": "#/components/schemas/Gateway_result/properties/diagnostics/items/properties/evidence_refs"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "diagnostic_key",
+                    "rule_version",
+                    "severity",
+                    "confidence",
+                    "review_state",
+                    "metric_refs",
+                    "evidence_refs",
+                    "title",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "evidence": {
+                "$ref": "#/components/schemas/Gateway_result/properties/evidence"
+              },
+              "version_manifest": {
+                "$ref": "#/components/schemas/Gateway_result/properties/version_manifest"
+              },
+              "version_summary": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "report_schema_id",
+              "report_schema_version",
+              "display_rules_version",
+              "generated_at",
+              "binding",
+              "provenance",
+              "model_notice",
+              "confirmation_state",
+              "confirmation_text",
+              "quality_gate",
+              "metrics",
+              "diagnostics",
+              "evidence",
+              "version_manifest",
+              "version_summary"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "type": "object",
+        "properties": {
+          "report_schema_id": {
+            "$ref": "#/components/schemas/Gateway_cloud-report/$defs/body/properties/report_schema_id"
+          },
+          "report_schema_version": {
+            "$ref": "#/components/schemas/Gateway_cloud-report/$defs/body/properties/report_schema_version"
+          },
+          "display_rules_version": {
+            "$ref": "#/components/schemas/Gateway_cloud-report/$defs/body/properties/display_rules_version"
+          },
+          "generated_at": {
+            "$ref": "#/components/schemas/Gateway_cloud-report/$defs/body/properties/generated_at"
+          },
+          "binding": {
+            "$ref": "#/components/schemas/Gateway_cloud-report/$defs/body/properties/binding"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Gateway_cloud-report/$defs/body/properties/provenance"
+          },
+          "model_notice": {
+            "$ref": "#/components/schemas/Gateway_cloud-report/$defs/body/properties/model_notice"
+          },
+          "confirmation_state": {
+            "$ref": "#/components/schemas/Gateway_cloud-report/$defs/body/properties/confirmation_state"
+          },
+          "confirmation_text": {
+            "$ref": "#/components/schemas/Gateway_cloud-report/$defs/body/properties/confirmation_text"
+          },
+          "quality_gate": {
+            "$ref": "#/components/schemas/Gateway_cloud-report/$defs/body/properties/quality_gate"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/Gateway_cloud-report/$defs/body/properties/metrics"
+          },
+          "diagnostics": {
+            "$ref": "#/components/schemas/Gateway_cloud-report/$defs/body/properties/diagnostics"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/Gateway_cloud-report/$defs/body/properties/evidence"
+          },
+          "version_manifest": {
+            "$ref": "#/components/schemas/Gateway_cloud-report/$defs/body/properties/version_manifest"
+          },
+          "version_summary": {
+            "$ref": "#/components/schemas/Gateway_cloud-report/$defs/body/properties/version_summary"
+          },
+          "session_display": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "site_name": {
+                "type": "string"
+              },
+              "site_timezone": {
+                "type": "string"
+              },
+              "started_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "title",
+              "site_name",
+              "site_timezone",
+              "started_at"
+            ],
+            "additionalProperties": false
+          },
+          "publication": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "enum": [
+                  "pending_review",
+                  "published",
+                  "withdrawn"
+                ]
+              },
+              "reviewed_by_display_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reviewed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "withdrawn_by_display_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "withdrawn_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "state",
+              "reviewed_by_display_name",
+              "reviewed_at",
+              "withdrawn_by_display_name",
+              "withdrawn_at"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "report_schema_id",
+          "report_schema_version",
+          "display_rules_version",
+          "generated_at",
+          "binding",
+          "provenance",
+          "model_notice",
+          "confirmation_state",
+          "confirmation_text",
+          "quality_gate",
+          "metrics",
+          "diagnostics",
+          "evidence",
+          "version_manifest",
+          "version_summary",
+          "session_display",
+          "publication"
+        ],
+        "additionalProperties": false
+      },
       "Gateway_common": {
         "title": "AnalysisGateway v1 通用类型",
         "$defs": {
@@ -11661,8 +13298,7 @@
               "sha256",
               "report_schema_version"
             ],
-            "additionalProperties": false,
-            "$comment": "MOCK(AG-M08): 报告结构登记前只传产物 ID、摘要和版本。"
+            "additionalProperties": false
           },
           "extensions": {
             "$ref": "#/components/schemas/Gateway_common/$defs/extensions"
