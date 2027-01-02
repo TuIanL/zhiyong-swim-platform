@@ -3,28 +3,13 @@
 from uuid import UUID
 from fastapi import Request
 from sqlalchemy import select, func
-from .analysis_tables import actions, reports, runs, tasks
+from .analysis_tables import actions, reports
+from .report_locks import locked_reports
 from .analysis_tasks import binding, obj, check, reject, timestamp, EMPTY
 from .api import Current, DB, commit
 from .report_reads import lookup, render, router, PATH, REPORT
 
 PUBLISH = obj(expected_version={"type": "integer", "minimum": 0})
-
-
-def locked_reports(db, session_id, capture_id, task_id=None):
-    # session_id 为全局主键，调用者已经锁定并核对机构、场馆。
-    q = (
-        select(reports)
-        .select_from(tasks)
-        .join(runs, runs.c.task_id == tasks.c.id)
-        .join(reports, reports.c.run_id == runs.c.id)
-        .where(tasks.c.session_id == session_id, tasks.c.capture_id == capture_id)
-        .order_by(tasks.c.id, reports.c.run_id)
-        .with_for_update(of=[tasks, reports])
-    )
-    if task_id:
-        q = q.where(tasks.c.id == task_id)
-    return db.execute(q).all()
 
 
 def transition(request, db, user, tenant, site, tid, publish):
@@ -33,7 +18,7 @@ def transition(request, db, user, tenant, site, tid, publish):
     if not found:
         reject(404, "result_not_available")
     report = found[0]
-    if report.data["provenance"]["kind"] == "mock":
+    if report.kind == "mock":
         reject(422, "mock_result_rejected")
     payload = check(PUBLISH if publish else EMPTY, request.state.payload)
     if publish and payload["expected_version"] != session.roster_version:

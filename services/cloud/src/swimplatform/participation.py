@@ -10,7 +10,7 @@ from .api import DB, Current, commit, fail, membership, site_access
 from .athlete_lifecycle import lock_profiles
 from .athletes import Closed, S, SafeRoute, conflict, errors, missing, recheck, visible
 from .edge_registry import server_now
-from .report_publication import locked_reports
+from .report_locks import locked_reports
 from .media import get_session, lock_session
 from .media_access import can_manage_session, can_read_session
 from .models import (

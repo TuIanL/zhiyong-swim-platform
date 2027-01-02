@@ -198,7 +198,7 @@ def test_derivation(client, case, app, monkeypatch):
     assert "sufficient" in new["quality_gate"]["checks"][0]["text"]
 
 
-def test_authorization(client, case, app, seeded_account):
+def test_authorization(client, case, app, seeded_account, monkeypatch):
     c = case
     complete(client, c)
     org = c.org
@@ -270,6 +270,16 @@ def test_authorization(client, case, app, seeded_account):
         denied(response, 404, "not_found")
     reference(asset)
     matrix(rh, [200, 403])
+    # 当前 A-read 继承 S-read。单独模拟媒体谓词收紧，验证不能绕过这次检查。
+    with monkeypatch.context() as patch:
+        patch.setattr("swimplatform.report_reads.can_read_asset", lambda *args: False)
+        filtered = list(calls(client, c, rh))
+        assert ok(filtered[0]) == {"items": [], "next_cursor": None}
+        for r in filtered[1:]:
+            denied(r, 404, "not_found")
+    ok(client.delete(org["base"] + "/members/" + uid, headers=h))
+    matrix(rh, 404)
+    ok(client.post(org["base"] + "/members", headers=h, json=dict(user_id=uid)))
     ok(client.delete(grant, headers=h))
     matrix(rh, 404)
 
@@ -482,3 +492,19 @@ def test_report_migration(request, app, case, client, monkeypatch):
     denied(
         client.get(routes(case)[4], headers=case.org["oh"]), 404, "result_not_available"
     )
+
+
+def test_gets_are_read_only(client, case, app):
+    from sqlalchemy import event
+
+    complete(client, case)
+
+    def forbid_writes(conn, cursor, sql, *args):
+        assert sql.strip().split()[0].upper() not in {"INSERT", "UPDATE", "DELETE"}
+
+    event.listen(app.state.engine, "before_cursor_execute", forbid_writes)
+    try:
+        for path in routes(case)[:5]:
+            ok(client.get(path, headers=case.org["ch"]))
+    finally:
+        event.remove(app.state.engine, "before_cursor_execute", forbid_writes)
