@@ -341,8 +341,7 @@
         "sha256",
         "report_schema_version"
       ],
-      "additionalProperties": false,
-      "$comment": "MOCK(AG-M08): 报告结构登记前只传产物 ID、摘要和版本。"
+      "additionalProperties": false
     },
     "extensions": {
       "$ref": "common.schema.json#/$defs/extensions"

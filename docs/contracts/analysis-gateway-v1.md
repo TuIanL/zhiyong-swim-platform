@@ -65,7 +65,7 @@ Q6 恢复约定待 Mike 确认（1.4b）。已有通过复验的成功结果时�
 | `metrics` | `metric_key` 由 Profile 登记，使用命名空间。 `available` 必须带 `value`。 `unavailable` 或 `blocked` 必须带 `reason_code`，禁止带值。 `unit` 采用下述 UCUM 风格写法 |
 | `diagnostics` | 分开记录 `severity`、`confidence`、规则版本和 `review_state`。低于 Profile 阈值的诊断须以 `needs_review` 保留 |
 | `evidence` | 使用媒体 ID、帧时间、时间范围或带 SHA-256 的产物 ID。时间范围使用毫秒；结束时间不得早于开始时间 |
-| `report_data_ref` | 可选，含产物 ID、SHA-256 和报告 Schema 版本。自由泳正文见下文。渲染与发布由 Web 承接。 `MOCK(AG-M08)` |
+| `report_data_ref` | 可选，含产物 ID、SHA-256 和报告 Schema 版本。自由泳正文见下文。Web 渲染，Cloud 管理发布。 |
 
 ### 指标单位
 
@@ -266,7 +266,7 @@ User 使用登录凭据。以下路径以 `/api/v1/tenants/{tenant_id}/sites/{si
 | quality_gate、metrics、diagnostics、evidence | 与结果同值。证据按媒体 ID 和毫秒区间定位，引用闭合，指标值仅允许数值 |
 | confirmation_state、review_state、publication_state | 初始只允许 pending_confirmation、pending_review、unpublished |
 
-先人工确认预标注，再由教练独立复核和授权发布。更正影响指标的点须新建输入修订和任务。报告不含媒体路径、URL、凭据、原帧或身份数据。MOCK(AG-M12) 合成报告仅验证结构，mock 来源禁止作为正式 Profile 结果上行。
+先人工确认预标注，再由教练独立复核和授权发布。仅对下述 cloud-report，按 Q5=A 由教练整份复核后发布，无须先逐帧确认关键点。更正影响指标的点须新建输入修订和任务。报告不含媒体路径、URL、凭据、原帧或身份数据。MOCK(AG-M12) 合成报告仅验证结构，mock 来源禁止作为正式 Profile 结果上行。
 
 ### 目标关联（torso-v3）
 
@@ -302,3 +302,23 @@ User 使用登录凭据。以下路径以 `/api/v1/tenants/{tenant_id}/sites/{si
 5. 通过后在主峰频率的 `[80%, 120%)` 范围内按 0.25 次/分逐窗细搜。频率取各窗的中位数，泳者明显减速或加速时，会与全程平均频率（总周期数除以总时间）有差别。条件不足时返回 `unavailable` 和 `insufficient_cycles`，不做单腕兜底。
 
 `freestyle.cycle_support` 的置信度为限制在 [0, 1] 内的主峰解释方差，无法估计时为 0。低于 0.80 时生成诊断并标记 `needs_review`。置信度只用于复核分流。角度证据引用参与计算的连续段，节奏证据逐窗引用实际首尾有效观测的毫秒时间。节奏无值时回退到选中段，无选中段时引用完整采样范围。可附一条 JSON 派生产物证据，其 artifact_id 与 SHA-256 必须能在运行目录校验。证据 ID 唯一且所有引用闭合。
+
+## Cloud 教练报告 v1
+
+[引擎正文](analysis-gateway/v1/report-data.schema.json) 只留在 Edge，publication_state 固定为 unpublished。Cloud 原样保存结果中的 report_data_ref，不读取、不信任它指向的内容。教练复核、发布和后续学员本人入口使用[云端报告](analysis-gateway/v1/cloud-report.schema.json)。只在接纳 AnalysisResult 的事务内派生，生成时间固定为收据 accepted_at。重放不覆盖报告。显示规则 v1 保留诊断复核状态、门禁、不可用原因和全部有序证据。未知键保留原代码。证据合并展示由 Web 负责。
+
+以下路径相对于 `/api/v1/tenants/{tenant_id}/sites/{site_id}`，T 表示 `/analysis-tasks/{analysis_task_id}`。使用用户 Bearer 凭据，响应禁止缓存。
+
+|方法与路径|参数与响应|
+|---|---|
+|GET /training-sessions/{session_id}/analysis-tasks|可选 capture_id、cursor、limit（默认 20，1–100）。按创建时间、任务 ID 倒序，返回 items、next_cursor。游标绑定课和筛选条件。|
+|GET T|返回 task、session_id、capture_id、cancel_requested_at。列表项同形。|
+|GET T/events|after_sequence 从 0 开始，limit 默认 200，1–500。items 为水位之后的原始事件，空页 next_after_sequence 不变。|
+|GET T/result|已接纳的 AnalysisResult 原文。|
+|GET T/report|返回 roster_version、subject、report。无归属时 subject 为空，否则含 athlete_id 和当前可见的 display_name，档案不可见时姓名为空。|
+|POST T/report/publish|必填 JSON `{"expected_version":0}`，使用复核时读取的 roster_version。待复核或已撤回可发布，无须已指定学员。|
+|POST T/report/withdraw|可省略请求体。已发布可撤回。|
+
+两个写接口均返回当前报告响应。重复到达同一状态不更改时间、不追加动作。报告内 session_display、publication 在读取时生成，姓名和学员 ID 留在外层 subject。发布不改变关键点待确认标记，不产生链接或读取授权。重跑报告独立管理。
+
+未登录返回 401。不可见返回 404 not_found。可读但不可管理时写入返回 403 forbidden。任务可见但缺少对应产物返回 404 result_not_available。Mock 永久禁发、禁撤，返回 422 mock_result_rejected。发布版本过期返回 409 state_conflict，待复核直接撤回返回 409 invalid_state_transition。任一已发布报告阻止录像改派、清空或清空后再指定，返回 409 report_published。首次指定和原值重复提交不受此限制。

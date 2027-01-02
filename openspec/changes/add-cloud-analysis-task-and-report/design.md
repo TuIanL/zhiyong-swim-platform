@@ -149,7 +149,13 @@ Edge 在 run 开始前发现输入不可用（本地文件缺失或摘要不符�
 | User | `POST /api/v1/tenants/{tenant_id}/sites/{site_id}/analysis-tasks/{analysis_task_id}/report/publish` | `publishAnalysisReport` | 发布整份真实报告，记录复核人和服务端时间 |
 | User | `POST /api/v1/tenants/{tenant_id}/sites/{site_id}/analysis-tasks/{analysis_task_id}/report/withdraw` | `withdrawAnalysisReport` | 撤回整份报告，记录操作者和服务端时间 |
 
-Apply 在 `docs/contracts/openapi.json` 为每条 route 登记稳定唯一 operationId、完整请求/响应/错误 Schema 与认证声明。所有 User 详情操作使用 tenant/site 路径并对越域资源返回 404。任务、事件、结果、报告读取要求当前 S-read；若快照媒体类型为 `cloud_video_asset` 再叠加 A-read；`edge_local_file` 不要求也不隐含 Cloud Asset 授权。Athlete 本人读取的扩展点是现有共享 Session 级 S-read 谓词构造器（见 `docs/contracts/cloud-rbac.md`“训练会话与视频资产：S-read / S-manage / A-read”）；教练—学员关系 Change 在该构造器加上匹配学员本人及关系有效性的 `role=athlete` 分支，分析任务/报告路由继续复用 S-read。A-read 只在 Cloud Asset 媒体上叠加；本 Change 不新增 Athlete 分支或 grant。
+Apply 在 `docs/contracts/openapi.json` 为每条 route 登记稳定唯一 operationId、完整请求/响应/错误 Schema 与认证声明。所有 User 详情操作使用 tenant/site 路径并对越域资源返回 404。任务、事件、结果、报告读取要求当前 S-read；若快照媒体类型为 `cloud_video_asset` 再叠加 A-read；`edge_local_file` 不要求也不隐含 Cloud Asset 授权。学员通过这些路由一律拒绝。本人读取由独立查询服务核对账号绑定、当前录像归属和报告发布状态，教练关系不授予课权。
+
+### PR 2 的报告与录像归属
+
+引擎的 `report-data.schema.json` 只描述 Edge 本地未发布正文。Cloud 从已接纳结果派生 `cloud-report.schema.json`，使用收据 accepted_at 固定生成时间。外层为 `{roster_version, subject, report}`。subject 随当前归属变化，档案不可见时姓名为空；学员标识和姓名均不进入报告。读取时在同一查询中组合名单版本、归属和发布状态。
+
+发布请求必须携带教练复核时的 `expected_version`，取自 roster_version。撤回无需版本。两者与归属修改均先锁课，再按需锁成员、档案、归属及历史、按 ID 排序的任务及报告。学员档案 Change 2.2 的写入互锁由本 PR 实施。同一录像的重跑报告独立发布，存在任一已发布报告时，只有从未指定过学员且当前无归属才允许首次指定。重复提交同一归属无变化。改派、清空及清空后重指定须先撤回全部报告。
 
 传输错误使用稳定 code、脱敏 message、retryable 与可选受限 `details.extensions`。未知扩展不改变核心语义，未知错误码按失败处理；网络错误/明确可重试 5xx 使用原幂等键重试，4xx 修正请求或权限后再试。错误中不得返回本地路径、对象键、凭据或个人信息。
 
@@ -171,7 +177,7 @@ Web 后续 Change 从一次已授权读取的 ReportData JSON 与用户有权看
 - [Edge 断网导致事件和结果延迟] → Edge 保留请求/幂等键并有界重试；Cloud 不承诺离线期间远程取消或最终送达。
 - [跨语言摘要差异] → JCS 精确字节向量同时固定数值/Unicode 边界并由 Cloud 重算。
 - [Mock 或未发布报告被当作正式报告] → Schema 提供来源/状态快照，未来 Web 每页打印 Mock 或未发布标记；导出不扩权。
-- [Athlete 读取超出范围] → 本 Change 仅 owner/admin/coach 的现有 Session S-read；学员关系分支另行 Change。
+- [Athlete 读取超出范围] → 本 Change 仅 owner/admin/coach 的现有 Session S-read；学员本人另走独立入口，关系不授予课权。
 
 ## Migration Plan
 
